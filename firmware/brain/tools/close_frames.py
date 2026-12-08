@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode a close captured by the door (syslog lines `frame e=<n> t=<ms> ph=<c> p=<pos> o=<occ> <b64>`).
+"""Decode an open/close captured by the door (syslog lines `frame e=<n> t=<ms> ph=<c> p=<pos> o=<occ> <b64>`).
 
 Input: text containing those lines, one per frame, in any order (e.g. a Loki export, or
 `logcli query '{job="..."} |= "frame e=12"'`). Prints, per frame: time from the close start,

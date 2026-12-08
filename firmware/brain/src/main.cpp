@@ -355,7 +355,7 @@ static void onBoot() {
 // Close recorder state (functions further down, at "close recorder").
 static bool cap_on = false;             // a close is being captured
 static uint32_t cap_evt = 0, cap_t0 = 0, cap_until = 0, cap_next = 0, cap_sent = 0, cap_lost = 0;
-static void captureStart();
+static void captureStart(const char *why);
 
 // A close the brain didn't command (the door's button; nothing else starts one on its own) gets
 // the rules of a Home Assistant close: it releases the hold; refused (reversed, door stays open)
@@ -399,14 +399,16 @@ static void onPhase(stm::DoorPhase np, int pos) {
     if (recent >= REVERSALS_FAULT) raiseFault("oscillation: " + String(recent) + " reversals in 2 min");
   }
   if (np == stm::PH_OPEN) open_since = millis();
+  if (np == stm::PH_OPENING) captureStart("open");  // the whole open period, through to the close
   if (np == stm::PH_CLOSING && phase != stm::PH_CLOSING) {
-    captureStart();
+    captureStart("close");
     // Never trust the STM's flag across a new close: re-arm, so an occupied doorway reverses it.
     if (obstr_sent) { obstr_sent = false; OUT.println("# close started: obstruction check re-armed"); }
     onCloseStarted();
   }
   if (np == stm::PH_CLOSED) rev_keep = false;
-  if (cap_on) cap_until = stm::moving(np) ? 0 : millis() + 3000;
+  // A capture ends 3 s after the door is closed (or after CAP_MAX_MS; see captureShip()).
+  if (cap_on) cap_until = np == stm::PH_CLOSED ? millis() + 3000 : 0;
   if (np == stm::PH_CLOSED && api_hold) { api_hold = false; OUT.println("# api hold released (door closed)"); }
   if (np == stm::PH_FAILED) raiseFault("STM open failed (state 27)");
   phase = np;
@@ -663,12 +665,15 @@ static bool readFrame() {
   return true;
 }
 
-// ---------- close recorder ----------
+// ---------- open/close recorder ----------
 // The last REC_N frames (15 s) stay in RAM, one byte per pixel ((C + 16) x 4: -16..+47.75 C in
-// the sensor's 0.25 C steps; ~10 KB). Every close ships the 10 s before it and every frame until
-// 3 s after the door stops to syslog as `frame e=<event> t=<ms from close start> ph=<phase>
-// p=<position> o=<occupied live,v2> <base64 of 64 bytes>`, paced to leave room for event lines.
+// the sensor's 0.25 C steps; ~10 KB). Every open (and a close that isn't part of one) ships the
+// 10 s before it and every frame until 3 s after the door is closed, at most CAP_MAX_MS, to syslog
+// as `frame e=<event> t=<ms from capture start> ph=<phase> p=<position> o=<occupied live,v2>
+// <base64 of 64 bytes>`, paced to leave room for event lines. Whole open periods are what a
+// replay of the doorway cooling while open needs (10 Hz, ~1.2 KB/s of syslog while open).
 static constexpr int REC_N = 150, REC_PRE = 100;
+static constexpr uint32_t CAP_MAX_MS = 20UL * 60 * 1000;
 static uint8_t rec[REC_N][64];
 static uint32_t rec_ms[REC_N];
 static char rec_ph[REC_N];
@@ -700,15 +705,15 @@ static void recordFrame() {
   rec_total++;
 }
 
-static void captureStart() {
-  if (cap_on) return;  // a close during a capture extends it
+static void captureStart(const char *why) {
+  if (cap_on) return;  // a close during an open's capture (or a reopen during a close's) extends it
   cap_on = true;
   cap_evt++;
   cap_t0 = millis();
   cap_until = 0;
   cap_sent = cap_lost = 0;
   cap_next = rec_total > (uint32_t)REC_PRE ? rec_total - REC_PRE : 0;
-  OUT.printf("# close capture e=%u started (frames from %u)\n", (unsigned)cap_evt, (unsigned)cap_next);
+  OUT.printf("# %s capture e=%u started (frames from %u)\n", why, (unsigned)cap_evt, (unsigned)cap_next);
 }
 
 static void captureShip() {
@@ -735,9 +740,14 @@ static void captureShip() {
     if (!net::logOnly(b)) break;
     cap_sent++;
   }
-  // Finished when the door has been still for 3 s and everything recorded up to then is out.
+  if (!cap_until && millis() - cap_t0 > CAP_MAX_MS) {
+    cap_until = millis();
+    OUT.printf("# capture e=%u: %lu min limit, stopping (door still not closed)\n", (unsigned)cap_evt,
+               (unsigned long)(CAP_MAX_MS / 60000));
+  }
+  // Finished when the door has been closed for 3 s (or the limit passed) and everything recorded up to then is out.
   if (cap_until && millis() > cap_until && cap_next >= rec_total) {
-    OUT.printf("# close capture e=%u done: %u frames shipped, %u lost\n", (unsigned)cap_evt, (unsigned)cap_sent,
+    OUT.printf("# capture e=%u done: %u frames shipped, %u lost\n", (unsigned)cap_evt, (unsigned)cap_sent,
                (unsigned)cap_lost);
     cap_on = false;
   }
