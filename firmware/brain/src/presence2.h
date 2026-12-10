@@ -28,25 +28,29 @@
 //    for minutes with nobody there. On 22 captures with a camera on the doorway, that patch had no
 //    frame-to-frame or slow fluctuation beyond sensor noise, and neither had a dog holding still
 //    on the same cells at the same level: an 8x8 0.25 C sensor cannot tell them apart by shape,
-//    level or flicker, so the only thing that can be traded is time. Rule, per pixel, on a 5 s
-//    trend of the rise: a warm pixel whose trend has never reached `res_max` since it became warm,
-//    and has not risen `res_rewarm` above its own 50 s trend (re-warming) for `res_frames`, is
-//    residue: it counts for nothing (present, occupied) and its background learns at `alpha`
-//    (~50 s) instead of alpha_present. The parts and why:
+//    level or flicker, so the only thing that can be traded is time. Rule, per pixel: a pixel that
+//    is warm on its 5 s trend, whose fast value (the one compared with occ_peak) has never reached
+//    `res_max` since it became warm, and that has not re-warmed for `res_frames`, is residue: it
+//    counts for nothing (present, occupied) and its background learns at `alpha` (~50 s) instead
+//    of alpha_present. The parts and why:
 //    - `res_frames` = 900 (90 s): the longest a labelled dog sat still in the doorway was ~65 s
 //      (the detector saw no re-warming in that time), so 90 s is the shortest safe value. Shorter
 //      lost labelled dog frames in the study; at 90 s none of 5997 were lost and the two long
 //      false holds fell from 126 s and 173 s to 88 s and 34 s.
-//    - `res_max` = 0.8, a guard on the peak reached, not the current value: a pixel that once read
-//      >= 0.8 has seen a body (dogs in the doorway read 1.0-2.0, residue stays under 0.7) and is
-//      never released, however long it stays still; alpha_present learning lowers the current
-//      value of a dog that lies there for minutes, which is why the peak is what is kept.
-//    - Re-warming (the 5 s trend rising `res_rewarm` above the 50 s trend: a dog that shifts or
-//      arrives) restarts the count at once, and a newly warm pixel is a dog from its first frame.
-//      A pixel that goes cold forgets its history.
-//    Cost: a faint dog (< 0.8) that holds perfectly still for 90 s is released too; the sensor
-//    cannot tell it from the warmth it leaves behind. Setting res_frames = 0 turns the rule off
-//    (then bit-identical to the detector without it).
+//    - `res_max` = 1.1, a guard on the peak of the fast value since the pixel became warm, not on
+//      its current value: a pixel whose fast value once read >= 1.1 has seen a body and is never
+//      released, however long it stays still. Dogs in the doorway read 1.0-2.0 and their noise
+//      peaks cross 1.1 within a second or two; residue stays under 0.7, and with the fast value's
+//      noise of ~0.09 its highest excursion over 90 s is ~1.0 (at 0.8, or at 1.0, a 0.7 patch is
+//      never, or only sometimes, let go). alpha_present learning lowers the current value of a dog
+//      that lies there for minutes, which is why the peak is what is kept.
+//    - Re-warming restarts the count at once: the 5 s trend rising `res_rewarm` above the 50 s
+//      trend (a dog settling or shifting), or the fast value stepping `res_step` above the 5 s
+//      trend (a dog arriving, also on a pixel already released: it is caught as fast as on a clean
+//      pixel). A newly warm pixel is a dog from its first frame. A pixel that goes cold forgets.
+//    Cost: a faint dog (fast value never >= 1.1) that holds perfectly still for 90 s is released
+//    too; the sensor cannot tell it from the warmth it leaves behind. Setting res_frames = 0 turns
+//    the rule off (then bit-identical to the detector without it).
 //
 // Only warming counts. A false `occupied` only delays a close; a missed one can hit a dog,
 // so the occupied thresholds have a hard floor (kOccPeakMax) that settings cannot exceed.
@@ -86,7 +90,8 @@ struct Params {
   // [6] residue release
   int res_frames = 900;         // a warm pixel still (no re-warming) this long (90 s) is residue; 0 = off
   float res_rewarm = 0.15f;     // 5 s trend this far above the 50 s trend counts as re-warming (~5 sigma of their difference)
-  float res_max = 0.8f;         // a pixel whose 5 s trend ever reached this is never residue (dogs in the doorway read 1.0+)
+  float res_step = 0.4f;        // fast value this far above the 5 s trend counts as re-warming at once (~4 sigma)
+  float res_max = 1.1f;         // a pixel whose fast value ever reached this is never residue (a body under the sensor)
   float a_slow = 0.02f;         // 5 s per-pixel trend the residue judgement is made on
   float a_slower = 0.002f;      // 50 s per-pixel trend re-warming is measured against
   float w[64];                  // presence weights 0..1 (row-major, register 0x80 order)
@@ -94,9 +99,11 @@ struct Params {
   Params() { for (int i = 0; i < 64; i++) w[i] = wo[i] = 1.0f; }
 };
 
-// The least sensitive the occupied level may be made by settings (reference-pixel C).
-static constexpr float kOccPeakMax = 1.0f;
-static constexpr float kOccScoreMax = 0.8f;
+// The least sensitive the occupied level may be made by settings (reference-pixel C): the defaults.
+// A setting can only make the safety level more sensitive, never less (on the labelled captures,
+// occ_peak 0.8 or 1.0 loses 1761 of 5993 dog frames; 0.6 loses none).
+static constexpr float kOccPeakMax = 0.6f;
+static constexpr float kOccScoreMax = 0.4f;
 
 // User sensitivity 1 (least) .. 5 (most) for presence only; 3 = defaults. The occupied level
 // is a safety function and is not scaled down by it (see docs/DETECTION-RESEARCH.md).
@@ -113,6 +120,7 @@ struct Result {
   bool occupied = false;
   int warm = 0;          // pixels above k (diagnostics)
   int residue = 0;       // warm pixels released as residue this frame (diagnostics)
+  uint64_t residue_mask = 0;  // which ones (bit i = pixel i)
   float score = 0;       // presence score (weighted excess over k, smoothed per pixel)
   float occ_score = 0;
   float peak = 0;        // largest weighted normalised pixel rise
@@ -125,7 +133,7 @@ class Detector {
   Params p;
   float bg[64], s[64], var[64], prev[64], ref[64];
   float s2[64], s3[64];  // [6] 5 s and 50 s trends of the rise
-  float hi[64];          // [6] highest normalised 5 s trend since the pixel became warm (0 = not warm)
+  float hi[64];          // [6] highest fast normalised value since the pixel became warm
   uint16_t still[64];    // [6] frames the pixel has been warm without re-warming
   bool ready = false;
 
@@ -134,6 +142,7 @@ class Detector {
   void reset() {
     ready = false; n_ = 0; have_prev_ = false; have_ref_ = false; was_closed_ = true;
     rec_left_ = noref_left_ = 0; known_ = false; present_ = occupied_ = false; on_run_ = off_run_ = occ_clear_ = 0;
+    warm_ = 0;
     for (int i = 0; i < 64; i++) { s[i] = 0; var[i] = p.noise_ref * p.noise_ref; s2[i] = s3[i] = 0; hi[i] = 0; still[i] = 0; }
   }
 
@@ -175,26 +184,30 @@ class Detector {
       f = f < 0.8f ? 0.8f : (f > 2.0f ? 2.0f : f);
       sn[i] = s[i] / f;
       bool warm = sn[i] > p.k;
-      // [6] still-warmth bookkeeping. Judged on the 5 s trend s2 (noise ~0.03), not on the 0.5 s
-      // value sn (noise ~0.09), whose excursions would restart the count every ~30 s. The warm state
-      // of the bookkeeping has hysteresis (in above k, out below k/2): on the 0.5 s value a faint
-      // pixel flickers in and out of "warm" every few seconds, which would call the same warmth a
-      // new arrival. Re-warming = the 5 s trend has risen res_rewarm above the 50 s trend s3; for
-      // still or cooling warmth that difference is noise.
+      // [6] still-warmth bookkeeping. The warm state and the stillness are judged on the 5 s trend
+      // s2 (noise ~0.03), not on the fast value sn (noise ~0.09), whose excursions would restart
+      // the count every ~30 s; the warm state has hysteresis (in above k, out below k/2), since on
+      // the fast value a faint pixel flickers in and out of "warm" every few seconds, which would
+      // call the same warmth a new arrival. The peak guard is on the fast value, the one compared
+      // with occ_peak: a dog at 1.0 is a dog from its first frames, not 8 s later when the trend
+      // gets there. Re-warming = the 5 s trend has risen res_rewarm above the 50 s trend s3 (a dog
+      // settling or shifting), or the fast value has stepped res_step above the 5 s trend (a dog
+      // arriving, also on a pixel already released); for still or cooling warmth both are noise.
       res[i] = false;
       if (p.res_frames > 0) {
         float s2n = s2[i] / f;
-        if (hi[i] == 0) { if (s2n > p.k) { hi[i] = s2n; still[i] = 0; } }  // newly warm: a dog
-        else if (s2n < 0.5f * p.k) { hi[i] = 0; still[i] = 0; }          // cold again: forget
+        uint64_t bit = 1ULL << i;
+        if (!(warm_ & bit)) { if (s2n > p.k) { warm_ |= bit; hi[i] = sn[i]; still[i] = 0; } }  // newly warm: a dog
+        else if (s2n < 0.5f * p.k) { warm_ &= ~bit; hi[i] = 0; still[i] = 0; }                  // cold again: forget
         else {
-          if (s2n > hi[i]) hi[i] = s2n;
-          if (s2n > s3[i] / f + p.res_rewarm) still[i] = 0;               // re-warming: a dog
+          if (sn[i] > hi[i]) hi[i] = sn[i];
+          if (s2n > s3[i] / f + p.res_rewarm || sn[i] > s2n + p.res_step) still[i] = 0;        // re-warming: a dog
           else if (still[i] < 65535) still[i]++;
           res[i] = still[i] >= p.res_frames && hi[i] < p.res_max;
         }
       }
       if (warm) r.warm++;
-      if (res[i]) { r.residue++; continue; }                        // residue counts for nothing
+      if (res[i]) { r.residue++; r.residue_mask |= 1ULL << i; continue; }  // residue counts for nothing
       float e = warm ? sn[i] - p.k : 0.0f;
       r.score += p.w[i] * e;
       r.occ_score += p.wo[i] * e;
@@ -270,6 +283,7 @@ class Detector {
   static constexpr int kWarmup = 20;
   int n_ = 0, on_run_ = 0, off_run_ = 0, occ_clear_ = 0, rec_left_ = 0, noref_left_ = 0;
   uint32_t ref_seq_ = 0;
+  uint64_t warm_ = 0;  // [6] bit i = pixel i is warm on the 5 s trend
   bool have_prev_ = false, have_ref_ = false, was_closed_ = true, known_ = false, present_ = false, occupied_ = false;
 };
 

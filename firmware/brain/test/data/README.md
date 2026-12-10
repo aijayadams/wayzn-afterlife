@@ -31,3 +31,9 @@ lines with `tools/close_frames.py --export`.
 `labels.txt`: `capture start_ms duration_ms label [note]`, offsets in the same `t`. The labels
 come from a camera viewing the doorway (about +-1 s). The label kinds are explained at the top
 of the file. What the test asserts is in `test/detector_test.cpp`.
+
+What the captures do not cover: no capture exercises the residue rule's `res_max` guard (a dog
+that holds perfectly still for 90 s while reading over 1.1; in this set every still dog re-warmed
+within ~65 s, or was never faint enough to be a candidate). Only the synthetic tests cover it.
+Likewise, all 52 intervals were found by the detector reading occupied; a dog it never saw at all
+would not be in the labels.

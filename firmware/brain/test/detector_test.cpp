@@ -14,6 +14,10 @@
 //      phase; the live door reversed on it) are still caught: the detector reads occupied before
 //      that closing phase ends, no later than the baseline does, and covers >= 85 % of the interval.
 //  (d) Empty-doorway controls (`control`): neither detector reads occupied at all.
+//  (e) The occupied setting at the most and the least sensitive value main.cpp accepts (0.6 = the
+//      default and the cap, 0.4) loses no dog frame against the default.
+// No capture exercises res_max (no labelled dog was released and should not have been); that
+// guard is covered by the synthetic tests only (7, 12).
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -207,7 +211,7 @@ static void synthetic() {
     CHECK(k_clear >= 0 && k_clear <= limit);
     int k_occ = -1;
     for (int k = 0; k < 100; k++) { noisy(f, 17.0f); f[26] += 0.7f + 1.0f; r = d.update(f, false); if (r.occupied && k_occ < 0) k_occ = k; }
-    CHECK(k_occ >= 0 && k_occ <= 20);
+    CHECK(k_occ >= 0 && k_occ <= 10);  // by then the background has absorbed the patch: a clean-pixel arrival
     printf("  threshold +0.7 C after the dog left: occupied cleared after %d frames (limit %d); dog arriving on it caught after %d frames\n", k_clear, limit, k_occ);
   }
   // 12. A faint dog (+0.7 C, 1 px) that holds perfectly still is kept for res_frames - 2 s; a
@@ -223,10 +227,41 @@ static void synthetic() {
     CHECK(occ2 >= 2990);
     printf("  faint still dog kept %d of %d frames; hot still dog kept %d of 3000 frames\n", occ, n, occ2);
   }
+  // 13. A dog arriving on a pixel already released as residue is caught as fast as on a clean one.
+  //     +0.7 C sits until released, 20 s more (the patch is still there, half absorbed), then a dog
+  //     adds +1.0 C on that pixel. The fast value steps res_step above the 5 s trend within 2-3
+  //     frames and un-releases it; a clean pixel needs ~5 frames to reach occ_peak. 10 trials each.
+  {
+    int lat_res = 0, lat_clean = 0, worst_res = 0, worst_clean = 0;
+    const int trials = 10;
+    for (int t = 0; t < trials; t++) {
+      ge2::Detector d; ge2::Result r;
+      for (int k = 0; k < 600; k++) { noisy(f, 17.0f); d.update(f, true); }
+      int k_rel = -1;
+      for (int k = 0; k < 3000 && k_rel < 0; k++) { noisy(f, 17.0f); f[26] += 0.7f; r = d.update(f, false); if (r.residue) k_rel = k; }
+      CHECK(k_rel >= 0);
+      for (int k = 0; k < 200; k++) { noisy(f, 17.0f); f[26] += 0.7f; r = d.update(f, false); }
+      CHECK(!r.occupied && r.residue == 1);
+      int k_occ = -1;
+      for (int k = 0; k < 50 && k_occ < 0; k++) { noisy(f, 17.0f); f[26] += 0.7f + 1.0f; r = d.update(f, false); if (r.occupied) k_occ = k; }
+      CHECK(k_occ >= 0);
+      lat_res += k_occ; if (k_occ > worst_res) worst_res = k_occ;
+      ge2::Detector c;  // the same dog on a clean pixel
+      for (int k = 0; k < 600; k++) { noisy(f, 17.0f); c.update(f, true); }
+      int k_c = -1;
+      for (int k = 0; k < 50 && k_c < 0; k++) { noisy(f, 17.0f); f[26] += 1.0f; r = c.update(f, false); if (r.occupied) k_c = k; }
+      CHECK(k_c >= 0);
+      lat_clean += k_c; if (k_c > worst_clean) worst_clean = k_c;
+    }
+    CHECK(lat_res <= lat_clean + trials);  // mean within 0.1 s of a clean pixel
+    CHECK(worst_res <= 6);                 // never over 0.6 s
+    printf("  dog on a released pixel: mean %.1f frames (worst %d); on a clean pixel: mean %.1f (worst %d)\n",
+           lat_res / (float)trials, worst_res, lat_clean / (float)trials, worst_clean);
+  }
 }
 
 // ---------- the committed captures (test/data) ----------
-struct Frame { int t; char ph; bool base_occ, occ, present; };
+struct Frame { int t; char ph; bool base_occ, occ, present, occ_lo, occ_hi; float peak; };
 struct Label { std::string cap; int start, dur; std::string kind, note; };
 
 static FILE *openCapture(const std::string &dir, const std::string &cap, bool &piped) {
@@ -246,13 +281,19 @@ static char phaseChar(const char *name) {
   return '?';
 }
 
-// Replay one capture through the detector with and without the residue rule.
+// The occupied setting as main.cpp maps it (occupied_threshold -> occ_peak, off at 3/4).
+static void setOcc(ge2::Detector &d, float v) { d.p.occ_peak = v; d.p.occ_peak_off = 0.75f * v; }
+
+// Replay one capture through the detector with and without the residue rule, and with the
+// occupied setting at the least and the most sensitive value a setting may give it.
 static bool replayCapture(const std::string &dir, const std::string &cap, std::vector<Frame> &out) {
   bool piped;
   FILE *f = openCapture(dir, cap, piped);
   if (!f) return false;
-  ge2::Detector base, det;
+  ge2::Detector base, det, lo, hi;
   base.p.res_frames = 0;
+  setOcc(hi, ge2::kOccPeakMax);  // the maximum a setting may ask for (= the default)
+  setOcc(lo, 0.4f);              // the minimum (main.cpp OCC_MIN)
   static char line[8192];
   char ph = '?';
   long last_ms = -1;
@@ -268,12 +309,14 @@ static bool replayCapture(const std::string &dir, const std::string &cap, std::v
     float fr[64]; int k = 0;
     for (; k < 64; k++) { char *e; long v = strtol(p, &e, 10); if (e == p) break; fr[k] = v / 4.0f; p = e; }
     if (k != 64) continue;
-    if (last_ms >= 0 && (ms <= last_ms || ms - last_ms > 5000)) { base.reset(); det.reset(); }  // a gap: fresh detectors
+    if (last_ms >= 0 && (ms <= last_ms || ms - last_ms > 5000)) { base.reset(); det.reset(); lo.reset(); hi.reset(); }  // a gap
     last_ms = ms;
     bool closed = ph == 'C', known = ph != '?';
     ge2::Result rb = base.update(fr, closed, known);
     ge2::Result r = det.update(fr, closed, known);
-    out.push_back({(int)ms, ph, rb.occupied, r.occupied, r.present});
+    ge2::Result rl = lo.update(fr, closed, known);
+    ge2::Result rh = hi.update(fr, closed, known);
+    out.push_back({(int)ms, ph, rb.occupied, r.occupied, r.present, rl.occupied, rh.occupied, r.peak});
   }
   if (piped) pclose(f); else fclose(f);
   return !out.empty();
@@ -305,7 +348,7 @@ static void captures(const std::string &dir) {
   printf("  %zu captures, %d frames, %zu labelled intervals\n", frames.size(), total, labels.size());
 
   const int kDogLeadMs = 5000;  // of a `mixed` interval, the dog is there
-  int dog_n = 0, dog_occ = 0, dog_base = 0, lost = 0, lost_closing = 0;
+  int dog_n = 0, dog_occ = 0, dog_base = 0, lost = 0, lost_closing = 0, lost_lo = 0, lost_hi = 0;
   int none_n = 0;
   printf("  %-5s %8s %8s %-12s %18s %6s %20s\n", "cap", "start", "dur s", "label", "dog occ new (base)", "lost", "occupied s new (base)");
   for (auto &l : labels) {
@@ -319,6 +362,8 @@ static void captures(const std::string &dir) {
       if (!dog) continue;
       d_n++; d_occ += x.occ; d_base += x.base_occ;
       if (x.base_occ && !x.occ) { d_lost++; if (x.ph == 'c') d_lost_c++; }
+      if (x.occ && !x.occ_lo) lost_lo++;  // (e) the occupied setting at its limits, against the default
+      if (x.occ && !x.occ_hi) lost_hi++;
       if (x.ph == 'c') closing_dog = true;
     }
     dog_n += d_n; dog_occ += d_occ; dog_base += d_base; lost += d_lost; lost_closing += d_lost_c;
@@ -340,23 +385,35 @@ static void captures(const std::string &dir) {
       }
     }
     if (closing_dog) {  // (c) the dogs at the door while it was closing
-      // The whole closing phase that the interval overlaps (the label is only good to ~1 s).
+      // The whole closing phase that the interval overlaps (the label is only good to ~1 s). This
+      // close ended BECAUSE the live detector fired: the frame after the last closing frame is the
+      // door's reversal (`# door: closing -> opening` in the capture), so "caught 0.0 s before the
+      // close ended" is by construction, not a thin margin of the test. The replay has 150 s of the
+      // capture to learn its background before this close (the live door had hours); it must read
+      // occupied inside the closing phase, no later than the live door reversed and no later than
+      // the baseline, and the door log must confirm the reversal right after. The margin that is
+      // real is the peak over occ_peak at that frame, printed below (0.61 vs 0.60 on this event).
       size_t i0 = 0;
       while (i0 < fr.size() && !(fr[i0].ph == 'c' && fr[i0].t >= l.start)) i0++;
       while (i0 > 0 && fr[i0 - 1].ph == 'c') i0--;
       int c_n = 0, first = -1, first_base = -1, c_t0 = fr[i0].t, c_t1 = c_t0;
-      for (size_t i = i0; i < fr.size() && fr[i].ph == 'c'; i++) {
+      float peak_first = 0;
+      size_t i = i0;
+      for (; i < fr.size() && fr[i].ph == 'c'; i++) {
         c_n++; c_t1 = fr[i].t;
-        if (fr[i].occ && first < 0) first = fr[i].t;
+        if (fr[i].occ && first < 0) { first = fr[i].t; peak_first = fr[i].peak; }
         if (fr[i].base_occ && first_base < 0) first_base = fr[i].t;
       }
-      CHECK(first >= 0);                            // caught before the close ended (the door reversed)
+      bool reversed = i < fr.size() && (fr[i].ph == 'o' || fr[i].ph == 'r');  // the door log: the live detector fired
+      CHECK(reversed);
+      CHECK(first >= 0 && first <= c_t1);           // caught inside the closing phase, by the live reversal
       CHECK(first_base >= 0 && first <= first_base);  // no later than without the rule
       CHECK(d_lost_c == 0);
       CHECK(d_occ >= 0.85 * d_n);
-      printf("  dogs at the door while closing (%s): closing phase %d frames (%d..%d ms), occupied from %d ms "
-             "(baseline %d), %.1f s before the close ended; interval coverage %d/%d\n",
-             l.cap.c_str(), c_n, c_t0, c_t1, first, first_base, (c_t1 - first) / 1000.0f, d_occ, d_n);
+      printf("  dogs at the door while closing (%s): closing phase %d frames (%d..%d ms), the door reversed after it (%s); "
+             "replay occupied from %d ms (baseline %d), peak %.2f vs occ_peak %.2f; interval coverage %d/%d\n",
+             l.cap.c_str(), c_n, c_t0, c_t1, reversed ? "yes" : "NO", first, first_base, peak_first, ge2::Params().occ_peak,
+             d_occ, d_n);
     }
     if (l.kind == "control") {  // (d)
       int o = 0, b = 0;
@@ -369,8 +426,11 @@ static void captures(const std::string &dir) {
   CHECK(lost == 0);                    // (a)
   CHECK(lost_closing == 0);
   CHECK(dog_occ >= dog_base);
+  CHECK(lost_hi == 0 && lost_lo == 0); // (e)
   printf("  dog frames occupied: %d of %d with the residue rule, %d without; lost %d (%d while closing)\n",
          dog_occ, dog_n, dog_base, lost, lost_closing);
+  printf("  occupied setting at its maximum (%.2f): %d dog frames lost against the default; at its minimum (0.40): %d\n",
+         ge2::kOccPeakMax, lost_hi, lost_lo);
 }
 
 int main(int argc, char **argv) {
