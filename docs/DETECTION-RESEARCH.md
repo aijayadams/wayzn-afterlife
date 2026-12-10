@@ -1,10 +1,13 @@
 # Grid-EYE doorway detection
 
-The firmware's live detector is `firmware/brain/src/presence.h` ("v1"). A second detector,
-`firmware/brain/src/presence2.h` ("v2"), runs next to it in **shadow mode**: it sees every
-frame and logs its transitions and disagreements, but decides nothing. This page describes
-the measured sensor behaviour, how the two detectors compare, and the recommended path for v2.
-Reference implementations and the replay tool are in `firmware/brain/research/`.
+The firmware's detector is `firmware/brain/src/presence2.h` ("v2"): it alone decides `present`
+(auto-open) and `occupied` (the safety level). The original detector ("v1", now
+`firmware/brain/research/presence.h`, kept only for replays) ran the door first, then next to v2
+in shadow mode, then OR-ed with it for the safety level, and was removed once v2 had earned
+presence too. Sections 1-6 are the study that produced v2 (written while v1 was live); section 7
+is the residue rule added later from a camera-labelled day of captures, which are committed as
+the detector's regression test. Reference implementations and the replay tool are in
+`firmware/brain/research/`.
 
 Tags: **verified** = measured on the dataset below; **inferred** = interpretation.
 
@@ -153,16 +156,21 @@ median latency grows to +0.7 s.
 
 ## 4. Recommendation (staged)
 
-1. **Shadow mode** (current firmware). `ge2::Detector` runs next to `ge::Detector` and logs
+Stages 1-3 are done (stage 3 with the residue rule of section 7); stage 4 is open.
+
+1. **Shadow mode** (done 2026-11-21). `ge2::Detector` runs next to `ge::Detector` and logs
    its transitions (`# v2 occupied ON …`, `# v2 presence ON …`) and `v2 WOULD BLOCK` /
    `v2 WOULD REVERSE` warnings when it disagrees with v1 about a close. It acts on nothing.
    Run it over real dog traffic and long opens.
-2. **Safety level: occupied = v1.occupied OR v2.occupied.** This can only block more closes,
-   never fewer. It covers the dogs-beside-the-door case with ~2× amplitude margin. Cost:
-   closes wait while something warm sits at the edge of the view (holds of 25-95 s after
-   visits, instead of 1-6 s).
+2. **Safety level: occupied = v1.occupied OR v2.occupied** (done 2026-11-22). This can only
+   block more closes, never fewer. It covers the dogs-beside-the-door case with ~2× amplitude
+   margin. Cost: closes wait while something warm sits at the edge of the view (holds of
+   25-95 s after visits, instead of 1-6 s).
 3. **Presence from v2** (latency −0.2 s, same strictness), once the shadow logs show no extra
-   false opens.
+   false opens. Done together with the removal of v1: `presence` and `occupied` both come from
+   v2; the HA settings `presence_threshold` and `occupied_threshold` map onto v2's `on_score`
+   (off at half) and `occ_peak` (off at 3/4, capped at `kOccPeakMax`); `noise_c` and the pixel
+   mask are gone (docs/API.md).
 4. **Expose the settings in section 5**, and collect labels for a learned model (section 6).
 
 Risks and open points:
@@ -211,16 +219,80 @@ Wayzn's setting was a count of warm cells (1/2/4) on a 4×5 grid. v2 supports in
   normalised rises, door state, centroid velocity) fits in < 1 KB and runs at 10 Hz. It must
   only *add* sensitivity to occupied (OR with the rule), never remove it.
 
+## 7. Residue: warmth a dog leaves behind (verified on 21 labelled captures)
+
+With v2 deciding the safety level, the door stayed open for minutes with nobody there, several
+times a day. The door's open/close recorder (every frame of each open period to syslog) and a
+camera on the doorway gave one day of ground truth: 22 periods, 44k frames, 52 intervals in which
+v2 read occupied, each labelled from the camera (`dog`, `mixed` = dog at the start then gone,
+`none`, `person`, ...). The committed copy is `firmware/brain/test/data` (21 of the 22; the
+labels and the format are described there).
+
+**What the false holds are.** After a dog lies or stands by the door and leaves, the floor where
+it was stays 0.4-0.7 reference-C warm on one or two pixels, under rule 4 (warm pixels learn at
+~8 min) for as long as it takes to fade: 126 s and 173 s in the two long `none` intervals, 25-95 s
+after ordinary visits. Everything tried to tell that patch from a dog failed on this sensor:
+- *Flicker / motion:* the patch has no frame-to-frame or slow fluctuation beyond sensor noise,
+  and neither has a dog that holds still (the 70 s `dog(sitting at door)` interval).
+- *Level:* the patch reads 0.4-0.7; a dog in the doorway 1.0-2.0, but a dog at the edge of the
+  view or settling down reads 0.5-0.8 too.
+- *Shape:* one or two cells either way.
+So at 8x8 and 0.25 C the only thing that can be traded is **time**: how long faint, still warmth
+is believed before it is called residue.
+
+**The rule** (presence2.h section 6): per pixel, on a 5 s trend of the rise, a warm pixel whose
+trend never reached `res_max` = 0.8 since it became warm and has not re-warmed (`res_rewarm` =
+0.15 above its own 50 s trend) for `res_frames` = 900 (90 s) is residue: it counts for nothing
+and its background learns at the clear rate. Re-warming or a newly warm pixel is a dog at once;
+a pixel that once read >= 0.8 is never released. A pixel that goes cold forgets.
+
+**Why 90 s.** The longest a labelled dog sat still without the detector seeing any re-warming
+was ~65 s. The sweep over `res_frames` (20-120 s) with every other parameter at its default:
+
+| still time | dog frames lost (of 5997 baseline) | lost while closing | `none` + `mixed`-tail occupied | verdict |
+|---|---|---|---|---|
+| none (baseline v2) | 0 | 0 | 475 s | |
+| 20 s | 445 (7.4 %) | 0 | 148 s | fail |
+| 30 s | 345 (5.8 %) | 0 | 180 s | fail |
+| 45 s | 195 (3.3 %) | 0 | 244 s | fail |
+| 60 s | 45 (0.8 %) | 0 | 303 s | marginal |
+| **90 s** | **0** | **0** | **297 s** | ok |
+| 120 s | 0 | 0 | 336 s | ok |
+
+At 90 s, dropping `res_max` (never releasing a pixel that saw a body), changing `res_rewarm`
+(0.10 or 0.30) or a 20 s reference trend made no difference on this data; at 30 s dropping
+`res_max` lost 58 more dog frames. Both guards exist for the cases the data does not contain (a
+dog lying still for many minutes, a dog that shifts without leaving).
+
+**Result at 90 s** (`test/detector_test.cpp` asserts exactly this, with margin): dog-frame
+coverage unchanged (5997 of 6806 labelled frames; the misses are frames the baseline misses too,
+a dog at the far edge of the view); the two long false holds 126 s → 88 s and 173 s → 34 s (the
+rest of each is the ~90 s itself); the dogs at the door while it was closing (`e12`, the live
+reversal that was right) caught at the same frame as before; 0 occupied frames in the two
+empty-doorway controls; synthetic tests 1-12 pass, and with `res_frames = 0` the detector is
+bit-identical to v2 without the rule.
+
+**Cost, stated.** A faint dog (never >= 0.8) that holds perfectly still for 90 s is released; the
+door may then close on `hold_s` after it. Nothing in 21 captures did this; the 70 s sitting dog
+and the 126 s "dogs at door throughout" interval are both kept (they re-warm, or exceed 0.8).
+RAM +896 B, CPU ~10 flops per pixel per frame.
+
 ## Files
 
-- `firmware/brain/src/presence2.h`: the v2 detector (`ge2::Detector`, header-only,
-  host-buildable), run in shadow mode by `src/main.cpp`.
-- `firmware/brain/research/replay2.cpp`: unit tests (`--test`: noise, single warm pixel,
-  blob, door-open dog, warm-back, cooling, weights/caps, still dog) and a capture replay to
-  CSV. Build: `c++ -std=c++17 -O2 -I../src replay2.cpp -o /tmp/replay2`; replay:
+- `firmware/brain/src/presence2.h`: the detector (`ge2::Detector`, header-only, host-buildable),
+  the only one in `src/main.cpp`.
+- `firmware/brain/test/detector_test.cpp`: the detector's tests: synthetic frames (noise, single
+  warm pixel, blob, door-open dog, warm-back, cooling, weights/caps, still dog, reboot cases,
+  residue) and the replay of `test/data` against the camera labels. Build and run from
+  `firmware/brain`: `c++ -std=c++17 -O2 -I src test/detector_test.cpp -o /tmp/detector_test && /tmp/detector_test`.
+- `firmware/brain/test/data`: 21 gzipped real captures and `labels.txt` (README there).
+  `tools/close_frames.py --export` makes more from the door's `frame e=` syslog lines.
+- `firmware/brain/research/presence.h`: the original detector (v1), for historical replays.
+- `firmware/brain/research/replay2.cpp`: the study's unit tests and a capture replay to CSV with
+  both detectors. Build: `c++ -std=c++17 -O2 -I../src replay2.cpp -o /tmp/replay2`; replay:
   `/tmp/replay2 <capture.log> [out.csv]`. The capture must contain Grid-EYE frames
   (`# F` lines) and door transitions (`# door:` lines), i.e. the brain's console recorded with
-  `tools/uart-sniffer/capture.py --port socket://wayzn-esp.local:23`.
+  `tools/uart-sniffer/capture.py --port socket://<door>:23`, or a gunzipped `test/data` file.
 - `firmware/brain/research/gelog.py`: capture parser and time base. Frame times come from the
   device ms counter, because the log clock has Wi-Fi batching of up to 2.9 s.
 - `firmware/brain/research/detectors.py`: Python reference implementations (v1 port, v2,

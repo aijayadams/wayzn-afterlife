@@ -5,7 +5,7 @@
 //   POST /api/close    -> {"ok":false,"reason":"doorway not clear"}  when it isn't safe
 //   POST /api/stop
 //   POST /api/calibrate -> auto_zero now (409 with a reason unless still, clear and fault-free)
-//   POST /api/relearn  -> both Grid-EYE detectors relearn the background (doorway must be clear)
+//   POST /api/relearn  -> the Grid-EYE detector relearns the background (doorway must be clear)
 //   POST /api/auto     body {"on":true|false} -> Grid-EYE auto-open on or off (saved)
 //   POST /api/settings body: any subset of the "settings" object in /api/status -> all or nothing
 // Every request needs `Authorization: Bearer <API_TOKEN>` (secrets.ini). LAN only, plain HTTP.
@@ -40,7 +40,7 @@ struct Snapshot {
   int last_move_effort = -1, effort_current = 0, effort_limit = 0;  // % of the STM's limit; -1 = none yet
   float travel_inches = -1, expected_travel_inches = 0;
   bool profile_stored = false;
-  float open_percent = 0, open_inches = 0, presence_th = 0, occupied_th = 0, noise_c = 0;
+  float open_percent = 0, open_inches = 0, presence_th = 0, occupied_th = 0;
   int p = 0;
   uint32_t status_age_ms = 0xFFFFFFFF;
   uint32_t uptime_s = 0;
@@ -121,8 +121,7 @@ static void handleStatus() {
            "\"travel_inches\":%.2f,\"last_move_effort\":%d,\"effort_current\":%d,\"effort_limit\":%d,\"profile_stored\":%s,"
            "\"motor_current_a\":%.3f,\"last_move_current_a\":%.3f,\"last_move_current_limit_a\":%.3f,"
            "\"settings\":{\"auto_open\":%s,\"auto_close\":%s,\"obstruction_detection\":%s,\"hold_s\":%lu,"
-           "\"open_percent\":%.1f,\"open_inches\":%.1f,\"open_counts\":%d,\"expected_travel\":%d,\"expected_travel_inches\":%.2f,\"stall_allowance\":%d,\"stall_allowance_inches\":%.3f,\"presence_threshold\":%.2f,\"occupied_threshold\":%.2f,"
-           "\"noise_c\":%.2f}}",
+           "\"open_percent\":%.1f,\"open_inches\":%.1f,\"open_counts\":%d,\"expected_travel\":%d,\"expected_travel_inches\":%.2f,\"stall_allowance\":%d,\"stall_allowance_inches\":%.3f,\"presence_threshold\":%.2f,\"occupied_threshold\":%.2f}}",
            s.state, s.detail, s.position, s.p, s.fault[0] ? "\"" : "", s.fault[0] ? jsonEscape(s.fault).c_str() : "null",
            s.fault[0] ? "\"" : "", s.presence ? "true" : "false", s.occupied ? "true" : "false", (long)s.presence_age_ms, (long)s.occupied_age_ms,
            s.auto_mode ? "true" : "false", s.hold ? "true" : "false", s.close_pending ? "true" : "false",
@@ -132,7 +131,7 @@ static void handleStatus() {
            s.motor_current / 1000.0f, s.last_move_peak < 0 ? -1.0f : s.last_move_peak / 1000.0f,
            s.effort_limit > 0 ? s.effort_limit / 1000.0f : -1.0f,
            s.auto_mode ? "true" : "false", s.auto_close ? "true" : "false", s.obst ? "true" : "false",
-           (unsigned long)s.hold_s, s.open_percent, s.open_inches, s.open_counts, s.expected_travel, s.expected_travel_inches, s.stall_allowance, s.stall_allowance / 767.0f, s.presence_th, s.occupied_th, s.noise_c);
+           (unsigned long)s.hold_s, s.open_percent, s.open_inches, s.open_counts, s.expected_travel, s.expected_travel_inches, s.stall_allowance, s.stall_allowance / 767.0f, s.presence_th, s.occupied_th);
   web->send(200, "application/json", b);
 }
 

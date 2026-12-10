@@ -13,7 +13,7 @@ otherwise `401`.
 | `POST /api/stop` | `200 {"ok":true}` | |
 | `POST /api/clear_fault` | `200 {"ok":true}` | Clears a latched fault (the door holds itself open until then). |
 | `POST /api/calibrate` | `200 {"ok":true}` or `409 {"ok":false,"reason":"…"}` | Runs the calibration (`auto_zero`) now: ~90 s, the door moves (retracts fully, then closes). Refused when a fault is latched, the doorway isn't clear, the Grid-EYE isn't reading, or the door is moving, calibrating or being configured. Releases an HA hold. |
-| `POST /api/relearn` | `200 {"ok":true}` or `409` while the door moves | Both Grid-EYE detectors take the next 2 s of frames as the empty doorway. Use only with the doorway clear. The door does this itself when the whole view drifts warm while reading occupied (closed or position unknown only). |
+| `POST /api/relearn` | `200 {"ok":true}` or `409` while the door moves | The Grid-EYE detector takes the next 2 s of frames as the empty doorway. Use only with the doorway clear. The door does this itself when the whole view drifts warm while reading occupied (closed or position unknown only). |
 | `POST /api/settings` body: any subset of `settings` below | `200 {"ok":true}` or `400 {"ok":false,"reason":"…"}` | All keys are validated first, then all are applied (or none). Unknown keys, wrong types and out-of-range values are rejected, never clamped. Saved on the door; every change is logged. |
 | `POST /api/auto` body `{"on":true}` / `{"on":false}` | `200 {"ok":true}`, `400` on any other body | Grid-EYE auto-open (and its auto-close) on/off. Saved on the door. HA's open/close work either way. |
 
@@ -27,8 +27,7 @@ Commands are acknowledged in ~0.1-0.2 s (measured); the move itself takes ~5-8 s
  "presence":false,"occupied":false,"auto":true,"hold":false,"grideye_ok":true,
  "status_age_ms":6847,"uptime_s":14,
  "settings":{"auto_open":true,"auto_close":true,"obstruction_detection":true,"hold_s":15,
-  "open_percent":45.2,"open_inches":8.0,"open_counts":-6136,"presence_threshold":1.00,"occupied_threshold":0.60,
-  "noise_c":0.70}}
+  "open_percent":45.2,"open_inches":8.0,"open_counts":-6136,"presence_threshold":1.00,"occupied_threshold":0.60}}
 ```
 
 - `state`: `open` | `closed` | `opening` | `closing` | `unknown`. `unknown` when there is
@@ -37,13 +36,16 @@ Commands are acknowledged in ~0.1-0.2 s (measured); the move itself takes ~5-8 s
 - `detail`: the brain's internal phase (`reversing`, `calibrating`, `open-failed`, …).
 - `position`: `known` (zeroed) | `inferred` | `unknown`. `p`: encoder position (closed ≈ -73,
   open ≈ -6190).
-- `presence_age_ms`, `occupied_age_ms`: milliseconds since presence / occupied (either detector) was last true; `-1` if not since boot. A poller can use these to see a visit shorter than its poll interval.
+- `presence_age_ms`, `occupied_age_ms`: milliseconds since presence / occupied was last true; `-1` if not since boot. A poller can use these to see a visit shorter than its poll interval.
 - `close_pending`: a close is waiting for the doorway to clear.
 - `travel_counts`, `travel_inches`: full travel as the motor controller last measured it (`travel_inches` -1 if none).
 - `profile_stored`: the brain has a copy of the STM's learned effort profile (read back after a good calibration, kept in NVS, sent after every STM boot).
 - `fault`: `null` or the latched fault (the door is then held open).
-- `presence` (someone wants out), `occupied` (doorway not clear; blocks closing), `auto`
-  (local Grid-EYE auto-open/close), `hold` (opened by HA, held), `grideye_ok`.
+- `presence` (someone wants out: the Grid-EYE detector's presence level, what auto-open acts on),
+  `occupied` (doorway not clear; blocks closing, reverses a close: the detector's occupied level, or
+  the sensor's 90 s warm-up after a cold start), `auto` (local Grid-EYE auto-open/close), `hold`
+  (opened by HA, held), `grideye_ok`. Both come from one detector (`firmware/brain/src/presence2.h`,
+  docs/DETECTION-RESEARCH.md); `presence` implies `occupied`.
 - `last_move_effort`: the highest motor effort of the last move, in % of the STM's own current
   limit at that moment (from its move summaries; the limit follows the learned profile). Over 100 %
   for ~350 ms is the STM's own overcurrent reversal. -1 until a move. `effort_current`,
@@ -68,9 +70,12 @@ Commands are acknowledged in ~0.1-0.2 s (measured); the move itself takes ~5-8 s
 | `open_percent` | 15..95 | open position as % of full travel (as measured; 13588 counts on our door); 45.2 = the imp's "8 inch" |
 | `open_inches` | 2.7..16.8 | the same, in inches of door opening (767 counts per inch; 8.0 = -6136) |
 | `open_counts` | -12908..-2038 | the same, in encoder counts (exact) |
-| `presence_threshold` | 0.3..10 | detector score that means "a dog wants out" (lower = more sensitive) |
-| `occupied_threshold` | 0.2..5, <= presence | the safety level: doorway not clear |
-| `noise_c` | 0.2..2 | per-pixel noise floor (°C) for the score |
+| `presence_threshold` | 0.3..10 | detector score (summed smoothed rise over the per-pixel floor, in reference-pixel °C) that means "a dog wants out" (lower = more sensitive); presence drops at half of it. Default 1.0: dogs at the door score 1.5-7, a person 9-17, the empty doorway <= 0.25 |
+| `occupied_threshold` | 0.2..1.0 | the safety level: the smoothed rise of a single pixel (reference-pixel °C) that means the doorway is not clear; cleared at 3/4 of it after 3 s quiet. Default 0.6 (the empty doorway stays under 0.45, a dog beside the door reads 1.1+). Capped at 1.0 so the safety level can't be made blind; values above it are rejected (older firmware took up to 5). A spread-out rise (summed excess >= 0.4) also counts as occupied regardless |
+| `noise_c` | 0.2..2 | accepted and ignored (the write is logged as unused). It was the original detector's fixed noise floor; the current detector learns each pixel's noise itself. No longer reported in `settings` |
+
+The earlier rule that `occupied_threshold` must not exceed `presence_threshold` is gone: the two are
+different units now, and presence always implies occupied.
 | `expected_travel` | 0, or 2000..40000 | the door's full travel in encoder counts: a calibration measuring more than 2 % off is rejected and retried, and the travel used to zero as closed when the STM restarts at the closed end mid-calibration (0 = none: no check, and that zero isn't inferred) |
 | `expected_travel_inches` | 0, or 2.6..52.1 | the same, in inches (767 counts per inch) |
 | `stall_allowance`, `stall_allowance_inches` | 0..200 counts, 0..0.26 in | when a calibration ends by stalling at the closed end, that spot is zeroed this far further closed than a normal close's end (-72), so later closes stop short of it. 0 = zero it at -72 (closes then reversed at the very end on our door; 30 = 0.039 in fixed it) |

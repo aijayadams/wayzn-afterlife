@@ -59,6 +59,8 @@ The door is in service with dogs using it. These rules apply to every session th
   5. With the owner's go-ahead, one open and close: the close ends near -72 at roughly 30-55 % effort
      with no reversal.
 - **Host tests before every flash** (from `firmware/brain`):
+  `c++ -std=c++17 -O2 -I src test/detector_test.cpp -o /tmp/detector_test && /tmp/detector_test` (the
+  detector against the committed camera-labelled captures) and
   `c++ -std=c++17 -O2 -I src test/host_test.cpp -o /tmp/host_test && /tmp/host_test [capture.log ...]`.
 - **Build and flash** (from `firmware/brain`, `tools/uart-sniffer/secrets.ini` filled in from the example):
   `pio run -e brain` builds; `pio run -e brain-ota -t upload --upload-port <door-address>` flashes over

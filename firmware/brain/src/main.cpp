@@ -19,7 +19,6 @@
 #include "esp_system.h"
 #include "net.h"
 #include "stm_parse.h"
-#include "presence.h"
 #include "presence2.h"
 #include "drift.h"
 #include <ArduinoJson.h>
@@ -78,7 +77,20 @@ static bool profValid(const uint16_t t[2][PROF_N]) {
   return true;
 }
 
-static void loadSettings(ge::Detector &d) {
+// The two detector settings Home Assistant knows (docs/API.md), mapped onto the detector:
+// presence_threshold is the presence on_score (off at half of it, the detector's own ratio);
+// occupied_threshold is the single-pixel occupied level occ_peak (off at 3/4 of it, the detector's
+// ratio), never above kOccPeakMax, so no setting can blind the safety level. The defaults (1.0,
+// 0.6) are the detector's own; the NVS keys are those of the original detector's thresholds, whose
+// live values were the same numbers, so settings saved by older firmware load unchanged.
+static void setPresenceThreshold(ge2::Params &p, float v) { p.on_score = v; p.off_score = 0.5f * v; }
+static void setOccupiedThreshold(ge2::Params &p, float v) {
+  if (v > ge2::kOccPeakMax) v = ge2::kOccPeakMax;
+  p.occ_peak = v;
+  p.occ_peak_off = 0.75f * v;
+}
+
+static void loadSettings(ge2::Detector &d) {
   prefs.begin("brain", false);
   s_auto = prefs.getBool("auto", false);
   s_hold_s = prefs.getUInt("hold", 15);
@@ -88,14 +100,12 @@ static void loadSettings(ge::Detector &d) {
   s_expected_travel = prefs.getInt("etravel", 0);
   s_stall_allow = prefs.getInt("stallal", 0);
   prof_ok = prefs.getBytes("prof", prof_tab, sizeof prof_tab) == sizeof prof_tab && profValid(prof_tab);
-  d.p.occ_on = prefs.getFloat("occ", 0.6f);
-  d.p.occ_off = d.p.occ_on * 0.58f;
-  d.p.on_score = prefs.getFloat("on2", 1.0f);
-  d.p.off_score = prefs.getFloat("off2", 0.6f);
-  d.p.noise_c = prefs.getFloat("noise", 0.7f);
-  d.p.mask = prefs.getULong64("mask", ~0ULL);
+  setOccupiedThreshold(d.p, prefs.getFloat("occ", 0.6f));
+  setPresenceThreshold(d.p, prefs.getFloat("on2", 1.0f));
+  // Settings of the original detector, removed with it (presence off level, noise floor, pixel mask).
+  for (const char *k : {"off2", "noise", "mask"}) if (prefs.isKey(k)) prefs.remove(k);
 }
-static void saveSettings(const ge::Detector &d) {
+static void saveSettings(const ge2::Detector &d) {
   prefs.putBool("auto", s_auto);
   prefs.putUInt("hold", s_hold_s);
   prefs.putBool("aclose", s_auto_close);
@@ -103,11 +113,8 @@ static void saveSettings(const ge::Detector &d) {
   prefs.putInt("opento", s_open_counts);
   prefs.putInt("etravel", s_expected_travel);
   prefs.putInt("stallal", s_stall_allow);
-  prefs.putFloat("occ", d.p.occ_on);
+  prefs.putFloat("occ", d.p.occ_peak);
   prefs.putFloat("on2", d.p.on_score);
-  prefs.putFloat("off2", d.p.off_score);
-  prefs.putFloat("noise", d.p.noise_c);
-  prefs.putULong64("mask", d.p.mask);
 }
 
 static void saveProfile() { prefs.putBytes("prof", prof_tab, sizeof prof_tab); }
@@ -207,11 +214,10 @@ static uint32_t close_pending_since = 0;
 static void cancelPendingClose(const char *why);
 
 // ---------- Grid-EYE ----------
-static ge::Detector det;
-static ge::Result ge_last;
-// v2 detector (docs/DETECTION-RESEARCH.md): the doorway is occupied if it or the original says so.
+// The detector (src/presence2.h, docs/DETECTION-RESEARCH.md): `present` opens the door (auto mode),
+// `occupied` is the safety level (no close starts, a close reverses).
 static ge2::Detector det2;
-// v2's closed-door snapshot survives software resets (OTA, crash) in RTC memory, so a reboot
+// The detector's closed-door snapshot survives software resets (OTA, crash) in RTC memory, so a reboot
 // while the door is open doesn't turn the post-close warm-up into a false obstruction.
 struct RtcRef { uint32_t magic; float ref[64]; uint32_t sum; };
 RTC_NOINIT_ATTR static RtcRef rtc_ref;
@@ -223,25 +229,22 @@ static uint32_t rtcRefSum(const RtcRef &r) {
   return h;
 }
 static uint32_t ref_seq_saved = 0;
-static ge2::Result g2;
-static ge::DriftWatch drift;  // scene-wide drift read as "occupied" (src/drift.h)
+static ge2::Result g2;  // the detector's verdict on the last frame
+static ge2::DriftWatch drift;  // scene-wide drift read as "occupied" (src/drift.h)
 static uint32_t bg_relearns = 0;
-static uint32_t g2_occ_since = 0, g2_pres_since = 0, g2_would_block = 0, g2_would_reverse = 0;
-// Stage 2 (docs/DETECTION-RESEARCH.md): the doorway counts as occupied if EITHER detector says so.
-// This can only block or reverse more closes, never fewer. v2 sees a small dog that warms a
-// single pixel by ~1 C, which the original detector averages away.
-// Sensor warm-up after a cold start (no backgrounds kept in RTC memory): the AMG88xx drifts by up to
+static uint32_t g2_occ_since = 0, g2_pres_since = 0;
+// Sensor warm-up after a cold start (no background kept in RTC memory): the AMG88xx drifts by up to
 // +3 C over its first minutes (2026-11-24, two power-ups: every pixel warm within 25 s, read as a dog;
-// the second opened the door by itself and held it there). For GE_WARMUP_MS the detectors are not fed;
+// the second opened the door by itself and held it there). For GE_WARMUP_MS the detector is not fed;
 // the doorway counts as occupied (no closing, no calibration) but never as presence (no auto-open).
 static constexpr uint32_t GE_WARMUP_MS = 90000;
-static bool ge_warming = true;  // cleared when RTC backgrounds are restored, or after the warm-up
-static bool occupiedAny() { return ge_last.occupied || g2.occupied || ge_warming; }
+static bool ge_warming = true;  // cleared when the RTC background is restored, or after the warm-up
+static bool occupiedAny() { return g2.occupied || ge_warming; }
 static uint32_t last_present_seen = 0, last_occ_seen = 0;  // for the API: how long ago, so a short
 static bool present_seen = false, occ_seen = false;         // visit between two polls still shows
 static float frame[64];
 static bool ge_ok = false, ge_stream = false, ge_raw = false;
-static uint32_t ge_fail = 0, last_presence_ms = 0, last_occupied_ms = 0, last_ge_ms = 0;
+static uint32_t ge_fail = 0, last_occupied_ms = 0, last_ge_ms = 0;
 static bool obstr_sent = false;   // what we last told the STM
 // After a reversal the STM waits in state 7 and recloses by itself as soon as it gets
 // clear_obstruction (verified again 2026-11-22 11:49:05.966 and 11:58:16.123). rev_keep: don't
@@ -268,19 +271,19 @@ static void startCal(const char *why);
 static bool calRefused(String &no);
 
 // Door state that must survive a software reset (OTA, crash, watchdog), in RTC memory: the HA
-// hold, a latched fault, the obstruction flag and post-reversal hold, and the last empty-doorway
-// backgrounds of both detectors (so a reboot with a dog in the doorway doesn't learn the dog as
-// background). A power cut clears it; that also resets the STM, which then has no position and
+// hold, a latched fault, the obstruction flag and post-reversal hold, and the detector's last
+// empty-doorway background and pixel noise (so a reboot with a dog in the doorway doesn't learn the
+// dog as background). A power cut clears it; that also resets the STM, which then has no position and
 // won't close until calibrated.
 struct RtcState {
   uint32_t magic;
   uint8_t api_hold, fault, fault_open, obstr, rev_keep, bg_ok;
   char fault_why[96];
-  float bg1[64], bg2[64], var2[64];
+  float bg2[64], var2[64];
   uint32_t sum;
 };
 RTC_NOINIT_ATTR static RtcState rtc_st;
-static constexpr uint32_t RTC_ST_MAGIC = 0x57535432;  // "WST2"
+static constexpr uint32_t RTC_ST_MAGIC = 0x57535433;  // "WST3" (WST2 also held the original detector's background)
 static uint32_t rtcStSum() {
   uint32_t h = 2166136261u;
   const uint8_t *b = (const uint8_t *)&rtc_st + sizeof rtc_st.magic;
@@ -372,7 +375,7 @@ static void onCloseStarted() {
   if (api_hold) { api_hold = false; OUT.println("# api hold released (button close)"); }
   const char *no = fault ? "fault latched"
                    : pos_know != POS_KNOWN ? "position not known"
-                   : (!ge_ok || !det.ready) ? "Grid-EYE not reading" : nullptr;
+                   : (!ge_ok || !det2.ready) ? "Grid-EYE not reading" : nullptr;
   if (no) {
     cancelMotion();
     send("set_obstruction", true);
@@ -484,7 +487,7 @@ static void profPoll(uint32_t now) {
   if (!prof_want || prof_reading || !tx_on || !have_status || !q.empty() || configuring || calibrating || cal_bad)
     return;
   if (stm::moving(phase) || (phase != stm::PH_CLOSED && phase != stm::PH_OPEN) || !(P.st.Z & 2)) return;
-  if (!ge_ok || occupiedAny() || ge_last.present || close_pending || now - last_tx_ms < 2000) return;
+  if (!ge_ok || occupiedAny() || close_pending || now - last_tx_ms < 2000) return;
   static uint32_t last_try = 0;
   if (last_try && now - last_try < 60000) return;
   last_try = now;
@@ -628,7 +631,7 @@ static bool requestClose(const char *why, String &no) {
     return true;
   }
   if (pos_know != POS_KNOWN) { no = "position inferred, not zeroed"; return false; }
-  if (!ge_ok || !det.ready) { no = "Grid-EYE not reading: can't see the doorway"; return false; }
+  if (!ge_ok || !det2.ready) { no = "Grid-EYE not reading: can't see the doorway"; return false; }
   if (s_obst && occupiedAny()) { no = "doorway not clear"; return false; }
   if (configuring) { no = "STM still being configured"; return false; }
   if (phase != stm::PH_OPEN) { no = String("door is ") + stm::phaseName(phase); return false; }
@@ -661,7 +664,7 @@ static bool readFrame() {
     if (Wire.requestFrom((int)GE_ADDR, 32) != 32) return false;
     for (int i = 0; i < 32; i++) raw[chunk * 32 + i] = Wire.read();
   }
-  for (int i = 0; i < 64; i++) frame[i] = ge::pixelC(raw[2 * i], raw[2 * i + 1]);
+  for (int i = 0; i < 64; i++) frame[i] = ge2::pixelC(raw[2 * i], raw[2 * i + 1]);
   return true;
 }
 
@@ -669,7 +672,7 @@ static bool readFrame() {
 // The last REC_N frames (15 s) stay in RAM, one byte per pixel ((C + 16) x 4: -16..+47.75 C in
 // the sensor's 0.25 C steps; ~10 KB). Every open (and a close that isn't part of one) ships the
 // 10 s before it and every frame until 3 s after the door is closed, at most CAP_MAX_MS, to syslog
-// as `frame e=<event> t=<ms from capture start> ph=<phase> p=<position> o=<occupied live,v2>
+// as `frame e=<event> t=<ms from capture start> ph=<phase> p=<position> o=<bit0 present, bit1 occupied>
 // <base64 of 64 bytes>`, paced to leave room for event lines. Whole open periods are what a
 // replay of the doorway cooling while open needs (10 Hz, ~1.2 KB/s of syslog while open).
 static constexpr int REC_N = 150, REC_PRE = 100;
@@ -701,7 +704,7 @@ static void recordFrame() {
   rec_ms[i] = millis();
   rec_ph[i] = phaseChar(phase);
   rec_p[i] = (int16_t)P.st.p;
-  rec_occ[i] = (ge_last.occupied ? 1 : 0) | (g2.occupied ? 2 : 0);
+  rec_occ[i] = (g2.present ? 1 : 0) | (g2.occupied ? 2 : 0);
   rec_total++;
 }
 
@@ -753,13 +756,12 @@ static void captureShip() {
   }
 }
 
-// Both detectors learn their background again from the next 2 s of frames (they read clear meanwhile).
+// The detector learns its background again from the next 2 s of frames (it reads clear meanwhile).
 static void relearnBackground(const char *why) {
-  det.reset();
   det2.reset();
   drift.reset();
   bg_relearns++;
-  OUT.printf("# grid-eye: both detectors relearning background (2 s) (%s)\n", why);
+  OUT.printf("# grid-eye: relearning background (2 s) (%s)\n", why);
 }
 
 // The doorway reads occupied but the whole field has warmed (drift, not a visit): relearn, while
@@ -773,11 +775,12 @@ static void driftCheck() {
   if (!fire || !still) return;
   char why[120];
   snprintf(why, sizeof why, "scene-wide drift: 3/4 of the pixels +%.2f C or more over the last clear scene for %lu s",
-           drift.q, (unsigned long)(ge::DriftWatch::kHoldMs / 1000));
+           drift.q, (unsigned long)(ge2::DriftWatch::kHoldMs / 1000));
   relearnBackground(why);
 }
 
-static void shadow() {
+// One frame through the detector; its transitions are logged (the "v2 ..." lines the house's tools read).
+static void detect() {
   bool wasP = g2.present, wasO = g2.occupied;
   g2 = det2.update(frame, phase == stm::PH_CLOSED, phase != stm::PH_UNKNOWN);
   if (det2.refSeq() != ref_seq_saved) {
@@ -791,33 +794,19 @@ static void shadow() {
   if (g2.occupied != wasO) {
     if (g2.occupied) {
       g2_occ_since = now;
-      OUT.printf("# v2 occupied ON (peak %.2f at %s, score %.2f) | live occupied=%d\n", g2.peak,
-                 cell(g2.peak_i).c_str(), g2.occ_score, ge_last.occupied);
+      OUT.printf("# v2 occupied ON (peak %.2f at %s, score %.2f)\n", g2.peak, cell(g2.peak_i).c_str(), g2.occ_score);
     } else {
-      OUT.printf("# v2 occupied off after %.1f s | live occupied=%d\n", (now - g2_occ_since) / 1000.0f, ge_last.occupied);
+      OUT.printf("# v2 occupied off after %.1f s%s\n", (now - g2_occ_since) / 1000.0f,
+                 g2.residue ? " (still warmth released as residue)" : "");
     }
   }
   if (g2.present != wasP) {
     if (g2.present) {
       g2_pres_since = now;
-      OUT.printf("# v2 presence ON (score %.2f, peak at %s) | live presence=%d\n", g2.score, cell(g2.peak_i).c_str(),
-                 ge_last.present);
+      OUT.printf("# v2 presence ON (score %.2f, peak at %s)\n", g2.score, cell(g2.peak_i).c_str());
     } else {
-      OUT.printf("# v2 presence off after %.1f s | live presence=%d\n", (now - g2_pres_since) / 1000.0f, ge_last.present);
+      OUT.printf("# v2 presence off after %.1f s\n", (now - g2_pres_since) / 1000.0f);
     }
-  }
-  // The comparisons that matter: v2 sees the doorway occupied while the live detector lets the
-  // door close.
-  static bool closing_flagged = false;
-  if (phase == stm::PH_CLOSING && g2.occupied && !obstr_sent) {
-    if (!closing_flagged) {
-      g2_would_reverse++;
-      OUT.printf("# v2 occupied while closing (peak %.2f at %s), live occupied=%d%s\n", g2.peak,
-                 cell(g2.peak_i).c_str(), ge_last.occupied, ge_last.occupied ? "" : ": caught by v2 only");
-      closing_flagged = true;
-    }
-  } else if (phase != stm::PH_CLOSING) {
-    closing_flagged = false;
   }
 }
 
@@ -852,29 +841,23 @@ static void gridEye() {
     }
     if (millis() - warm_t0 < GE_WARMUP_MS) return;
     ge_warming = false;
-    det.reset();
     det2.reset();
     drift.reset();
     OUT.println("# Grid-EYE: warmed up; learning the empty doorway (2 s)");
   }
-  bool was = ge_last.present, wasOcc = ge_last.occupied;
-  ge_last = det.update(frame);
+  detect();
   recordFrame();
-  if (ge_last.present) { last_present_seen = millis(); present_seen = true; }
-  shadow();
+  if (g2.present) { last_present_seen = millis(); present_seen = true; }
   driftCheck();
-  if (ge_last.occupied != wasOcc) OUT.printf("# occupied %s (score %.2f)\n", ge_last.occupied ? "ON" : "off", ge_last.smoothed);
-  if (ge_last.present) last_presence_ms = millis();
-  if (ge_last.present != was)
-    OUT.printf("# presence %s (score %.1f, hot=%d, max +%.1f C)\n", ge_last.present ? "ON" : "off", ge_last.smoothed,
-               ge_last.hot, ge_last.max_delta);
   if (ge_raw) {  // every frame, for offline analysis: "# F <ms> t0 .. t63" (C x4, integers)
     char b[400];
     int n = snprintf(b, sizeof b, "# F %lu", (unsigned long)millis());
     for (int i = 0; i < 64; i++) n += snprintf(b + n, sizeof b - n, " %d", (int)lroundf(frame[i] * 4));
     OUT.println(b);
   }
-  if (ge_stream) OUT.printf("# ge hot=%d max=+%.1f present=%d\n", ge_last.hot, ge_last.max_delta, ge_last.present);
+  if (ge_stream)
+    OUT.printf("# ge warm=%d residue=%d peak=%.2f score=%.2f max=+%.1f present=%d occupied=%d\n", g2.warm, g2.residue,
+               g2.peak, g2.score, g2.max_delta, g2.present, g2.occupied);
 }
 
 // The STM's safe-to-close flag. Set only while the door is CLOSING and the doorway is occupied
@@ -890,8 +873,8 @@ static void obstruction() {
     send("set_obstruction", true);
     obstr_sent = true;
     obstr_ms = obstr_set_ms = millis();
-    OUT.printf("# obstruction: doorway occupied while closing (live=%d v2=%d) -> set_obstruction\n", ge_last.occupied,
-               g2.occupied);
+    OUT.printf("# obstruction: doorway occupied while closing (peak %.2f, score %.2f) -> set_obstruction\n", g2.peak,
+               g2.occ_score);
   } else if (obstr_sent && danger && !rev_keep && phase == stm::PH_OPEN && millis() - obstr_set_ms > PENDING_MAX_MS) {
     rev_keep = true;  // like a pending close: give up after 5 min
     OUT.println("# doorway not clear 5 min after the reversal: staying open");
@@ -922,7 +905,7 @@ static void autoLogic() {
   // (position unknown: requestOpen uses disengage).
   bool not_open = phase == stm::PH_CLOSED || phase == stm::PH_CLOSING || phase == stm::PH_UNKNOWN ||
                   phase == stm::PH_UNCONFIGURED || phase == stm::PH_FAILED;
-  if (ge_last.present && have_status && not_open) requestOpen("presence");
+  if (g2.present && have_status && not_open) requestOpen("presence");
   if (s_auto_close && phase == stm::PH_OPEN && !obstr_sent && !api_hold &&
       millis() - last_occupied_ms >= s_hold_s * 1000 &&
       millis() - open_since >= s_hold_s * 1000) {
@@ -950,7 +933,8 @@ static bool applySettings(const char *body, String &err) {
   bool auto_open = s_auto, auto_close = s_auto_close, obst = s_obst;
   uint32_t hold = s_hold_s;
   int32_t open_counts = s_open_counts, etravel = s_expected_travel, stall_allow = s_stall_allow;
-  float pres = det.p.on_score, occ = det.p.occ_on, noise = det.p.noise_c;
+  float pres = det2.p.on_score, occ = det2.p.occ_peak, noise = 0;
+  bool noise_given = false;
   auto num = [&](JsonVariant v, const char *k, float lo, float hi, float &out) {
     if (!v.is<float>() && !v.is<int>()) { err = String(k) + " must be a number"; return false; }
     float f = v.as<float>();
@@ -998,12 +982,13 @@ static bool applySettings(const char *body, String &err) {
     else if (!strcmp(k, "stall_allowance")) { ok = num(v, k, 0, 200, f); stall_allow = lroundf(f); }
     else if (!strcmp(k, "stall_allowance_inches")) { ok = num(v, k, 0, 200 / COUNTS_PER_INCH, f); stall_allow = lroundf(f * COUNTS_PER_INCH); }
     else if (!strcmp(k, "presence_threshold")) ok = num(v, k, 0.3f, 10, pres);
-    else if (!strcmp(k, "occupied_threshold")) ok = num(v, k, 0.2f, 5, occ);
-    else if (!strcmp(k, "noise_c")) ok = num(v, k, 0.2f, 2, noise);
+    else if (!strcmp(k, "occupied_threshold")) ok = num(v, k, 0.2f, ge2::kOccPeakMax, occ);
+    // The original detector's noise floor: still accepted so an older Home Assistant integration's
+    // write goes through, but nothing uses it (the detector learns each pixel's noise itself).
+    else if (!strcmp(k, "noise_c")) { ok = num(v, k, 0.2f, 2, noise); noise_given = true; }
     else { err = String("unknown setting ") + k; return false; }
     if (!ok) return false;
   }
-  if (occ > pres) { err = "occupied_threshold must not exceed presence_threshold (occupied is the safety level)"; return false; }
 
   auto logChange = [](const char *k, const String &from, const String &to) {
     if (from != to) OUT.printf("# setting %s: %s -> %s\n", k, from.c_str(), to.c_str());
@@ -1015,18 +1000,17 @@ static bool applySettings(const char *body, String &err) {
   logChange("open_counts", String(s_open_counts), String(open_counts));
   logChange("expected_travel", String(s_expected_travel), String(etravel));
   logChange("stall_allowance", String(s_stall_allow), String(stall_allow));
-  logChange("presence_threshold", String(det.p.on_score, 2), String(pres, 2));
-  logChange("occupied_threshold", String(det.p.occ_on, 2), String(occ, 2));
-  logChange("noise_c", String(det.p.noise_c, 2), String(noise, 2));
+  logChange("presence_threshold", String(det2.p.on_score, 2), String(pres, 2));
+  logChange("occupied_threshold", String(det2.p.occ_peak, 2), String(occ, 2));
+  if (noise_given) OUT.printf("# setting noise_c %.2f ignored: unused since the v2 detector (it learns the pixel noise)\n", noise);
   if (s_obst && !obst) OUT.println("# WARNING: obstruction detection OFF: only the STM's own effort detection stops a close");
   bool open_changed = open_counts != s_open_counts;
   s_auto = auto_open; s_auto_close = auto_close; s_obst = obst; s_hold_s = hold; s_open_counts = open_counts;
   s_expected_travel = etravel;
   s_stall_allow = stall_allow;
-  det.p.on_score = pres; det.p.off_score = pres * 0.6f;
-  det.p.occ_on = occ; det.p.occ_off = occ * 0.58f;
-  det.p.noise_c = noise;
-  saveSettings(det);
+  setPresenceThreshold(det2.p, pres);
+  setOccupiedThreshold(det2.p, occ);
+  saveSettings(det2);
   if (open_changed && tx_on) send(String("set_open_to ") + s_open_counts);  // takes effect on the next open
   return true;
 }
@@ -1076,7 +1060,7 @@ static void apiPoll() {
       case api::CMD_AUTO:
         if (s_auto != r->arg) {
           s_auto = r->arg;
-          saveSettings(det);
+          saveSettings(det2);
         }
         OUT.printf("# api: auto %s\n", s_auto ? "ON" : "off");
         api::finish(r, true, nullptr);
@@ -1121,7 +1105,7 @@ static void apiPoll() {
   strlcpy(sn.position, pos_know == POS_KNOWN ? "known" : pos_know == POS_INFERRED ? "inferred" : "unknown",
           sizeof sn.position);
   if (fault) strlcpy(sn.fault, fault_why.c_str(), sizeof sn.fault);
-  sn.presence = ge_last.present;
+  sn.presence = g2.present;
   sn.occupied = occupiedAny();
   sn.auto_mode = s_auto;
   sn.auto_close = s_auto_close;
@@ -1141,9 +1125,8 @@ static void apiPoll() {
   sn.profile_stored = prof_ok;
   sn.motor_current = cur_now;
   sn.last_move_peak = last_move_peak;
-  sn.presence_th = det.p.on_score;
-  sn.occupied_th = det.p.occ_on;
-  sn.noise_c = det.p.noise_c;
+  sn.presence_th = det2.p.on_score;
+  sn.occupied_th = det2.p.occ_peak;
   sn.hold = api_hold;
   sn.close_pending = close_pending;
   sn.presence_age_ms = present_seen ? (int32_t)(millis() - last_present_seen) : -1;
@@ -1162,10 +1145,9 @@ static void rtcSave() {
   bool valid = rtc_st.magic == RTC_ST_MAGIC;
   bool chg = !valid || rtc_st.api_hold != api_hold || rtc_st.fault != fault || rtc_st.fault_open != fault_open ||
              rtc_st.obstr != obstr_sent || rtc_st.rev_keep != rev_keep || strcmp(rtc_st.fault_why, fault_why.c_str());
-  bool bg = ge_ok && det.ready && det2.ready && !occupiedAny() && !ge_last.present && now - last_bg > 5000;
+  bool bg = ge_ok && det2.ready && !occupiedAny() && now - last_bg > 5000;
   if (!chg && !bg) return;
   if (bg) {
-    memcpy(rtc_st.bg1, det.bg, sizeof rtc_st.bg1);
     memcpy(rtc_st.bg2, det2.bg, sizeof rtc_st.bg2);
     memcpy(rtc_st.var2, det2.var, sizeof rtc_st.var2);
     rtc_st.bg_ok = 1;
@@ -1199,10 +1181,9 @@ static void restoreRtcState() {
   if (fault) fault_try_ms = millis();
   if (rtc_st.bg_ok) {
     ge_warming = false;
-    det.loadBackground(rtc_st.bg1);
     det2.loadBackground(rtc_st.bg2, rtc_st.var2);
   }
-  OUT.printf("# rtc: restored hold=%d fault=%s obstruction=%d stay_open=%d backgrounds=%s\n", api_hold,
+  OUT.printf("# rtc: restored hold=%d fault=%s obstruction=%d stay_open=%d background=%s\n", api_hold,
              fault ? fault_why.c_str() : "none", obstr_sent, rev_keep, rtc_st.bg_ok ? "yes" : "no");
 }
 
@@ -1223,7 +1204,7 @@ static bool calRefused(String &no) {
   if (fault) no = "a fault is latched: clear it first";
   else if (!ge_ok) no = "Grid-EYE not reading";
   else if (ge_warming) no = "Grid-EYE warming up after a cold start (90 s)";
-  else if (ge_last.present || occupiedAny()) no = "doorway not clear";
+  else if (occupiedAny()) no = "doorway not clear";
   else if (calibrating) no = "already calibrating";
   else if (configuring) no = "still configuring";
   else if (stm::moving(phase)) no = "door is moving";
@@ -1268,8 +1249,7 @@ static void recoverPosition(uint32_t now) {
     recal_next = now + RECAL_CLEAR_MS;
     OUT.println("# position unknown: automatic calibration once the doorway has been clear 10 s");
   }
-  bool clear = ge_ok && det.ready && det2.ready && !occupiedAny() && !ge_last.present &&
-               now - last_occupied_ms >= RECAL_CLEAR_MS;
+  bool clear = ge_ok && det2.ready && !occupiedAny() && now - last_occupied_ms >= RECAL_CLEAR_MS;
   if (now < recal_next || !clear) return;
   if (recal_tries >= RECAL_MAX) {
     raiseFault("position unknown: automatic calibration failed " + String(recal_tries) + " times");
@@ -1339,11 +1319,10 @@ static void supervise() {
   static uint32_t hb = 0;
   if (now - hb >= 30000) {
     hb = now;
-    OUT.printf("# hb door=%s pos=%s p=%d presence=%d occupied=%d score=%.2f auto=%d fault=%d | v2 presence=%d "
-               "occupied=%d score=%.2f peak=%.2f would_block=%u would_reverse=%u | current %d\n",
+    OUT.printf("# hb door=%s pos=%s p=%d presence=%d occupied=%d score=%.2f peak=%.2f warm=%d residue=%d auto=%d "
+               "fault=%d | current %d\n",
                stm::phaseName(phase), pos_know == POS_KNOWN ? "known" : pos_know == POS_INFERRED ? "inferred" : "unknown",
-               P.st.p, ge_last.present, ge_last.occupied, ge_last.smoothed, s_auto, fault, g2.present, g2.occupied,
-               g2.score, g2.peak, (unsigned)g2_would_block, (unsigned)g2_would_reverse, cur_now);
+               P.st.p, g2.present, occupiedAny(), g2.score, g2.peak, g2.warm, g2.residue, s_auto, fault, cur_now);
   }
   if (stm::moving(phase)) {
     uint32_t lim = phase == stm::PH_CALIBRATING ? CAL_TIMEOUT_MS : MOVE_TIMEOUT_MS;
@@ -1390,12 +1369,14 @@ static void printStatus() {
   OUT.printf("# door=%s position=%s (%s) p=%d U=%X Z=%d H=%X K=%d fault=%s\n", stm::phaseName(phase),
              pos_know == POS_KNOWN ? "known" : pos_know == POS_INFERRED ? "inferred" : "UNKNOWN", pos_why, s.p, s.U,
              s.Z, s.H, s.K, fault ? fault_why.c_str() : "none");
-  OUT.printf("# occupied=%d (original %d, v2 %d; blocks closing; on %.2f off %.2f) obstruction_sent=%d stay_open=%d\n",
-             occupiedAny(), ge_last.occupied, g2.occupied, det.p.occ_on, det.p.occ_off, obstr_sent, rev_keep);
-  OUT.printf("# auto=%s hold=%us presence=%d (score %.1f hot=%d max=+%.1f) grideye=%s on=%.1f off=%.1f noise=%.1fC "
-             "obstruction_sent=%d\n",
-             s_auto ? "ON" : "off", (unsigned)s_hold_s, ge_last.present, ge_last.score, ge_last.hot, ge_last.max_delta,
-             ge_ok ? "ok" : "NOT READING", det.p.on_score, det.p.off_score, det.p.noise_c, obstr_sent);
+  OUT.printf("# occupied=%d (peak %.2f at r%dc%d, score %.2f, warm %d, residue %d; blocks closing; on %.2f off %.2f)%s "
+             "obstruction_sent=%d stay_open=%d\n",
+             occupiedAny(), g2.peak, g2.peak_i < 0 ? 0 : g2.peak_i / 8, g2.peak_i < 0 ? 0 : g2.peak_i % 8, g2.occ_score,
+             g2.warm, g2.residue, det2.p.occ_peak, det2.p.occ_peak_off, ge_warming ? " (sensor warming up)" : "",
+             obstr_sent, rev_keep);
+  OUT.printf("# auto=%s hold=%us presence=%d (score %.2f max=+%.1f C) grideye=%s on=%.2f off=%.2f\n", s_auto ? "ON" : "off",
+             (unsigned)s_hold_s, g2.present, g2.score, g2.max_delta, ge_ok ? "ok" : "NOT READING", det2.p.on_score,
+             det2.p.off_score);
   OUT.printf("# http: hold=%d requests=%u denied=%u | ", api_hold, (unsigned)api::n_requests, (unsigned)api::n_denied);
   OUT.printf("# stm: heard=%d boots=%u resets=%u queue=%u configuring=%d calibrating=%d | up %lus, reset reason %d\n",
              heard, (unsigned)stm_boots, (unsigned)stm_resets, (unsigned)q.size(), configuring, calibrating,
@@ -1404,7 +1385,7 @@ static void printStatus() {
 
 static void help() {
   OUT.println("# wayzn-brain. cmds: status | open | close | stop | cal | auto on|off | hold <s>");
-  OUT.println("#   ge (frame + deltas) | ge on|off (stream) | ge raw on|off (all frames) | on <score> | off <score> | noise <C> | mask <hex64> | gebg (relearn)");
+  OUT.println("#   ge (frame + deltas) | ge on|off (stream) | ge raw on|off (all frames) | on <presence score> | occ <occupied level> | gebg (relearn)");
   OUT.println("#   fault clear | cfg (resend setup) | profile [read] | sreset | log on|off | raw <stm line> (expert)");
   printStatus();
 }
@@ -1416,7 +1397,7 @@ static void printFrame() {
     int n = snprintf(b, sizeof b, "#");
     for (int c = 0; c < 8; c++) n += snprintf(b + n, sizeof b - n, " %5.1f", frame[r * 8 + c]);
     n += snprintf(b + n, sizeof b - n, "  |");
-    for (int c = 0; c < 8; c++) n += snprintf(b + n, sizeof b - n, " %+5.1f", frame[r * 8 + c] - det.bg[r * 8 + c]);
+    for (int c = 0; c < 8; c++) n += snprintf(b + n, sizeof b - n, " %+5.1f", frame[r * 8 + c] - det2.bg[r * 8 + c]);
     OUT.println(b);
   }
 }
@@ -1436,12 +1417,10 @@ static void command(String c) {
     if (calRefused(why)) OUT.printf("# cal refused: %s\n", why.c_str());
     else startCal("command");
   }
-  else if (c == "auto on" || c == "auto off") { s_auto = c == "auto on"; saveSettings(det); printStatus(); }
-  else if (c.startsWith("hold ")) { s_hold_s = max(3L, c.substring(5).toInt()); saveSettings(det); printStatus(); }
-  else if (c.startsWith("on ")) { det.p.on_score = c.substring(3).toFloat(); saveSettings(det); printStatus(); }
-  else if (c.startsWith("off ")) { det.p.off_score = c.substring(4).toFloat(); saveSettings(det); printStatus(); }
-  else if (c.startsWith("noise ")) { det.p.noise_c = c.substring(6).toFloat(); saveSettings(det); printStatus(); }
-  else if (c.startsWith("mask ")) { det.p.mask = strtoull(c.substring(5).c_str(), nullptr, 16); saveSettings(det); printStatus(); }
+  else if (c == "auto on" || c == "auto off") { s_auto = c == "auto on"; saveSettings(det2); printStatus(); }
+  else if (c.startsWith("hold ")) { s_hold_s = max(3L, c.substring(5).toInt()); saveSettings(det2); printStatus(); }
+  else if (c.startsWith("on ")) { setPresenceThreshold(det2.p, c.substring(3).toFloat()); saveSettings(det2); printStatus(); }
+  else if (c.startsWith("occ ")) { setOccupiedThreshold(det2.p, c.substring(4).toFloat()); saveSettings(det2); printStatus(); }
   else if (c == "ge") printFrame();
   else if (c == "ge on" || c == "ge off") ge_stream = c == "ge on";
   else if (c == "ge raw on" || c == "ge raw off") ge_raw = c == "ge raw on";
@@ -1485,7 +1464,7 @@ void setup() {
   gpio_set_level((gpio_num_t)PIN_STM_RST, 1);
   gpio_set_direction((gpio_num_t)PIN_STM_RST, GPIO_MODE_INPUT_OUTPUT_OD);
   Serial.begin(921600);
-  loadSettings(det);
+  loadSettings(det2);
   api::init();
   net::on_up = api::begin;
   net::on_poll = api::poll;

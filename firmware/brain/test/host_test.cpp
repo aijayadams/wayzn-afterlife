@@ -2,13 +2,14 @@
 //   c++ -std=c++17 -I../src host_test.cpp -o /tmp/host_test && /tmp/host_test <capture.log>...
 // 1. Feeds every channel-B (STM -> host) byte of each capture to stm::Parser and prints the
 //    events, so the parse can be checked by eye.
-// 2. Unit checks on known lines and on the presence detector with synthetic frames.
+// 2. Unit checks on known lines, on the detector with synthetic frames, and on the drift watch.
+// The detector's own tests (synthetic and the committed camera-labelled captures) are
+// test/detector_test.cpp.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <string>
 #include "stm_parse.h"
-#include "presence.h"
 #include "presence2.h"
 #include "drift.h"
 
@@ -48,73 +49,78 @@ static void unit() {
   CHECK(p.st.U == -1);
 
   CHECK(stm::phase(0x0E) == stm::PH_CLOSED && stm::phase(0x0F) == stm::PH_OPEN && stm::phase(0x27) == stm::PH_FAILED);
-  CHECK(ge::pixelC(0x40, 0x00) == 16.0f && ge::pixelC(0xFC, 0x0F) == -1.0f);
+  CHECK(ge2::pixelC(0x40, 0x00) == 16.0f && ge2::pixelC(0xFC, 0x0F) == -1.0f);
 
-  // Presence: flat 20 C scene, then a 4-pixel 24 C blob, then gone.
-  ge::Detector d;
+  // Detector: flat 20 C scene, then a 4-pixel 24 C blob, then gone.
+  ge2::Detector d;
   float f[64];
   for (int i = 0; i < 64; i++) f[i] = 20.0f;
-  for (int k = 0; k < 25; k++) d.update(f);
+  for (int k = 0; k < 25; k++) d.update(f, true);
   CHECK(d.ready);
-  ge::Result r = d.update(f);
-  CHECK(!r.present && r.hot == 0);
+  ge2::Result r = d.update(f, true);
+  CHECK(!r.present && r.warm == 0);
   f[27] = f[28] = f[35] = f[36] = 24.0f;
   int k_on = 0;
-  for (; k_on < 10 && !(r = d.update(f)).present; k_on++) {}
+  for (; k_on < 10 && !(r = d.update(f, true)).present; k_on++) {}
   CHECK(r.present && k_on <= 3);  // on within 0.4 s
   for (int i = 0; i < 64; i++) f[i] = 20.0f;
   int k_off = 0;
-  for (; k_off < 100 && (r = d.update(f)).present; k_off++) {}
+  for (; k_off < 100 && (r = d.update(f, true)).present; k_off++) {}
   CHECK(!r.present && k_off >= 20 && k_off <= 40);  // holds >= 2 s, clears within 4 s
   // Cooling (door opened to cold air) never counts.
   for (int i = 0; i < 64; i++) f[i] = 5.0f;
-  for (int k = 0; k < 5; k++) r = d.update(f);
-  CHECK(!r.present && r.hot == 0);
-  // A weak signal (a dog right beside the panel: smoothed ~0.6-1.3) must make the doorway
-  // "occupied" (no closing) without necessarily counting as presence, and stay occupied while
-  // it lasts: a still dog must not be learned into the background.
+  for (int k = 0; k < 5; k++) r = d.update(f, true);
+  CHECK(!r.present && r.warm == 0);
+  // A weak signal (one pixel +0.9 C: a dog at the edge of the view) must make the doorway
+  // "occupied" (no closing) without counting as presence, and stay occupied while it lasts
+  // (60 s: a still dog must not be learned into the background).
   {
-    ge::Detector w;
+    ge2::Detector w;
     float g[64];
     for (int i = 0; i < 64; i++) g[i] = 16.5f;
-    for (int k = 0; k < 25; k++) w.update(g);
-    g[18] = g[26] = 16.5f + 0.7f + 0.45f;  // score 0.9
-    ge::Result q2;
-    for (int k = 0; k < 10; k++) q2 = w.update(g);
+    for (int k = 0; k < 25; k++) w.update(g, true);
+    g[26] = 16.5f + 0.9f;
+    ge2::Result q2;
+    for (int k = 0; k < 10; k++) q2 = w.update(g, true);
     CHECK(q2.occupied && !q2.present);
-    for (int k = 0; k < 600; k++) q2 = w.update(g);  // 60 s standing still
+    for (int k = 0; k < 600; k++) q2 = w.update(g, true);  // 60 s standing still
     CHECK(q2.occupied);
     for (int i = 0; i < 64; i++) g[i] = 16.5f;
     int k = 0;
-    for (; k < 100 && (q2 = w.update(g)).occupied; k++) {}
+    for (; k < 100 && (q2 = w.update(g, true)).occupied; k++) {}
     CHECK(!q2.occupied && k >= 30);  // clear only after >= 3 s
   }
-  // Mask excludes pixels.
-  ge::Detector m;
-  m.p.mask = ~((1ULL << 27) | (1ULL << 28) | (1ULL << 35) | (1ULL << 36));
+  // Zero weights exclude pixels from presence and (occupied weights) from the safety level.
+  ge2::Detector m;
+  m.p.w[27] = m.p.w[28] = m.p.w[35] = m.p.w[36] = 0;
+  m.p.wo[27] = m.p.wo[28] = m.p.wo[35] = m.p.wo[36] = 0;
   for (int i = 0; i < 64; i++) f[i] = 20.0f;
-  for (int k = 0; k < 25; k++) m.update(f);
+  for (int k = 0; k < 25; k++) m.update(f, true);
   f[27] = f[28] = f[35] = f[36] = 30.0f;
-  for (int k = 0; k < 10; k++) r = m.update(f);
-  CHECK(!r.present && r.hot == 0);
+  for (int k = 0; k < 10; k++) r = m.update(f, true);
+  CHECK(!r.present && !r.occupied && r.warm == 4);
 }
 
-// Replay Grid-EYE frames ("<time> # F <ms> t0..t63", C x4) through the detector.
+// Replay Grid-EYE frames ("<time> # F <ms> t0..t63", C x4) through the detector; door state from
+// "# door: <old> -> <new>" lines when the capture has them (the test/data fixtures do).
 static void replayFrames(const char *path) {
   FILE *f = fopen(path, "rb");
   if (!f) return;
-  ge::Detector d;
   ge2::Detector d2;
-  ge::DriftWatch dw;
+  ge2::DriftWatch dw;
   int drift_fires = 0;
   uint32_t drift_max = 0;
   float q_max = -9;
   char line[4096];
-  bool was = false;
-  int n = 0, on = 0;
+  bool was = false, wasO = false, closed = true, known = false;
+  int n = 0, on = 0, occ_on = 0;
   float maxScore = 0;
   char tmax[16] = {0};
   while (fgets(line, sizeof line, f)) {
+    if (char *q = strstr(line, " # door: ")) {
+      if (char *arrow = strstr(q, "-> ")) { closed = strncmp(arrow + 3, "closed", 6) == 0; known = strncmp(arrow + 3, "unknown", 7) != 0; }
+      continue;
+    }
     char *p = strstr(line, " # F ");
     if (!p) continue;
     p += 5;
@@ -123,27 +129,34 @@ static void replayFrames(const char *path) {
     int k = 0;
     for (; k < 64; k++) { char *e; long v = strtol(p, &e, 10); if (e == p) break; fr[k] = v / 4.0f; p = e; }
     if (k != 64) continue;
-    ge::Result r = d.update(fr);
-    ge2::Result r2 = d2.update(fr, true, false);
-    if (d.ready && d2.ready) {
-      if (dw.update(fr, r.occupied || r2.occupied, ms)) {
+    ge2::Result r2 = d2.update(fr, closed, known);
+    if (d2.ready) {
+      if (dw.update(fr, r2.occupied, ms)) {
         drift_fires++;
         printf("%.15s DRIFT relearn q=%.2f\n", line, dw.q);
-        d.reset(); d2.reset(); dw.reset();
+        d2.reset(); dw.reset();
       }
       if (dw.heldMs(ms) > drift_max) drift_max = dw.heldMs(ms);
       if (dw.q > q_max) q_max = dw.q;
     }
     n++;
-    if (r.smoothed > maxScore && !r.present) { maxScore = r.smoothed; strncpy(tmax, line, 15); }
-    if (r.present != was) {
-      printf("%.15s presence %s smoothed=%.1f hot=%d max=+%.1f\n", line, r.present ? "ON " : "off", r.smoothed, r.hot, r.max_delta);
-      was = r.present;
-      if (r.present) on++;
+    if (r2.score > maxScore && !r2.present) { maxScore = r2.score; snprintf(tmax, sizeof tmax, "%.15s", line); }
+    if (r2.present != was) {
+      printf("%.15s presence %s score=%.2f peak=%.2f warm=%d max=+%.1f\n", line, r2.present ? "ON " : "off", r2.score, r2.peak,
+             r2.warm, r2.max_delta);
+      was = r2.present;
+      if (r2.present) on++;
+    }
+    if (r2.occupied != wasO) {
+      printf("%.15s occupied %s peak=%.2f score=%.2f residue=%d\n", line, r2.occupied ? "ON " : "off", r2.peak, r2.occ_score,
+             r2.residue);
+      wasO = r2.occupied;
+      if (r2.occupied) occ_on++;
     }
   }
   fclose(f);
-  if (n) printf("== frames %s: %d frames, %d presence episodes, highest smoothed score while absent %.2f at %s\n", path, n, on, maxScore, tmax);
+  if (n) printf("== frames %s: %d frames, %d presence episodes, %d occupied episodes, highest score while absent %.2f at %s\n",
+                path, n, on, occ_on, maxScore, tmax);
   if (n) printf("== drift %s: %d relearns, longest drift-like stretch %.1f s, highest quartile while occupied %.2f C\n", path,
                 drift_fires, drift_max / 1000.0f, q_max);
 }
@@ -162,8 +175,8 @@ static void replay(const char *path) {
     char *hx = strchr(b, ']');
     if (!hx) continue;
     hx++;
-    char t[16] = {0};
-    strncpy(t, line, 15);
+    char t[16];
+    snprintf(t, sizeof t, "%.15s", line);
     while (*hx == ' ') hx++;
     while (hx[0] && hx[1] && hx[0] != ' ' && hx[0] != '|') {
       char c = (char)strtol(std::string(hx, 2).c_str(), nullptr, 16);
@@ -193,9 +206,8 @@ static void replay(const char *path) {
 static float noise() { return ((rand() % 1000) / 1000.0f - 0.5f) * 0.9f; }  // ~0.26 C sigma
 static void driftUnit() {
   for (int pass = 0; pass < 2; pass++) {
-    ge::Detector d;
     ge2::Detector d2;
-    ge::DriftWatch dw;
+    ge2::DriftWatch dw;
     float base[64], fr[64];
     for (int i = 0; i < 64; i++) base[i] = 16.5f + (i / 8 >= 6 ? 0.6f : 0.0f);
     int fires = 0, fire_at = -1;
@@ -207,16 +219,15 @@ static void driftUnit() {
         else if (k > 200 && (i == 34 || i == 35 || i == 26 || i == 27 || i == 42 || i == 43)) add = 2.0f;  // dog, 6 px
         fr[i] = base[i] + add + noise();
       }
-      ge::Result r = d.update(fr);
       ge2::Result r2 = d2.update(fr, true, false);
-      if (!d.ready || !d2.ready) continue;
-      occ_seen |= r.occupied || r2.occupied;
-      bool fire = dw.update(fr, r.occupied || r2.occupied, (uint32_t)k * 100 + 1);
-      if (getenv("DRIFT_DBG") && k % 300 == 0) printf("  k=%d occ1=%d occ2=%d q=%.2f held=%u\n", k, r.occupied, r2.occupied, dw.q, dw.heldMs((uint32_t)k * 100 + 1));
+      if (!d2.ready) continue;
+      occ_seen |= r2.occupied;
+      bool fire = dw.update(fr, r2.occupied, (uint32_t)k * 100 + 1);
+      if (getenv("DRIFT_DBG") && k % 300 == 0) printf("  k=%d occ=%d q=%.2f held=%u\n", k, r2.occupied, dw.q, dw.heldMs((uint32_t)k * 100 + 1));
       if (fire) {
         fires++;
         if (fire_at < 0) fire_at = k;
-        d.reset(); d2.reset(); dw.reset();
+        d2.reset(); dw.reset();
       }
     }
     printf("drift unit %s: occupied seen %d, relearns %d, first at %.0f s\n", pass == 0 ? "warm-up drift" : "dog 10 min",

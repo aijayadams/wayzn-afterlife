@@ -4,18 +4,27 @@ ESP32 firmware that replaces the imp. The STM32 keeps Wayzn's motor firmware; th
 its shell and reads the Grid-EYE. Principles: AGENTS.md. STM details: docs/STM-FIRMWARE.md.
 
 - `src/stm_parse.h`: STM output parser (status, move summaries, boot `@@`, replies, `~`).
-- `src/presence.h`: Grid-EYE presence detector (learned background, warming only, mask).
-- `src/presence2.h`: v2 Grid-EYE detector (see below).
+- `src/presence2.h`: the Grid-EYE detector ("v2": per-pixel smoothing and noise normalisation,
+  cooling clamp, residue release; docs/DETECTION-RESEARCH.md). `present` opens the door in auto
+  mode, `occupied` is the safety level.
 - `src/drift.h`: scene-wide drift watch (relearns the background when drift reads as occupied).
 - `src/api.h`: HTTP API for Home Assistant (docs/API.md).
 - `src/main.cpp`: supervisor, safety, console. `src/net.h`: Wi-Fi console + OTA.
-- `test/host_test.cpp`: host unit tests, plus a replay of UART captures through the parser and
-  detector (no hardware). Build and run from this directory:
-  `c++ -std=c++17 -I src test/host_test.cpp -o /tmp/host_test && /tmp/host_test [capture.log ...]`.
-  A capture is a log recorded with `tools/uart-sniffer/capture.py` (channel-B STM output, and
-  `# F` Grid-EYE frames for the detector replay).
+- Host tests (no hardware; run both from this directory before every flash):
+  - `c++ -std=c++17 -O2 -I src test/detector_test.cpp -o /tmp/detector_test && /tmp/detector_test`:
+    the detector on synthetic frames, then on the committed real captures in `test/data`
+    (camera-labelled; `test/data/README.md`): no labelled dog frame may be lost against the
+    detector without the residue rule, the two long false holds must be cut, the dogs caught while
+    the door was closing must still be caught, the empty-doorway controls must stay clear.
+    `gzip` must be on the PATH (the captures are gzipped). Pass another data directory as the argument.
+  - `c++ -std=c++17 -I src test/host_test.cpp -o /tmp/host_test && /tmp/host_test [capture.log ...]`:
+    the STM parser on known lines and on captures, the detector and drift watch on synthetic frames,
+    and a replay of a capture's `# F` Grid-EYE frames (a log recorded with
+    `tools/uart-sniffer/capture.py`, or a gunzipped `test/data` file).
 - `research/`: Grid-EYE detector research (docs/DETECTION-RESEARCH.md): Python reference
-  detectors, a capture parser, and `replay2.cpp` (v2 unit tests and capture replay).
+  detectors, a capture parser, `replay2.cpp` (unit tests and capture replay, also of the original
+  detector) and `presence.h`, the original detector, kept for historical replays only (not built
+  into the firmware).
 
 Build: `pio run -e brain -t upload` (USB) or `pio run -e brain-ota -t upload` (Wi-Fi), with `tools/uart-sniffer/secrets.ini` filled in from
 `secrets.ini.example` (Wi-Fi, OTA password, API token, optional syslog host).
@@ -40,18 +49,18 @@ Behaviour:
 - Faults latch OPEN (3 reversals in 2 min, move timeout, STM state 27, failed calibration); the
   open is retried (3 times, 15 s apart) if the door isn't open. Clear with `POST /api/clear_fault`
   or `fault clear`.
-- Kept across ESP32 software resets (RTC memory): the HA hold, a fault, the obstruction flag, and
-  the last empty-doorway backgrounds of both detectors (so a dog in the doorway at boot isn't
-  learned as background). A power cut clears them.
+- Kept across ESP32 software resets (RTC memory): the HA hold, a fault, the obstruction flag, the
+  detector's last empty-doorway background and pixel noise (so a dog in the doorway at boot isn't
+  learned as background), and its closed-door snapshot. A power cut clears them.
 - STM silent since ESP boot: NRST pulse at 25 s, then once a minute until it talks.
 - Grid-EYE returning 20 identical frames counts as not reading.
-- Drift: both detectors stop learning while the doorway reads occupied, so a scene that warms as a
-  whole (seen after a cold power-up: every pixel +0.3..+2.1 C) stays "occupied" for good and blocks
-  the calibration. When 3/4 of the pixels have warmed >= 0.25 C over the last clear scene for 60 s
-  while occupied (a dog warms 1-6 pixels, a person ~10), both detectors relearn the background. Only
-  with the door closed or its position unknown and nothing moving: never while open with a known
-  position (a stuck "occupied" there only keeps the door open).
-- Sensor warm-up: after a cold start (no backgrounds in RTC memory) the Grid-EYE is not used for
+- Drift: the detector's warm pixels stop learning while the doorway reads occupied, so a scene that
+  warms as a whole (seen after a cold power-up: every pixel +0.3..+2.1 C) stays "occupied" for good
+  and blocks the calibration. When 3/4 of the pixels have warmed >= 0.25 C over the last clear scene
+  for 60 s while occupied (a dog warms 1-6 pixels, a person ~10), the detector relearns the
+  background. Only with the door closed or its position unknown and nothing moving: never while
+  open with a known position (a stuck "occupied" there only keeps the door open).
+- Sensor warm-up: after a cold start (no background in RTC memory) the Grid-EYE is not used for
   90 s: the doorway counts as occupied (no closing, no calibration) but never as presence (no
   auto-open). Both power-ups on 2026-11-24 drifted +1..+3 C within 25 s, read as a dog.
 - A close with the position unknown runs the calibration (it ends closed) under the same checks as
@@ -82,12 +91,17 @@ Behaviour:
 - Currents are mA (the STM's `H`, `c` and move summaries; decoded from its firmware, 1.1 V/A sense
   chain). The API also gives them in amps (`motor_current_a`, `last_move_current_a`, `last_move_current_limit_a`).
 - No OTA while the door is moving.
-- Detection: the doorway is occupied (no closing; a close reverses) if either the original detector
-  (`src/presence.h`) or v2 (`src/presence2.h`, docs/DETECTION-RESEARCH.md) says so. Presence (auto-open)
-  still comes from the original; v2's presence is logged for comparison.
-- Close recorder: the last 15 s of Grid-EYE frames stay in RAM (~10 KB); each close ships the 10 s before
-  it and every frame until 3 s after the door stops to syslog (`frame e=...` lines, base64, one per
-  frame). `tools/close_frames.py` decodes them.
+- Detection (`src/presence2.h`, docs/DETECTION-RESEARCH.md): the doorway is occupied (no closing; a
+  close reverses) when one smoothed, noise-normalised pixel rises >= `occupied_threshold` (0.6
+  reference-C; cleared at 3/4 of it after 3 s) or a little warmth spreads over several; presence
+  (auto-open) when the summed excess >= `presence_threshold` (1.0; off at half) for 0.2 s. Warmth a
+  dog left on the floor is released after 90 s without re-warming if it never read >= 0.8 (residue
+  rule), so the door no longer stays open for minutes after a dog lies by it and leaves. Console:
+  `v2 presence ON/off`, `v2 occupied ON/off` lines; `status` shows the peak cell.
+- Close recorder: the last 15 s of Grid-EYE frames stay in RAM (~10 KB); each open or close ships the
+  10 s before it and every frame until 3 s after the door stops to syslog (`frame e=...` lines, base64,
+  one per frame; `o` = bit 0 present, bit 1 occupied). `tools/close_frames.py` decodes them, and
+  `--export` writes them in the replay format of `test/data`.
 - Syslog: every event line goes as RFC 5424 UDP to `syslog_host:5514` (secrets.ini; empty = off),
   APP-NAME `wayzn-brain`, facility local0; err = fault, warning = STM reboot/reset/refusal, notice =
   action/door change, info = the rest. Grid-EYE frames are sent only around closes (close recorder). Clock from NTP (router first).
