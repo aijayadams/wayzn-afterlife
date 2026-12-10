@@ -95,9 +95,11 @@ Behaviour:
   close reverses) when one smoothed, noise-normalised pixel rises >= `occupied_threshold` (0.6
   reference-C; cleared at 3/4 of it after 3 s) or a little warmth spreads over several; presence
   (auto-open) when the summed excess >= `presence_threshold` (1.0; off at half) for 0.2 s. Warmth a
-  dog left on the floor is released after 90 s without re-warming if it never read >= 0.8 (residue
-  rule), so the door no longer stays open for minutes after a dog lies by it and leaves. Console:
-  `v2 presence ON/off`, `v2 occupied ON/off` lines; `status` shows the peak cell.
+  dog left on the floor is released after 90 s without re-warming if its fast value never reached
+  1.1 (residue rule), so the door no longer stays open for minutes after a dog lies by it and
+  leaves; a dog arriving on a released pixel counts at once. `occupied_threshold` can only make the
+  safety level more sensitive than the default (0.4..0.6). Console: `v2 presence ON/off`,
+  `v2 occupied ON/off`, `v2 residue: rXcY released (...)` lines; `status` shows the peak cell.
 - Close recorder: the last 15 s of Grid-EYE frames stay in RAM (~10 KB); each open or close ships the
   10 s before it and every frame until 3 s after the door stops to syslog (`frame e=...` lines, base64,
   one per frame; `o` = bit 0 present, bit 1 occupied). `tools/close_frames.py` decodes them, and

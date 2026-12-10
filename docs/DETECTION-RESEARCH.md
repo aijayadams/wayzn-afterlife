@@ -240,11 +240,26 @@ after ordinary visits. Everything tried to tell that patch from a dog failed on 
 So at 8x8 and 0.25 C the only thing that can be traded is **time**: how long faint, still warmth
 is believed before it is called residue.
 
-**The rule** (presence2.h section 6): per pixel, on a 5 s trend of the rise, a warm pixel whose
-trend never reached `res_max` = 0.8 since it became warm and has not re-warmed (`res_rewarm` =
-0.15 above its own 50 s trend) for `res_frames` = 900 (90 s) is residue: it counts for nothing
-and its background learns at the clear rate. Re-warming or a newly warm pixel is a dog at once;
-a pixel that once read >= 0.8 is never released. A pixel that goes cold forgets.
+**The rule** (presence2.h section 6): per pixel, a pixel warm on its 5 s trend, whose fast value
+(the one compared with `occ_peak`) never reached `res_max` = 1.1 since it became warm, and that
+has not re-warmed for `res_frames` = 900 (90 s), is residue: it counts for nothing and its
+background learns at the clear rate. Re-warming is the 5 s trend rising `res_rewarm` = 0.15 above
+the 50 s trend (a dog settling or shifting) or the fast value stepping `res_step` = 0.4 above the
+5 s trend (a dog arriving, also on a pixel already released). Re-warming or a newly warm pixel is
+a dog at once; a pixel whose fast value once read >= 1.1 is never released. A pixel that goes
+cold forgets.
+
+Why those two values. The guard is on the fast value so that a dog at 1.0 is a dog from its first
+frames (its 5 s trend takes ~8 s to get there), but the fast value carries noise of ~0.09: a 0.7
+patch peaks at ~1.0 over 90 s, so a guard at 0.8 never lets residue go and one at 1.0 only
+sometimes (synthetic +0.7 C: released in 9 of 10 runs); at 1.1 (4.4 sigma) it is let go every
+time, and a body at 1.0-2.0 crosses 1.1 within a second or two. On the captures `res_max` 0.9,
+1.0, 1.1 and 1.2 give identical results; 0.8 releases nothing. `res_step` at 0.3, 0.4 or 0.5
+changes nothing on the captures; 0.4 is ~4 sigma of the fast-minus-trend noise, so a still patch
+does not restart its own count, while a +1.0 C arrival steps past it in 3 frames. Measured in
+synthetic runs: a dog arriving on a released pixel is occupied after 2.3 frames on average (worst
+3), on a clean pixel after 3.7 (worst 5); before the step rule it took 1.4 s on average, 2.3 s at
+worst.
 
 **Why 90 s.** The longest a labelled dog sat still without the detector seeing any re-warming
 was ~65 s. The sweep over `res_frames` (20-120 s) with every other parameter at its default:
@@ -262,20 +277,30 @@ was ~65 s. The sweep over `res_frames` (20-120 s) with every other parameter at 
 At 90 s, dropping `res_max` (never releasing a pixel that saw a body), changing `res_rewarm`
 (0.10 or 0.30) or a 20 s reference trend made no difference on this data; at 30 s dropping
 `res_max` lost 58 more dog frames. Both guards exist for the cases the data does not contain (a
-dog lying still for many minutes, a dog that shifts without leaving).
+dog lying still for many minutes, a dog that shifts without leaving); no capture exercises
+`res_max`, only the synthetic tests do.
+
+**The occupied setting.** The same replay shows what raising `occ_peak` costs: at 0.8 or 1.0
+(which the API allowed until this change) 1761 of the 5997 dog frames are lost, one of them while
+the door was closing; at 0.4 none are lost and the nuisance time rises from 297 s to 438 s. So the
+setting is now bounded 0.4..0.6 with the default as its maximum (`kOccPeakMax` = 0.6,
+`kOccScoreMax` = 0.4): a user can only make the safety level more sensitive.
 
 **Result at 90 s** (`test/detector_test.cpp` asserts exactly this, with margin): dog-frame
 coverage unchanged (5997 of 6806 labelled frames; the misses are frames the baseline misses too,
 a dog at the far edge of the view); the two long false holds 126 s → 88 s and 173 s → 34 s (the
 rest of each is the ~90 s itself); the dogs at the door while it was closing (`e12`, the live
-reversal that was right) caught at the same frame as before; 0 occupied frames in the two
-empty-doorway controls; synthetic tests 1-12 pass, and with `res_frames = 0` the detector is
-bit-identical to v2 without the rule.
+reversal that was right) caught at the same frame as before, with the door log confirming the
+reversal right after it (peak 0.70 against the 0.60 level at that frame); 0 occupied frames in the
+two empty-doorway controls; the occupied setting at 0.6 and at 0.4 loses no dog frame against the
+default; synthetic tests 1-13 pass, and with `res_frames = 0` the detector is bit-identical to v2
+without the rule.
 
-**Cost, stated.** A faint dog (never >= 0.8) that holds perfectly still for 90 s is released; the
-door may then close on `hold_s` after it. Nothing in 21 captures did this; the 70 s sitting dog
-and the 126 s "dogs at door throughout" interval are both kept (they re-warm, or exceed 0.8).
-RAM +896 B, CPU ~10 flops per pixel per frame.
+**Cost, stated.** A faint dog (fast value never >= 1.1) that holds perfectly still for 90 s is
+released; the door may then close on `hold_s` after it. Nothing in 21 captures did this; the 70 s
+sitting dog and the 126 s "dogs at door throughout" interval are both kept (they re-warm, or
+exceed 1.1). RAM +904 B, CPU ~10 flops per pixel per frame. Each release is logged
+(`v2 residue: rXcY released (rise, still s, peak)`).
 
 ## Files
 

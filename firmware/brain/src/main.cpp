@@ -78,16 +78,27 @@ static bool profValid(const uint16_t t[2][PROF_N]) {
 }
 
 // The two detector settings Home Assistant knows (docs/API.md), mapped onto the detector:
-// presence_threshold is the presence on_score (off at half of it, the detector's own ratio);
+// presence_threshold is the presence on_score (off at half of it, the detector's own ratio), at
+// least PRES_MIN so noise can't open the door (the empty doorway scores <= 0.25);
 // occupied_threshold is the single-pixel occupied level occ_peak (off at 3/4 of it, the detector's
-// ratio), never above kOccPeakMax, so no setting can blind the safety level. The defaults (1.0,
-// 0.6) are the detector's own; the NVS keys are those of the original detector's thresholds, whose
-// live values were the same numbers, so settings saved by older firmware load unchanged.
+// ratio), OCC_MIN..kOccPeakMax: a setting can only make the safety level MORE sensitive than the
+// default, never less (occ_peak 0.8 lost 1761 of 5993 labelled dog frames in replay), and not so
+// low that its off level sits under the empty doorway's maximum (0.45). The defaults (1.0, 0.6) are
+// the detector's own; the NVS keys are those of the original detector's thresholds, whose live
+// values were the same numbers, so settings saved by older firmware load unchanged.
+static constexpr float PRES_MIN = 0.5f, PRES_MAX = 10.0f, OCC_MIN = 0.4f, OCC_MAX = ge2::kOccPeakMax;
+static bool presenceThresholdOk(float v) { return v >= PRES_MIN && v <= PRES_MAX; }
+static bool occupiedThresholdOk(float v) { return v >= OCC_MIN && v <= OCC_MAX; }
 static void setPresenceThreshold(ge2::Params &p, float v) { p.on_score = v; p.off_score = 0.5f * v; }
 static void setOccupiedThreshold(ge2::Params &p, float v) {
-  if (v > ge2::kOccPeakMax) v = ge2::kOccPeakMax;
   p.occ_peak = v;
   p.occ_peak_off = 0.75f * v;
+}
+// A stored value outside today's range (older firmware allowed presence 0.3..10, occupied 0.2..5).
+static float clampSetting(const char *name, float v, float lo, float hi) {
+  float c = v < lo ? lo : (v > hi ? hi : v);
+  if (c != v) OUT.printf("# setting %s: stored %.2f is outside %.2f..%.2f, using %.2f\n", name, v, lo, hi, c);
+  return c;
 }
 
 static void loadSettings(ge2::Detector &d) {
@@ -100,8 +111,8 @@ static void loadSettings(ge2::Detector &d) {
   s_expected_travel = prefs.getInt("etravel", 0);
   s_stall_allow = prefs.getInt("stallal", 0);
   prof_ok = prefs.getBytes("prof", prof_tab, sizeof prof_tab) == sizeof prof_tab && profValid(prof_tab);
-  setOccupiedThreshold(d.p, prefs.getFloat("occ", 0.6f));
-  setPresenceThreshold(d.p, prefs.getFloat("on2", 1.0f));
+  setOccupiedThreshold(d.p, clampSetting("occupied_threshold", prefs.getFloat("occ", 0.6f), OCC_MIN, OCC_MAX));
+  setPresenceThreshold(d.p, clampSetting("presence_threshold", prefs.getFloat("on2", 1.0f), PRES_MIN, PRES_MAX));
   // Settings of the original detector, removed with it (presence off level, noise floor, pixel mask).
   for (const char *k : {"off2", "noise", "mask"}) if (prefs.isKey(k)) prefs.remove(k);
 }
@@ -791,6 +802,14 @@ static void detect() {
   }
   uint32_t now = millis();
   auto cell = [](int i) { return i < 0 ? String("-") : "r" + String(i / 8) + "c" + String(i % 8); };
+  // Every pixel released as residue, once, as it is released (the answer to "why did the hold end").
+  static uint64_t was_res = 0;
+  for (uint64_t fresh = g2.residue_mask & ~was_res; fresh; fresh &= fresh - 1) {
+    int i = __builtin_ctzll(fresh);
+    OUT.printf("# v2 residue: %s released (rise %.2f C, still %u s, peak %.2f)\n", cell(i).c_str(), det2.s[i],
+               (unsigned)(det2.still[i] / 10), det2.hi[i]);
+  }
+  was_res = g2.residue_mask;
   if (g2.occupied != wasO) {
     if (g2.occupied) {
       g2_occ_since = now;
@@ -981,8 +1000,8 @@ static bool applySettings(const char *body, String &err) {
     }
     else if (!strcmp(k, "stall_allowance")) { ok = num(v, k, 0, 200, f); stall_allow = lroundf(f); }
     else if (!strcmp(k, "stall_allowance_inches")) { ok = num(v, k, 0, 200 / COUNTS_PER_INCH, f); stall_allow = lroundf(f * COUNTS_PER_INCH); }
-    else if (!strcmp(k, "presence_threshold")) ok = num(v, k, 0.3f, 10, pres);
-    else if (!strcmp(k, "occupied_threshold")) ok = num(v, k, 0.2f, ge2::kOccPeakMax, occ);
+    else if (!strcmp(k, "presence_threshold")) ok = num(v, k, PRES_MIN, PRES_MAX, pres);
+    else if (!strcmp(k, "occupied_threshold")) ok = num(v, k, OCC_MIN, OCC_MAX, occ);
     // The original detector's noise floor: still accepted so an older Home Assistant integration's
     // write goes through, but nothing uses it (the detector learns each pixel's noise itself).
     else if (!strcmp(k, "noise_c")) { ok = num(v, k, 0.2f, 2, noise); noise_given = true; }
@@ -1419,8 +1438,16 @@ static void command(String c) {
   }
   else if (c == "auto on" || c == "auto off") { s_auto = c == "auto on"; saveSettings(det2); printStatus(); }
   else if (c.startsWith("hold ")) { s_hold_s = max(3L, c.substring(5).toInt()); saveSettings(det2); printStatus(); }
-  else if (c.startsWith("on ")) { setPresenceThreshold(det2.p, c.substring(3).toFloat()); saveSettings(det2); printStatus(); }
-  else if (c.startsWith("occ ")) { setOccupiedThreshold(det2.p, c.substring(4).toFloat()); saveSettings(det2); printStatus(); }
+  else if (c.startsWith("on ")) {  // the same ranges as the API (docs/API.md)
+    float v = c.substring(3).toFloat();
+    if (!presenceThresholdOk(v)) OUT.printf("# on: %.2f out of range %.2f..%.2f\n", v, PRES_MIN, PRES_MAX);
+    else { setPresenceThreshold(det2.p, v); saveSettings(det2); printStatus(); }
+  }
+  else if (c.startsWith("occ ")) {
+    float v = c.substring(4).toFloat();
+    if (!occupiedThresholdOk(v)) OUT.printf("# occ: %.2f out of range %.2f..%.2f (the default is the least sensitive allowed)\n", v, OCC_MIN, OCC_MAX);
+    else { setOccupiedThreshold(det2.p, v); saveSettings(det2); printStatus(); }
+  }
   else if (c == "ge") printFrame();
   else if (c == "ge on" || c == "ge off") ge_stream = c == "ge on";
   else if (c == "ge raw on" || c == "ge raw off") ge_raw = c == "ge raw on";
