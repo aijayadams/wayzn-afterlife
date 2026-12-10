@@ -1,0 +1,74 @@
+# Camera labels for the Grid-EYE captures in this directory (README.md).
+#
+# The labels come from a camera that views the doorway, read off by hand against the clock of
+# each capture; they are good to about +-1 s. Times are offsets within the capture (ms from
+# the capture trigger, as in the `# F <t>` lines; the 10 s before the trigger are negative).
+#
+#   capture  start_ms  duration_ms  label  note
+#
+# label:
+#   dog          a dog is at or in the doorway for the whole interval (safety: must read occupied)
+#   mixed        a dog is there at the start and leaves; the first 5 s count as `dog`
+#   none         nothing is at the doorway (the detector read occupied here anyway: a false hold)
+#   none?        probably nothing (camera glare, nothing visible near the door)
+#   person       a person at the door; person+dog: both
+#   approaching  a dog ~2 m away, walking toward the door
+#   far          a dog 2-3 m inside, not at the door
+#   control      the whole capture: the detectors never read occupied; not camera-labelled, kept
+#                as an empty-doorway control (no detector may read occupied in it)
+#
+# Each labelled interval is a stretch the detector marked occupied in the live firmware (v2, or
+# v2 and the original detector together); the camera says what was there. Door phases are in
+# the capture files (`# door:` lines).
+e01     7000     100  dog
+e02    -2000   11000  dog
+e02    70000    2900  dog
+e03    -1000   10300  dog
+e04    -1000   70200  dog
+e04    69000   47000  mixed   dog at door at start, walking away
+e05    -9000    2400  approaching   dog ~2 m away, door closed
+e05    -6000   13100  dog
+e05   136000    8200  none
+e05   144000    4800  dog
+e05   176000   30400  dog
+e05   218000   22600  mixed   dog at door at start, then gone ~20 s
+e05   240000    3300  dog
+e05   244000  138500  none    138 s false hold: residue of the dog that just left
+e06    -2000   13700  dog     going through
+e07   -10000   12300  person  at door inside, then left through another door
+e07   103000    7400  person+dog   outside beside the door
+e07   113000   66100  mixed   dog at door at start, then gone 60 s
+e07   179000    3300  far     dog 2-3 m inside
+e07   183000  191100  none    191 s false hold: residue of the dog that just left
+e07   402000     400  none?   glare
+e08    -2000    9300  dog
+e10    -1000    9000  dog
+e11    -1000    8800  dog
+e12   -10000   17200  dog     inside at door, one more outside
+e12     9000   48700  mixed   dog near door at start, then gone
+e12   152000   10600  dog     door CLOSING: two dogs at the door, the reversal was right
+e12   163000    3800  dog
+e12   167000  125900  dog     126 s, dogs at the door throughout
+e12   293000   28800  dog
+e12   322000    8000  dog
+e12   330000   22200  dog
+e12   352000    4000  dog     going through
+e13     8000   24800  mixed   dog near door at start, gone
+e15    -2000   18400  dog
+e16    40000    7500  dog     going through
+e17    57000   16500  dog
+e18     4000    3500  dog     outside at door
+e18    50000   10000  dog     near door, faint / approaching
+e18    60000    8300  dog
+e18    69000   70800  dog     70 s, sitting at the door
+e18   144000   11600  dog
+e19   -10000   36900  dog
+e19    27000   20500  dog     sitting at the door
+e20   -10000    8700  none?   door closed, glare, nothing visible near the door
+e20    -2000   18700  dog
+e20    21000    4800  dog     outside at door
+e22    -2000   20800  dog
+e22   191000    6100  none    sunlight on the doorway
+e22   251000    3300  none    sunlight on the doorway
+e09  -999999 9999999  control
+e14  -999999 9999999  control

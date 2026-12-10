@@ -1,16 +1,15 @@
-// v2 detector, running in SHADOW MODE in the firmware (logs only, decides nothing; see main.cpp).
+// Grid-EYE (AMG88xx, 8x8, 10 Hz, 0.25 C/LSB) doorway detector, v2. The firmware's only detector:
+// `present` drives auto-open, `occupied` is the safety level (never close, reverse a close).
 // Findings and numbers: docs/DETECTION-RESEARCH.md. Python reference: research/detectors.py
-// (PixelDetector); research/replay2.cpp replays a capture through this header.
+// (PixelDetector); test/detector_test.cpp replays the committed captures (test/data) through it.
 //
-// Grid-EYE (AMG88xx, 8x8, 10 Hz, 0.25 C/LSB) doorway detector, v2.
-//
-// What changes against presence.h, and why:
-// 1. Smooth each pixel BEFORE thresholding. presence.h thresholds every raw frame at 0.7 C
-//    (~2.7 sigma of the 0.26 C pixel noise) and smooths the sum afterwards, so a dog that
-//    warms one pixel by 1.1-1.6 C (a dog standing beside the door) contributes only ~0.5 per frame and
-//    stays under the "occupied" level. A per-pixel EMA (a = 0.2, ~0.5 s) cuts the noise to
-//    ~0.09 C; over 22 min of empty doorway no smoothed pixel exceeded 0.45 C, while the
-//    such a dog holds 1.1-1.6 C. Latency for real arrivals is unchanged or ~0.2 s faster.
+// What it does, and why (the original detector it replaced thresholded each raw frame and summed):
+// 1. Smooth each pixel BEFORE thresholding. Thresholding every raw frame at 0.7 C (~2.7 sigma of
+//    the 0.26 C pixel noise) and smoothing the sum afterwards lets a dog that warms one pixel by
+//    1.1-1.6 C (a dog standing beside the door) contribute only ~0.5 per frame and stay under the
+//    "occupied" level. A per-pixel EMA (a = 0.2, ~0.5 s) cuts the noise to ~0.09 C; over 22 min
+//    of empty doorway no smoothed pixel exceeded 0.45 C, while such a dog holds 1.1-1.6 C.
+//    Latency for real arrivals is unchanged or ~0.2 s faster.
 // 2. Noise-normalised pixels. Edge/corner pixels are ~1.5x noisier (0.38 vs 0.23 C); each
 //    pixel's noise is learned from frame-to-frame differences and its rise is expressed in
 //    units of a 0.26 C reference pixel, so one threshold fits all 64.
@@ -23,12 +22,37 @@
 //    of the scene keeps tracking drift, so a long "occupied" cannot be prolonged by drift
 //    elsewhere.
 // 5. Cell weights (0..1) for presence and for occupied separately: the user's "zones".
+// 6. Residue release. After a dog lies or stands by the door and leaves, the floor where it was
+//    stays warm (0.4-0.7 reference-C over the background, one or two pixels) and rule 4 holds
+//    `occupied` until that warmth has been learned at alpha_present (~8 min): the door stays open
+//    for minutes with nobody there. On 22 captures with a camera on the doorway, that patch had no
+//    frame-to-frame or slow fluctuation beyond sensor noise, and neither had a dog holding still
+//    on the same cells at the same level: an 8x8 0.25 C sensor cannot tell them apart by shape,
+//    level or flicker, so the only thing that can be traded is time. Rule, per pixel, on a 5 s
+//    trend of the rise: a warm pixel whose trend has never reached `res_max` since it became warm,
+//    and has not risen `res_rewarm` above its own 50 s trend (re-warming) for `res_frames`, is
+//    residue: it counts for nothing (present, occupied) and its background learns at `alpha`
+//    (~50 s) instead of alpha_present. The parts and why:
+//    - `res_frames` = 900 (90 s): the longest a labelled dog sat still in the doorway was ~65 s
+//      (the detector saw no re-warming in that time), so 90 s is the shortest safe value. Shorter
+//      lost labelled dog frames in the study; at 90 s none of 5997 were lost and the two long
+//      false holds fell from 126 s and 173 s to 88 s and 34 s.
+//    - `res_max` = 0.8, a guard on the peak reached, not the current value: a pixel that once read
+//      >= 0.8 has seen a body (dogs in the doorway read 1.0-2.0, residue stays under 0.7) and is
+//      never released, however long it stays still; alpha_present learning lowers the current
+//      value of a dog that lies there for minutes, which is why the peak is what is kept.
+//    - Re-warming (the 5 s trend rising `res_rewarm` above the 50 s trend: a dog that shifts or
+//      arrives) restarts the count at once, and a newly warm pixel is a dog from its first frame.
+//      A pixel that goes cold forgets its history.
+//    Cost: a faint dog (< 0.8) that holds perfectly still for 90 s is released too; the sensor
+//    cannot tell it from the warmth it leaves behind. Setting res_frames = 0 turns the rule off
+//    (then bit-identical to the detector without it).
 //
-// Outputs: `present` (auto-open trigger) and `occupied` (safety: never close, reverse a close).
 // Only warming counts. A false `occupied` only delays a close; a missed one can hit a dog,
 // so the occupied thresholds have a hard floor (kOccPeakMax) that settings cannot exceed.
 //
-// RAM: 6 x 64 floats + 2 x 64 weights ~= 2.0 KB. CPU: ~64 x 30 flops per frame.
+// RAM: 9 x 64 floats + 64 x uint16 + 2 x 64 weights ~= 2.9 KB (the residue rule is 896 B of it).
+// CPU: ~64 x 40 flops per frame (~10 of them for the residue rule), well under 1 ms at 10 Hz.
 #pragma once
 #include <stdint.h>
 #include <math.h>
@@ -59,6 +83,12 @@ struct Params {
   float noref_rate = 0.002f;    // no snapshot (power cut while open): bg follows warming at most this per frame
   float noise_ref = 0.26f;      // reference pixel noise (C); pixels are normalised to it
   float var_rate = 0.0005f;     // noise learning rate (frame-difference variance), while clear
+  // [6] residue release
+  int res_frames = 900;         // a warm pixel still (no re-warming) this long (90 s) is residue; 0 = off
+  float res_rewarm = 0.15f;     // 5 s trend this far above the 50 s trend counts as re-warming (~5 sigma of their difference)
+  float res_max = 0.8f;         // a pixel whose 5 s trend ever reached this is never residue (dogs in the doorway read 1.0+)
+  float a_slow = 0.02f;         // 5 s per-pixel trend the residue judgement is made on
+  float a_slower = 0.002f;      // 50 s per-pixel trend re-warming is measured against
   float w[64];                  // presence weights 0..1 (row-major, register 0x80 order)
   float wo[64];                 // occupied weights 0..1
   Params() { for (int i = 0; i < 64; i++) w[i] = wo[i] = 1.0f; }
@@ -82,6 +112,7 @@ struct Result {
   bool present = false;
   bool occupied = false;
   int warm = 0;          // pixels above k (diagnostics)
+  int residue = 0;       // warm pixels released as residue this frame (diagnostics)
   float score = 0;       // presence score (weighted excess over k, smoothed per pixel)
   float occ_score = 0;
   float peak = 0;        // largest weighted normalised pixel rise
@@ -93,6 +124,9 @@ class Detector {
  public:
   Params p;
   float bg[64], s[64], var[64], prev[64], ref[64];
+  float s2[64], s3[64];  // [6] 5 s and 50 s trends of the rise
+  float hi[64];          // [6] highest normalised 5 s trend since the pixel became warm (0 = not warm)
+  uint16_t still[64];    // [6] frames the pixel has been warm without re-warming
   bool ready = false;
 
   Detector() { reset(); }
@@ -100,7 +134,7 @@ class Detector {
   void reset() {
     ready = false; n_ = 0; have_prev_ = false; have_ref_ = false; was_closed_ = true;
     rec_left_ = noref_left_ = 0; known_ = false; present_ = occupied_ = false; on_run_ = off_run_ = occ_clear_ = 0;
-    for (int i = 0; i < 64; i++) { s[i] = 0; var[i] = p.noise_ref * p.noise_ref; }
+    for (int i = 0; i < 64; i++) { s[i] = 0; var[i] = p.noise_ref * p.noise_ref; s2[i] = s3[i] = 0; hi[i] = 0; still[i] = 0; }
   }
 
   // The closed-door snapshot (taken when the door starts to open), so a caller can keep it across
@@ -130,15 +164,38 @@ class Detector {
     }
     // [1]+[2] smoothed, normalised rise per pixel
     float sn[64];
+    bool res[64];
     for (int i = 0; i < 64; i++) {
       float d = t[i] - bg[i];
       if (d > r.max_delta) r.max_delta = d;
       s[i] += p.a_s * (d - s[i]);
+      s2[i] += p.a_slow * (d - s2[i]);
+      s3[i] += p.a_slower * (d - s3[i]);
       float f = sqrtf(var[i]) / p.noise_ref;
       f = f < 0.8f ? 0.8f : (f > 2.0f ? 2.0f : f);
       sn[i] = s[i] / f;
-      float e = sn[i] > p.k ? sn[i] - p.k : 0.0f;
-      if (sn[i] > p.k) r.warm++;
+      bool warm = sn[i] > p.k;
+      // [6] still-warmth bookkeeping. Judged on the 5 s trend s2 (noise ~0.03), not on the 0.5 s
+      // value sn (noise ~0.09), whose excursions would restart the count every ~30 s. The warm state
+      // of the bookkeeping has hysteresis (in above k, out below k/2): on the 0.5 s value a faint
+      // pixel flickers in and out of "warm" every few seconds, which would call the same warmth a
+      // new arrival. Re-warming = the 5 s trend has risen res_rewarm above the 50 s trend s3; for
+      // still or cooling warmth that difference is noise.
+      res[i] = false;
+      if (p.res_frames > 0) {
+        float s2n = s2[i] / f;
+        if (hi[i] == 0) { if (s2n > p.k) { hi[i] = s2n; still[i] = 0; } }  // newly warm: a dog
+        else if (s2n < 0.5f * p.k) { hi[i] = 0; still[i] = 0; }          // cold again: forget
+        else {
+          if (s2n > hi[i]) hi[i] = s2n;
+          if (s2n > s3[i] / f + p.res_rewarm) still[i] = 0;               // re-warming: a dog
+          else if (still[i] < 65535) still[i]++;
+          res[i] = still[i] >= p.res_frames && hi[i] < p.res_max;
+        }
+      }
+      if (warm) r.warm++;
+      if (res[i]) { r.residue++; continue; }                        // residue counts for nothing
+      float e = warm ? sn[i] - p.k : 0.0f;
       r.score += p.w[i] * e;
       r.occ_score += p.wo[i] * e;
       float pk = p.wo[i] * sn[i];
@@ -169,11 +226,12 @@ class Detector {
       }
       was_closed_ = door_closed;
     }
-    // [4] background learning
+    // [4] background learning; [6] residue pixels learn at the clear rate
     for (int i = 0; i < 64; i++) {
-      float a = (occupied_ && sn[i] > p.k) ? p.alpha_present : p.alpha;
+      float a = (occupied_ && sn[i] > p.k && !res[i]) ? p.alpha_present : p.alpha;
       bg[i] += a * (t[i] - bg[i]);
     }
+    // Every adjustment of bg below moves all three trends with it (they are trends of t - bg).
     if (rec_left_ > 0 && door_closed) {
       rec_left_--;
       for (int i = 0; i < 64; i++) {
@@ -181,7 +239,7 @@ class Detector {
           float step = p.recover * (ref[i] - bg[i]);
           float cap = 0.25f * p.a_s;
           if (step > cap) step = cap;
-          bg[i] += step; s[i] -= step;
+          bg[i] += step; s[i] -= step; s2[i] -= step; s3[i] -= step;
         }
       }
     }
@@ -191,7 +249,7 @@ class Detector {
       for (int i = 0; i < 64; i++) {
         if (s[i] > 0) {
           float step = s[i] < p.noref_rate ? s[i] : p.noref_rate;
-          bg[i] += step; s[i] -= step;
+          bg[i] += step; s[i] -= step; s2[i] -= step; s3[i] -= step;
         }
       }
     }
@@ -201,7 +259,7 @@ class Detector {
     memcpy(prev, t, sizeof prev); have_prev_ = true;
     // [3] cooling clamp
     for (int i = 0; i < 64; i++) {
-      if (s[i] < -p.cool_clamp) { float adj = s[i] + p.cool_clamp; bg[i] += adj; s[i] -= adj; }
+      if (s[i] < -p.cool_clamp) { float adj = s[i] + p.cool_clamp; bg[i] += adj; s[i] -= adj; s2[i] -= adj; s3[i] -= adj; }
     }
     r.present = present_;
     r.occupied = occupied_;
@@ -214,5 +272,12 @@ class Detector {
   uint32_t ref_seq_ = 0;
   bool have_prev_ = false, have_ref_ = false, was_closed_ = true, known_ = false, present_ = false, occupied_ = false;
 };
+
+// Raw AMG88xx pixel (12-bit two's complement, 0.25 C/LSB) to degrees C.
+inline float pixelC(uint8_t lo, uint8_t hi) {
+  int v = (int16_t)(((hi & 0x0F) << 8) | lo);
+  if (v & 0x800) v -= 0x1000;
+  return v * 0.25f;
+}
 
 }  // namespace ge2
