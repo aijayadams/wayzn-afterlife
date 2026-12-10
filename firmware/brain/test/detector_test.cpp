@@ -227,6 +227,23 @@ static void synthetic() {
     CHECK(occ2 >= 2990);
     printf("  faint still dog kept %d of %d frames; hot still dog kept %d of 3000 frames\n", occ, n, occ2);
   }
+  // 14. A moderately warm dog (+0.85 / +0.9 C, 1 px) lying perfectly still for 5 min is never released:
+  //     its fast value's noise may never cross res_max (1.1), but its 5 s trend sits above
+  //     res_max_trend (0.8). 20 trials each; every trial must stay occupied after onset.
+  {
+    const float levels[2] = {0.85f, 0.9f};
+    for (float lv : levels) {
+      int released = 0, worst_occ = 3000;
+      for (int t = 0; t < 20; t++) {
+        ge2::Detector d; ge2::Result r; int occ = 0;
+        for (int k = 0; k < 600; k++) { noisy(f, 17.0f); d.update(f, true); }
+        for (int k = 0; k < 3000; k++) { noisy(f, 17.0f); f[26] += lv; r = d.update(f, false); occ += r.occupied; if (r.residue) { released++; break; } }
+        if (occ < worst_occ) worst_occ = occ;
+      }
+      CHECK(released == 0);
+      printf("  steady still dog +%.2f C for 5 min: released in %d of 20 trials (worst kept %d frames)\n", lv, released, worst_occ);
+    }
+  }
   // 13. A dog arriving on a pixel already released as residue is caught as fast as on a clean one.
   //     +0.7 C sits until released, 20 s more (the patch is still there, half absorbed), then a dog
   //     adds +1.0 C on that pixel. The fast value steps res_step above the 5 s trend within 2-3

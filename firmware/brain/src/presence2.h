@@ -44,18 +44,25 @@
 //      noise of ~0.09 its highest excursion over 90 s is ~1.0 (at 0.8, or at 1.0, a 0.7 patch is
 //      never, or only sometimes, let go). alpha_present learning lowers the current value of a dog
 //      that lies there for minutes, which is why the peak is what is kept.
+//    - `res_max_trend` = 0.75, the same guard on the 5 s trend: a dog lying perfectly still at a
+//      steady +0.85..0.95 C has a fast value whose noise may never cross 1.1, but its trend sits
+//      above any residue (which stays under 0.7), so it is never released either (at 0.8, 1 in 20
+//      such dogs at +0.85 C was; at 0.7 a +0.7 C patch is never let go). Erring high only keeps a
+//      patch longer (fails safe). Both
+//      guards are needed: the fast one catches a hot dog that lies down quickly (its trend lags),
+//      the trend one a steady, moderately warm dog.
 //    - Re-warming restarts the count at once: the 5 s trend rising `res_rewarm` above the 50 s
 //      trend (a dog settling or shifting), or the fast value stepping `res_step` above the 5 s
 //      trend (a dog arriving, also on a pixel already released: it is caught as fast as on a clean
 //      pixel). A newly warm pixel is a dog from its first frame. A pixel that goes cold forgets.
-//    Cost: a faint dog (fast value never >= 1.1) that holds perfectly still for 90 s is released
+//    Cost: a faint dog (fast value never >= 1.1, 5 s trend never >= 0.75) that holds perfectly still for 90 s is released
 //    too; the sensor cannot tell it from the warmth it leaves behind. Setting res_frames = 0 turns
 //    the rule off (then bit-identical to the detector without it).
 //
 // Only warming counts. A false `occupied` only delays a close; a missed one can hit a dog,
 // so the occupied thresholds have a hard floor (kOccPeakMax) that settings cannot exceed.
 //
-// RAM: 9 x 64 floats + 64 x uint16 + 2 x 64 weights ~= 2.9 KB (the residue rule is 896 B of it).
+// RAM: 10 x 64 floats + 64 x uint16 + 2 x 64 weights ~= 3.1 KB (the residue rule is 1152 B of it).
 // CPU: ~64 x 40 flops per frame (~10 of them for the residue rule), well under 1 ms at 10 Hz.
 #pragma once
 #include <stdint.h>
@@ -92,6 +99,7 @@ struct Params {
   float res_rewarm = 0.15f;     // 5 s trend this far above the 50 s trend counts as re-warming (~5 sigma of their difference)
   float res_step = 0.4f;        // fast value this far above the 5 s trend counts as re-warming at once (~4 sigma)
   float res_max = 1.1f;         // a pixel whose fast value ever reached this is never residue (a body under the sensor)
+  float res_max_trend = 0.75f;   // ... nor one whose 5 s trend ever reached this (a steady dog lying still at ~0.85+)
   float a_slow = 0.02f;         // 5 s per-pixel trend the residue judgement is made on
   float a_slower = 0.002f;      // 50 s per-pixel trend re-warming is measured against
   float w[64];                  // presence weights 0..1 (row-major, register 0x80 order)
@@ -134,6 +142,7 @@ class Detector {
   float bg[64], s[64], var[64], prev[64], ref[64];
   float s2[64], s3[64];  // [6] 5 s and 50 s trends of the rise
   float hi[64];          // [6] highest fast normalised value since the pixel became warm
+  float hs[64];          // [6] highest 5 s trend (normalised) since the pixel became warm
   uint16_t still[64];    // [6] frames the pixel has been warm without re-warming
   bool ready = false;
 
@@ -143,7 +152,7 @@ class Detector {
     ready = false; n_ = 0; have_prev_ = false; have_ref_ = false; was_closed_ = true;
     rec_left_ = noref_left_ = 0; known_ = false; present_ = occupied_ = false; on_run_ = off_run_ = occ_clear_ = 0;
     warm_ = 0;
-    for (int i = 0; i < 64; i++) { s[i] = 0; var[i] = p.noise_ref * p.noise_ref; s2[i] = s3[i] = 0; hi[i] = 0; still[i] = 0; }
+    for (int i = 0; i < 64; i++) { s[i] = 0; var[i] = p.noise_ref * p.noise_ref; s2[i] = s3[i] = 0; hi[i] = hs[i] = 0; still[i] = 0; }
   }
 
   // The closed-door snapshot (taken when the door starts to open), so a caller can keep it across
@@ -197,13 +206,14 @@ class Detector {
       if (p.res_frames > 0) {
         float s2n = s2[i] / f;
         uint64_t bit = 1ULL << i;
-        if (!(warm_ & bit)) { if (s2n > p.k) { warm_ |= bit; hi[i] = sn[i]; still[i] = 0; } }  // newly warm: a dog
-        else if (s2n < 0.5f * p.k) { warm_ &= ~bit; hi[i] = 0; still[i] = 0; }                  // cold again: forget
+        if (!(warm_ & bit)) { if (s2n > p.k) { warm_ |= bit; hi[i] = sn[i]; hs[i] = s2n; still[i] = 0; } }  // newly warm: a dog
+        else if (s2n < 0.5f * p.k) { warm_ &= ~bit; hi[i] = hs[i] = 0; still[i] = 0; }                  // cold again: forget
         else {
           if (sn[i] > hi[i]) hi[i] = sn[i];
+          if (s2n > hs[i]) hs[i] = s2n;
           if (s2n > s3[i] / f + p.res_rewarm || sn[i] > s2n + p.res_step) still[i] = 0;        // re-warming: a dog
           else if (still[i] < 65535) still[i]++;
-          res[i] = still[i] >= p.res_frames && hi[i] < p.res_max;
+          res[i] = still[i] >= p.res_frames && hi[i] < p.res_max && hs[i] < p.res_max_trend;
         }
       }
       if (warm) r.warm++;
