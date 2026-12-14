@@ -15,3 +15,4 @@ quiet < out/gen_pcb.log
 $KC sch erc --severity-error -o out/erc.rpt control.kicad_sch 2>&1 | grep -v Fontconfig | tail -1
 $KC pcb drc --severity-error --schematic-parity -o out/drc.rpt control.kicad_pcb 2>&1 | grep -v Fontconfig | tail -3
 python3 fab.py
+if $KP assembly.py dump > out/assembly.log 2>&1; then python3 assembly.py; else quiet < out/assembly.log; echo "assembly dump failed"; exit 1; fi
