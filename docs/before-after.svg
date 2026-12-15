@@ -1,195 +1,112 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 720" width="1320" height="720" font-family="Helvetica, Arial, sans-serif">
-<title>Original, Phase A and Phase B: Wayzn's cloud and hardware removed step by step</title>
-<rect x="0" y="0" width="1320" height="720" rx="0" fill="#ffffff" stroke="none" stroke-width="2" />
-<rect x="24" y="20" width="412" height="680" rx="14" fill="#f8fafc" stroke="#e2e8f0" stroke-width="2.5" />
-<text x="230.0" y="58" font-size="26" fill="#64748b" text-anchor="middle" font-weight="bold" >Original</text>
-<text x="230.0" y="82" font-size="14" fill="#64748b" text-anchor="middle" font-weight="normal" >Wayzn's design</text>
-<rect x="90.0" y="118" width="280" height="50" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="2" />
-<text x="230.0" y="142.0" font-size="15" fill="#334155" text-anchor="middle" font-weight="bold" >Wayzn app</text>
-<text x="230.0" y="159.0" font-size="12" fill="#64748b" text-anchor="middle" font-weight="normal" >on your phone</text>
-<line x1="230.0" y1="170" x2="230.0" y2="180.0" stroke="#94a3b8" stroke-width="3" stroke-linecap="round"/>
-<polygon points="230.0,192 222.8,180.0 237.2,180.0" fill="#94a3b8"/>
-<path d="M 110.83333333333334,261.6333333333333 a 21.633333333333333,21.633333333333333 0 0 1 3.933333333333333,-42.28333333333333 a 29.5,29.5 0 0 1 54.08333333333333,-11.799999999999999 a 23.599999999999998,23.599999999999998 0 0 1 40.31666666666666,19.666666666666664 a 18.683333333333334,18.683333333333334 0 0 1 0,34.416666666666664 z" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="2"/>
-<text x="160.0" y="244" font-size="13" fill="#475569" text-anchor="middle" font-weight="bold" >Wayzn cloud</text>
-<path d="M 250.83333333333334,261.6333333333333 a 21.633333333333333,21.633333333333333 0 0 1 3.933333333333333,-42.28333333333333 a 29.5,29.5 0 0 1 54.08333333333333,-11.799999999999999 a 23.599999999999998,23.599999999999998 0 0 1 40.31666666666666,19.666666666666664 a 18.683333333333334,18.683333333333334 0 0 1 0,34.416666666666664 z" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="2"/>
-<text x="300.0" y="242" font-size="13" fill="#475569" text-anchor="middle" font-weight="bold" >Electric Imp</text>
-<text x="300.0" y="257" font-size="12" fill="#64748b" text-anchor="middle" font-weight="normal" >cloud</text>
-<line x1="210.0" y1="240" x2="240.0" y2="240.0" stroke="#94a3b8" stroke-width="3" stroke-linecap="round"/>
-<polygon points="252.0,240 240.0,247.2 240.0,232.8" fill="#94a3b8"/>
-<line x1="230.0" y1="276" x2="230.0" y2="278.0" stroke="#94a3b8" stroke-width="3" stroke-linecap="round"/>
-<polygon points="230.0,290 222.8,278.0 237.2,278.0" fill="#94a3b8"/>
-<rect x="150.0" y="292" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="150.0" y="358" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="188.5" y="292" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="188.5" y="358" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="227.0" y="292" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="227.0" y="358" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="265.5" y="292" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="265.5" y="358" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="304.0" y="292" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="304.0" y="358" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="135.0" y="300" width="190" height="60" rx="8" fill="#475569" stroke="none" stroke-width="2" />
-<text x="230.0" y="328.0" font-size="17" fill="#f8fafc" text-anchor="middle" font-weight="bold" >imp module</text>
-<text x="230.0" y="348.0" font-size="13" fill="#cbd5e1" text-anchor="middle" font-weight="normal" >Wayzn's cloud brain</text>
-<line x1="230.0" y1="370" x2="230.0" y2="370.0" stroke="#94a3b8" stroke-width="3" stroke-linecap="round"/>
-<polygon points="230.0,382 222.8,370.0 237.2,370.0" fill="#94a3b8"/>
-<rect x="150.0" y="384" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="150.0" y="450" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="188.5" y="384" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="188.5" y="450" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="227.0" y="384" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="227.0" y="450" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="265.5" y="384" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="265.5" y="450" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="304.0" y="384" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="304.0" y="450" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="135.0" y="392" width="190" height="60" rx="8" fill="#1e3a8a" stroke="none" stroke-width="2" />
-<text x="230.0" y="420.0" font-size="17" fill="#f8fafc" text-anchor="middle" font-weight="bold" >STM32</text>
-<text x="230.0" y="440.0" font-size="13" fill="#cbd5e1" text-anchor="middle" font-weight="normal" >Wayzn's motor controller</text>
-<line x1="230.0" y1="462" x2="230.0" y2="462.0" stroke="#94a3b8" stroke-width="3" stroke-linecap="round"/>
-<polygon points="230.0,474 222.8,462.0 237.2,462.0" fill="#94a3b8"/>
-<rect x="150.0" y="476" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="150.0" y="542" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="188.5" y="476" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="188.5" y="542" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="227.0" y="476" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="227.0" y="542" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="265.5" y="476" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="265.5" y="542" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="304.0" y="476" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="304.0" y="542" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="135.0" y="484" width="190" height="60" rx="8" fill="#334155" stroke="none" stroke-width="2" />
-<text x="230.0" y="512.0" font-size="17" fill="#f8fafc" text-anchor="middle" font-weight="bold" >DRV8828</text>
-<text x="230.0" y="532.0" font-size="13" fill="#cbd5e1" text-anchor="middle" font-weight="normal" >Wayzn's motor driver</text>
-<rect x="38" y="284" width="22" height="276" rx="6" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="4 4"/>
-<text x="54" y="422.0" font-size="12" fill="#64748b" text-anchor="middle" transform="rotate(-90 54 422.0)">Wayzn's control board</text>
-<line x1="230.0" y1="554" x2="230.0" y2="556.0" stroke="#94a3b8" stroke-width="3" stroke-linecap="round"/>
-<polygon points="230.0,568 222.8,556.0 237.2,556.0" fill="#94a3b8"/>
-<rect x="60.0" y="576" width="340" height="56" rx="12" fill="#fff7ed" stroke="#fb923c" stroke-width="2" />
-<text x="230.0" y="603.0" font-size="15" fill="#9a3412" text-anchor="middle" font-weight="bold" >The door itself, kept</text>
-<text x="230.0" y="620.0" font-size="12" fill="#c2410c" text-anchor="middle" font-weight="normal" >motor · encoder · 8×8 thermal sensor · case</text>
-<rect x="80.0" y="646" width="300" height="32" rx="16" fill="#ffffff" stroke="#dc2626" stroke-width="2" />
-<text x="230.0" y="668" font-size="15" fill="#dc2626" text-anchor="middle" font-weight="bold" >Cloud shuts down March 2027</text>
-<polygon points="439,348.0 451,360.0 439,372.0" fill="#64748b"/>
-<rect x="454" y="20" width="412" height="680" rx="14" fill="#f0fdf4" stroke="#86efac" stroke-width="2.5" />
-<text x="660.0" y="58" font-size="26" fill="#047857" text-anchor="middle" font-weight="bold" >Phase A</text>
-<text x="660.0" y="82" font-size="14" fill="#047857" text-anchor="middle" font-weight="normal" >ESP32 dev board on Wayzn's board</text>
-<rect x="520.0" y="118" width="280" height="50" rx="12" fill="#ffffff" stroke="#38bdf8" stroke-width="2" />
-<text x="660.0" y="142.0" font-size="15" fill="#0c4a6e" text-anchor="middle" font-weight="bold" >Your home automation</text>
-<text x="660.0" y="159.0" font-size="12" fill="#0369a1" text-anchor="middle" font-weight="normal" >e.g. Home Assistant · local API</text>
-<line x1="660.0" y1="170" x2="660.0" y2="180.0" stroke="#38bdf8" stroke-width="3" stroke-dasharray="2 6" stroke-linecap="round"/>
-<polygon points="660.0,192 652.8,180.0 667.2,180.0" fill="#38bdf8"/>
-<rect x="520.0" y="206" width="280" height="62" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="6 5"/>
-<text x="660.0" y="236.0" font-size="14" fill="#94a3b8" text-anchor="middle" font-weight="bold" text-decoration="line-through">Wayzn + Electric Imp clouds</text>
-<text x="660.0" y="253.0" font-size="12" fill="#94a3b8" text-anchor="middle" font-weight="normal" >gone: local Wi-Fi only</text>
-<line x1="660.0" y1="276" x2="660.0" y2="278.0" stroke="#10b981" stroke-width="3" stroke-linecap="round"/>
-<polygon points="660.0,290 652.8,278.0 667.2,278.0" fill="#10b981"/>
-<rect x="580.0" y="292" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="580.0" y="358" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="618.5" y="292" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="618.5" y="358" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="657.0" y="292" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="657.0" y="358" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="695.5" y="292" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="695.5" y="358" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="734.0" y="292" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="734.0" y="358" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="565.0" y="300" width="190" height="60" rx="8" fill="#0f766e" stroke="none" stroke-width="2" />
-<text x="660.0" y="328.0" font-size="17" fill="#f8fafc" text-anchor="middle" font-weight="bold" >ESP32 brain</text>
-<text x="660.0" y="348.0" font-size="13" fill="#cbd5e1" text-anchor="middle" font-weight="normal" >replaces the imp</text>
-<line x1="660.0" y1="370" x2="660.0" y2="370.0" stroke="#94a3b8" stroke-width="3" stroke-linecap="round"/>
-<polygon points="660.0,382 652.8,370.0 667.2,370.0" fill="#94a3b8"/>
-<rect x="580.0" y="384" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="580.0" y="450" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="618.5" y="384" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="618.5" y="450" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="657.0" y="384" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="657.0" y="450" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="695.5" y="384" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="695.5" y="450" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="734.0" y="384" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="734.0" y="450" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="565.0" y="392" width="190" height="60" rx="8" fill="#1e3a8a" stroke="none" stroke-width="2" />
-<text x="660.0" y="420.0" font-size="17" fill="#f8fafc" text-anchor="middle" font-weight="bold" >STM32</text>
-<text x="660.0" y="440.0" font-size="13" fill="#cbd5e1" text-anchor="middle" font-weight="normal" >Wayzn's, untouched</text>
-<line x1="660.0" y1="462" x2="660.0" y2="462.0" stroke="#94a3b8" stroke-width="3" stroke-linecap="round"/>
-<polygon points="660.0,474 652.8,462.0 667.2,462.0" fill="#94a3b8"/>
-<rect x="580.0" y="476" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="580.0" y="542" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="618.5" y="476" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="618.5" y="542" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="657.0" y="476" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="657.0" y="542" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="695.5" y="476" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="695.5" y="542" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="734.0" y="476" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="734.0" y="542" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="565.0" y="484" width="190" height="60" rx="8" fill="#334155" stroke="none" stroke-width="2" />
-<text x="660.0" y="512.0" font-size="17" fill="#f8fafc" text-anchor="middle" font-weight="bold" >DRV8828</text>
-<text x="660.0" y="532.0" font-size="13" fill="#cbd5e1" text-anchor="middle" font-weight="normal" >Wayzn's motor driver</text>
-<rect x="468" y="284" width="22" height="276" rx="6" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="4 4"/>
-<text x="484" y="422.0" font-size="12" fill="#64748b" text-anchor="middle" transform="rotate(-90 484 422.0)">Wayzn's control board</text>
-<line x1="660.0" y1="554" x2="660.0" y2="556.0" stroke="#94a3b8" stroke-width="3" stroke-linecap="round"/>
-<polygon points="660.0,568 652.8,556.0 667.2,556.0" fill="#94a3b8"/>
-<rect x="490.0" y="576" width="340" height="56" rx="12" fill="#fff7ed" stroke="#fb923c" stroke-width="2" />
-<text x="660.0" y="603.0" font-size="15" fill="#9a3412" text-anchor="middle" font-weight="bold" >The door itself, kept</text>
-<text x="660.0" y="620.0" font-size="12" fill="#c2410c" text-anchor="middle" font-weight="normal" >motor · encoder · 8×8 thermal sensor · case</text>
-<rect x="510.0" y="646" width="300" height="32" rx="16" fill="#ffffff" stroke="#047857" stroke-width="2" />
-<text x="660.0" y="668" font-size="15" fill="#047857" text-anchor="middle" font-weight="bold" >Works today</text>
-<polygon points="869,348.0 881,360.0 869,372.0" fill="#64748b"/>
-<rect x="884" y="20" width="412" height="680" rx="14" fill="#fffbeb" stroke="#fcd34d" stroke-width="2.5" />
-<text x="1090.0" y="58" font-size="26" fill="#92400e" text-anchor="middle" font-weight="bold" >Phase B</text>
-<text x="1090.0" y="82" font-size="14" fill="#92400e" text-anchor="middle" font-weight="normal" >Our own control board</text>
-<rect x="950.0" y="118" width="280" height="50" rx="12" fill="#ffffff" stroke="#38bdf8" stroke-width="2" />
-<text x="1090.0" y="142.0" font-size="15" fill="#0c4a6e" text-anchor="middle" font-weight="bold" >Your home automation</text>
-<text x="1090.0" y="159.0" font-size="12" fill="#0369a1" text-anchor="middle" font-weight="normal" >e.g. Home Assistant · local API</text>
-<line x1="1090.0" y1="170" x2="1090.0" y2="180.0" stroke="#38bdf8" stroke-width="3" stroke-dasharray="2 6" stroke-linecap="round"/>
-<polygon points="1090.0,192 1082.8,180.0 1097.2,180.0" fill="#38bdf8"/>
-<rect x="950.0" y="206" width="280" height="62" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="6 5"/>
-<text x="1090.0" y="236.0" font-size="14" fill="#94a3b8" text-anchor="middle" font-weight="bold" text-decoration="line-through">Wayzn + Electric Imp clouds</text>
-<text x="1090.0" y="253.0" font-size="12" fill="#94a3b8" text-anchor="middle" font-weight="normal" >gone: local Wi-Fi only</text>
-<line x1="1090.0" y1="276" x2="1090.0" y2="278.0" stroke="#10b981" stroke-width="3" stroke-linecap="round"/>
-<polygon points="1090.0,290 1082.8,278.0 1097.2,278.0" fill="#10b981"/>
-<rect x="1010.0" y="292" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="1010.0" y="358" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="1048.5" y="292" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="1048.5" y="358" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="1087.0" y="292" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="1087.0" y="358" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="1125.5" y="292" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="1125.5" y="358" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="1164.0" y="292" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="1164.0" y="358" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="995.0" y="300" width="190" height="60" rx="8" fill="#0f766e" stroke="none" stroke-width="2" />
-<text x="1090.0" y="328.0" font-size="17" fill="#f8fafc" text-anchor="middle" font-weight="bold" >ESP32-C5</text>
-<text x="1090.0" y="348.0" font-size="13" fill="#cbd5e1" text-anchor="middle" font-weight="normal" >brain + motor control</text>
-<line x1="1090.0" y1="370" x2="1090.0" y2="370.0" stroke="#10b981" stroke-width="3" stroke-linecap="round"/>
-<polygon points="1090.0,382 1082.8,370.0 1097.2,370.0" fill="#10b981"/>
-<rect x="965.0" y="390" width="250" height="62" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="6 5"/>
-<text x="1090.0" y="420.0" font-size="14" fill="#94a3b8" text-anchor="middle" font-weight="bold" text-decoration="line-through">STM32 motor controller</text>
-<text x="1090.0" y="437.0" font-size="12" fill="#94a3b8" text-anchor="middle" font-weight="normal" >gone: the C5 drives the motor</text>
-<line x1="1090.0" y1="462" x2="1090.0" y2="462.0" stroke="#10b981" stroke-width="3" stroke-linecap="round"/>
-<polygon points="1090.0,474 1082.8,462.0 1097.2,462.0" fill="#10b981"/>
-<rect x="1010.0" y="476" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="1010.0" y="542" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="1048.5" y="476" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="1048.5" y="542" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="1087.0" y="476" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="1087.0" y="542" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="1125.5" y="476" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="1125.5" y="542" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="1164.0" y="476" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="1164.0" y="542" width="6" height="10" rx="1" fill="#94a3b8" stroke="none" stroke-width="2" />
-<rect x="995.0" y="484" width="190" height="60" rx="8" fill="#0f766e" stroke="none" stroke-width="2" />
-<text x="1090.0" y="512.0" font-size="17" fill="#f8fafc" text-anchor="middle" font-weight="bold" >DRV8876</text>
-<text x="1090.0" y="532.0" font-size="13" fill="#cbd5e1" text-anchor="middle" font-weight="normal" >replaces the DRV8828</text>
-<rect x="898" y="284" width="22" height="276" rx="6" fill="none" stroke="#10b981" stroke-width="2" stroke-dasharray="4 4"/>
-<text x="914" y="422.0" font-size="12" fill="#047857" text-anchor="middle" transform="rotate(-90 914 422.0)">our board, same size</text>
-<line x1="1090.0" y1="554" x2="1090.0" y2="556.0" stroke="#10b981" stroke-width="3" stroke-linecap="round"/>
-<polygon points="1090.0,568 1082.8,556.0 1097.2,556.0" fill="#10b981"/>
-<rect x="920.0" y="576" width="340" height="56" rx="12" fill="#fff7ed" stroke="#fb923c" stroke-width="2" />
-<text x="1090.0" y="603.0" font-size="15" fill="#9a3412" text-anchor="middle" font-weight="bold" >The door itself, kept</text>
-<text x="1090.0" y="620.0" font-size="12" fill="#c2410c" text-anchor="middle" font-weight="normal" >motor · encoder · 8×8 thermal sensor · case</text>
-<rect x="940.0" y="646" width="300" height="32" rx="16" fill="#ffffff" stroke="#b45309" stroke-width="2" />
-<text x="1090.0" y="668" font-size="15" fill="#b45309" text-anchor="middle" font-weight="bold" >First board on the bench</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 700" width="1320" height="700" font-family="Helvetica, Arial, sans-serif">
+<title>Original, Phase A and Phase B: what each layer of the door becomes</title>
+<rect x="0" y="0" width="1320" height="700" rx="0" fill="#ffffff" stroke="none" stroke-width="2" />
+<line x1="24" y1="155.0" x2="176" y2="155.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="24" y="149.0" font-size="13" fill="#64748b" text-anchor="start" font-weight="bold" >You control it</text>
+<line x1="24" y1="239.0" x2="176" y2="239.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="24" y="233.0" font-size="13" fill="#64748b" text-anchor="start" font-weight="bold" >Cloud</text>
+<line x1="24" y1="339.0" x2="176" y2="339.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="24" y="333.0" font-size="13" fill="#64748b" text-anchor="start" font-weight="bold" >Brain</text>
+<line x1="24" y1="419.0" x2="176" y2="419.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="24" y="413.0" font-size="13" fill="#64748b" text-anchor="start" font-weight="bold" >Motor control</text>
+<line x1="24" y1="499.0" x2="176" y2="499.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="24" y="493.0" font-size="13" fill="#64748b" text-anchor="start" font-weight="bold" >Motor driver</text>
+<text x="24" y="587.0" font-size="13" fill="#64748b" text-anchor="start" font-weight="bold" >The door</text>
+<text x="375.0" y="52" font-size="26" fill="#0f172a" text-anchor="middle" font-weight="bold" >Original</text>
+<rect x="256.3" y="66" width="237.39999999999998" height="28" rx="14" fill="#ffffff" stroke="#dc2626" stroke-width="2" />
+<text x="375.0" y="85" font-size="13.5" fill="#dc2626" text-anchor="middle" font-weight="bold" >Cloud shuts down March 2027</text>
+<rect x="227.0" y="282" width="296" height="258" rx="14" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="239.0" y="300" font-size="12" fill="#475569" text-anchor="start" font-weight="bold" >Wayzn's control board</text>
+<rect x="245.0" y="128" width="260" height="54" rx="10" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2" />
+<text x="375.0" y="151" font-size="16" fill="#1e293b" text-anchor="middle" font-weight="bold" >Wayzn app</text>
+<text x="375.0" y="170" font-size="12.5" fill="#475569" text-anchor="middle" font-weight="normal" >on your phone</text>
+<line x1="375.0" y1="182" x2="375.0" y2="204" stroke="#94a3b8" stroke-width="2"/>
+<polygon points="370.0,203 380.0,203 375.0,211" fill="#94a3b8"/>
+<rect x="246.0" y="212" width="126" height="54" rx="10" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2" />
+<text x="309.0" y="235" font-size="16" fill="#1e293b" text-anchor="middle" font-weight="bold" >Wayzn cloud</text>
+<text x="309.0" y="254" font-size="12.5" fill="#475569" text-anchor="middle" font-weight="normal" >accounts, app</text>
+<rect x="378.0" y="212" width="126" height="54" rx="10" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2" />
+<text x="441.0" y="235" font-size="16" fill="#1e293b" text-anchor="middle" font-weight="bold" >Electric Imp</text>
+<text x="441.0" y="254" font-size="12.5" fill="#475569" text-anchor="middle" font-weight="normal" >device cloud</text>
+<line x1="375.0" y1="266" x2="375.0" y2="304" stroke="#94a3b8" stroke-width="2"/>
+<polygon points="370.0,303 380.0,303 375.0,311" fill="#94a3b8"/>
+<rect x="245.0" y="312" width="260" height="54" rx="10" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2" />
+<text x="375.0" y="335" font-size="16" fill="#1e293b" text-anchor="middle" font-weight="bold" >imp module</text>
+<text x="375.0" y="354" font-size="12.5" fill="#475569" text-anchor="middle" font-weight="normal" >the cloud-connected brain</text>
+<line x1="375.0" y1="366" x2="375.0" y2="384" stroke="#94a3b8" stroke-width="2"/>
+<polygon points="370.0,383 380.0,383 375.0,391" fill="#94a3b8"/>
+<rect x="245.0" y="392" width="260" height="54" rx="10" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2" />
+<text x="375.0" y="415" font-size="16" fill="#1e293b" text-anchor="middle" font-weight="bold" >STM32</text>
+<text x="375.0" y="434" font-size="12.5" fill="#475569" text-anchor="middle" font-weight="normal" >Wayzn's motor controller</text>
+<line x1="375.0" y1="446" x2="375.0" y2="464" stroke="#94a3b8" stroke-width="2"/>
+<polygon points="370.0,463 380.0,463 375.0,471" fill="#94a3b8"/>
+<rect x="245.0" y="472" width="260" height="54" rx="10" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2" />
+<text x="375.0" y="495" font-size="16" fill="#1e293b" text-anchor="middle" font-weight="bold" >DRV8828</text>
+<text x="375.0" y="514" font-size="12.5" fill="#475569" text-anchor="middle" font-weight="normal" >Wayzn's motor driver</text>
+<line x1="375.0" y1="526" x2="375.0" y2="558" stroke="#94a3b8" stroke-width="2"/>
+<polygon points="370.0,557 380.0,557 375.0,565" fill="#94a3b8"/>
+<text x="745.0" y="52" font-size="26" fill="#0f172a" text-anchor="middle" font-weight="bold" >Phase A</text>
+<rect x="691.9" y="66" width="106.19999999999999" height="28" rx="14" fill="#ffffff" stroke="#047857" stroke-width="2" />
+<text x="745.0" y="85" font-size="13.5" fill="#047857" text-anchor="middle" font-weight="bold" >Works today</text>
+<line x1="560" y1="112" x2="560" y2="548" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="560" y="62" font-size="28" fill="#94a3b8" text-anchor="middle" font-weight="bold" >→</text>
+<rect x="597.0" y="282" width="296" height="258" rx="14" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="609.0" y="300" font-size="12" fill="#475569" text-anchor="start" font-weight="bold" >Wayzn's control board</text>
+<rect x="615.0" y="128" width="260" height="54" rx="10" fill="#ccfbf1" stroke="#0f766e" stroke-width="2" />
+<text x="745.0" y="151" font-size="16" fill="#134e4a" text-anchor="middle" font-weight="bold" >Your home automation</text>
+<text x="745.0" y="170" font-size="12.5" fill="#115e59" text-anchor="middle" font-weight="normal" >e.g. Home Assistant, local API</text>
+<line x1="745.0" y1="182" x2="745.0" y2="304" stroke="#94a3b8" stroke-width="2" stroke-dasharray="3 5" stroke-linecap="round"/>
+<text x="759.0" y="251.0" font-size="12.5" fill="#64748b" text-anchor="start" font-weight="normal" font-style="italic">no cloud: local Wi-Fi</text>
+<polygon points="740.0,303 750.0,303 745.0,311" fill="#94a3b8"/>
+<rect x="615.0" y="312" width="260" height="54" rx="10" fill="#ccfbf1" stroke="#0f766e" stroke-width="2" />
+<text x="745.0" y="335" font-size="16" fill="#134e4a" text-anchor="middle" font-weight="bold" >ESP32 brain</text>
+<text x="745.0" y="354" font-size="12.5" fill="#115e59" text-anchor="middle" font-weight="normal" >replaces the imp</text>
+<line x1="745.0" y1="366" x2="745.0" y2="384" stroke="#94a3b8" stroke-width="2"/>
+<polygon points="740.0,383 750.0,383 745.0,391" fill="#94a3b8"/>
+<rect x="615.0" y="392" width="260" height="54" rx="10" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2" />
+<text x="745.0" y="415" font-size="16" fill="#1e293b" text-anchor="middle" font-weight="bold" >STM32</text>
+<text x="745.0" y="434" font-size="12.5" fill="#475569" text-anchor="middle" font-weight="normal" >Wayzn's motor controller</text>
+<line x1="745.0" y1="446" x2="745.0" y2="464" stroke="#94a3b8" stroke-width="2"/>
+<polygon points="740.0,463 750.0,463 745.0,471" fill="#94a3b8"/>
+<rect x="615.0" y="472" width="260" height="54" rx="10" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2" />
+<text x="745.0" y="495" font-size="16" fill="#1e293b" text-anchor="middle" font-weight="bold" >DRV8828</text>
+<text x="745.0" y="514" font-size="12.5" fill="#475569" text-anchor="middle" font-weight="normal" >Wayzn's motor driver</text>
+<line x1="745.0" y1="526" x2="745.0" y2="558" stroke="#94a3b8" stroke-width="2"/>
+<polygon points="740.0,557 750.0,557 745.0,565" fill="#94a3b8"/>
+<text x="1115.0" y="52" font-size="26" fill="#0f172a" text-anchor="middle" font-weight="bold" >Phase B</text>
+<rect x="1008.6" y="66" width="212.79999999999998" height="28" rx="14" fill="#ffffff" stroke="#b45309" stroke-width="2" />
+<text x="1115.0" y="85" font-size="13.5" fill="#b45309" text-anchor="middle" font-weight="bold" >First board on the bench</text>
+<line x1="930" y1="112" x2="930" y2="548" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="930" y="62" font-size="28" fill="#94a3b8" text-anchor="middle" font-weight="bold" >→</text>
+<rect x="967.0" y="282" width="296" height="258" rx="14" fill="none" stroke="#0f766e" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="979.0" y="300" font-size="12" fill="#115e59" text-anchor="start" font-weight="bold" >our control board</text>
+<rect x="985.0" y="128" width="260" height="54" rx="10" fill="#ccfbf1" stroke="#0f766e" stroke-width="2" />
+<text x="1115.0" y="151" font-size="16" fill="#134e4a" text-anchor="middle" font-weight="bold" >Your home automation</text>
+<text x="1115.0" y="170" font-size="12.5" fill="#115e59" text-anchor="middle" font-weight="normal" >e.g. Home Assistant, local API</text>
+<line x1="1115.0" y1="182" x2="1115.0" y2="304" stroke="#94a3b8" stroke-width="2" stroke-dasharray="3 5" stroke-linecap="round"/>
+<text x="1129.0" y="251.0" font-size="12.5" fill="#64748b" text-anchor="start" font-weight="normal" font-style="italic">no cloud: local Wi-Fi</text>
+<polygon points="1110.0,303 1120.0,303 1115.0,311" fill="#94a3b8"/>
+<rect x="985.0" y="312" width="260" height="54" rx="10" fill="#ccfbf1" stroke="#0f766e" stroke-width="2" />
+<text x="1115.0" y="335" font-size="16" fill="#134e4a" text-anchor="middle" font-weight="bold" >ESP32-C5</text>
+<text x="1115.0" y="354" font-size="12.5" fill="#115e59" text-anchor="middle" font-weight="normal" >brain and motor control</text>
+<line x1="1115.0" y1="366" x2="1115.0" y2="464" stroke="#94a3b8" stroke-width="2" stroke-dasharray="3 5" stroke-linecap="round"/>
+<text x="1129.0" y="415.0" font-size="12.5" fill="#64748b" text-anchor="start" font-weight="normal" font-style="italic">no STM32:</text>
+<text x="1129.0" y="431.0" font-size="12.5" fill="#64748b" text-anchor="start" font-weight="normal" font-style="italic">the C5 does it</text>
+<polygon points="1110.0,463 1120.0,463 1115.0,471" fill="#94a3b8"/>
+<rect x="985.0" y="472" width="260" height="54" rx="10" fill="#ccfbf1" stroke="#0f766e" stroke-width="2" />
+<text x="1115.0" y="495" font-size="16" fill="#134e4a" text-anchor="middle" font-weight="bold" >DRV8876</text>
+<text x="1115.0" y="514" font-size="12.5" fill="#115e59" text-anchor="middle" font-weight="normal" >motor driver, 1.1 A cap</text>
+<line x1="1115.0" y1="526" x2="1115.0" y2="558" stroke="#94a3b8" stroke-width="2"/>
+<polygon points="1110.0,557 1120.0,557 1115.0,565" fill="#94a3b8"/>
+<rect x="210" y="566" width="1070" height="54" rx="10" fill="#fff7ed" stroke="#ea580c" stroke-width="2" />
+<text x="745.0" y="589" font-size="16" fill="#9a3412" text-anchor="middle" font-weight="bold" >The door itself, kept in every stage</text>
+<text x="745.0" y="608" font-size="12.5" fill="#c2410c" text-anchor="middle" font-weight="normal" >motor · encoder · 8×8 thermal sensor · case</text>
+<rect x="210" y="650" width="22" height="18" rx="4" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2" />
+<text x="240" y="664" font-size="13" fill="#334155" text-anchor="start" font-weight="normal" >Wayzn's part</text>
+<rect x="366.4" y="650" width="22" height="18" rx="4" fill="#ccfbf1" stroke="#0f766e" stroke-width="2" />
+<text x="396.4" y="664" font-size="13" fill="#334155" text-anchor="start" font-weight="normal" >ours (open)</text>
+<rect x="515.5999999999999" y="650" width="22" height="18" rx="4" fill="#fff7ed" stroke="#ea580c" stroke-width="2" />
+<text x="545.5999999999999" y="664" font-size="13" fill="#334155" text-anchor="start" font-weight="normal" >the door, unchanged</text>
+<line x1="722.3999999999999" y1="659" x2="744.3999999999999" y2="659" stroke="#94a3b8" stroke-width="2" stroke-dasharray="3 5"/>
+<text x="752.3999999999999" y="664" font-size="13" fill="#334155" text-anchor="start" font-weight="normal" >removed</text>
 </svg>

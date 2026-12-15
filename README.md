@@ -7,7 +7,7 @@ strong motor, a careful motor controller and a thermal sensor that sees your dog
 "brain" depends on the cloud. Replace the brain and the door runs entirely on your own
 network.
 
-![Three stages. Original: the Wayzn app, Wayzn's cloud and the Electric Imp cloud drive the imp module, which drives Wayzn's STM32 motor controller and DRV8828 motor driver. Phase A, working today: your home automation talks over local Wi-Fi to an ESP32 brain that replaces the imp; Wayzn's STM32 and driver stay. Phase B, first board on the bench: one ESP32-C5 on our own board does the brain and the motor control, with a DRV8876 driver; the STM32 is gone. The door's motor, encoder, thermal sensor and case are kept throughout.](docs/before-after.svg)
+![Original, Phase A and Phase B, one row per layer of the door. Original: the Wayzn app, the Wayzn and Electric Imp clouds, and on Wayzn's control board the imp module, the STM32 motor controller and the DRV8828 motor driver. Phase A, works today: your home automation over local Wi-Fi with no cloud, and an ESP32 brain in place of the imp; Wayzn's STM32 and DRV8828 stay. Phase B, first board on the bench: our own control board, where an ESP32-C5 is the brain and runs the motor itself through a DRV8876 with a 1.1 A cap; the STM32 is gone. The door itself (motor, encoder, 8×8 thermal sensor, case) is kept in every stage.](docs/before-after.svg)
 
 | | What it is | Status |
 |---|---|---|
@@ -36,7 +36,7 @@ An evening, if you're comfortable soldering wires to small pads.
    already on Wayzn's board ([connection table](docs/HOW-IT-WORKS.md#wiring-the-esp32)).
 
    ![Wiring the ESP32 to the Wayzn board](docs/wiring.svg)
-3. **Flash [firmware/brain](firmware/brain/)** (PlatformIO) once over USB, with the board
+3. **Flash the Phase A firmware, [firmware/brain](firmware/brain/)** (PlatformIO), once over USB, with the board
    unpowered; after that it updates over Wi-Fi.
 
 ### How it sees your dog
@@ -63,7 +63,7 @@ is now the detector's test suite ([details](docs/DETECTION-RESEARCH.md#7-residue
 
 Phase A still relies on Wayzn's board and its motor controller. Phase B replaces that board
 with an open design, so a door can be repaired without Wayzn parts and the motor control is
-open too.
+open too. Its firmware is [firmware/control](firmware/control/) (not the Phase A `brain`).
 
 <p align="center"><img src="docs/images/bringup/07-board-1-assembled.jpg" width="380" alt="The first control board, assembled: the ESP32-C5 and ESP32-H2 modules in the middle, the power and motor-driver section at one end, the sensor connectors and the BOOT/RESET buttons at the other"></p>
 
@@ -103,10 +103,12 @@ your board's copy if you want one.
 
 ## What's where
 
+**Which firmware is which:** `firmware/brain` is Phase A (an ESP32 on Wayzn's board), `firmware/control` is Phase B (our own board). More in [firmware/README.md](firmware/README.md).
+
 | Path | Phase | What |
 |---|---|---|
-| `firmware/brain/` | A | The ESP32 brain firmware (PlatformIO) |
-| `firmware/control/` | B | Bring-up firmware for the control board (Wi-Fi, OTA, hardware checks; motor held off) |
+| `firmware/brain/` | A | **Flash this into a door today.** ESP32 dev board on Wayzn's board; Wayzn's STM32 runs the motor |
+| `firmware/control/` | B | Our control board's ESP32-C5: bring-up firmware for now (hardware checks, motor held off) |
 | `hardware/control-board/` | B | The control board: KiCad project generated from Python, fab and order files, schematic and assembly guide |
 | `hardware/carrier/` | A | A plug-in PCB for the Phase A brain; parked, since the wiring works |
 | `docs/` | A, B | Everything above |

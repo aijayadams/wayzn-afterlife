@@ -38,14 +38,6 @@ class Svg:
             f.write("\n".join(self.o))
 
 
-def cloud(svg, cx, cy, w, fill, stroke):
-    s = w / 120
-    p = (f"M {cx - 50 * s},{cy + 22 * s} "
-         f"a {22 * s},{22 * s} 0 0 1 {4 * s},{-43 * s} "
-         f"a {30 * s},{30 * s} 0 0 1 {55 * s},{-12 * s} "
-         f"a {24 * s},{24 * s} 0 0 1 {41 * s},{20 * s} "
-         f"a {19 * s},{19 * s} 0 0 1 {0},{35 * s} z")
-    svg.add(f'<path d="{p}" fill="{fill}" stroke="{stroke}" stroke-width="2"/>')
 
 
 def arrow(svg, x1, y1, x2, y2, col, w=4, dash=None):
@@ -59,123 +51,109 @@ def arrow(svg, x1, y1, x2, y2, col, w=4, dash=None):
             f'{x2 + 14 * math.cos(a2):.1f},{y2 + 14 * math.sin(a2):.1f}" fill="{col}"/>')
 
 
-def chip(svg, x, y, w, h, fill, label, sub, label_col="#f8fafc", sub_col="#cbd5e1"):
-    for i in range(5):
-        px = x + 18 + i * (w - 36) / 4
-        svg.rect(px - 3, y - 8, 6, 10, "#94a3b8", rx=1)
-        svg.rect(px - 3, y + h - 2, 6, 10, "#94a3b8", rx=1)
-    svg.rect(x, y, w, h, fill, rx=8)
-    svg.text(x + w / 2, y + h / 2 - 2, label, 17, label_col, weight="bold")
-    svg.text(x + w / 2, y + h / 2 + 18, sub, 13, sub_col)
 
 
-def badge(svg, x, y, s, fill, col, w=None):
-    w = w or 14 + 7.6 * len(s)
-    svg.rect(x, y, w, 26, fill, rx=13)
-    svg.text(x + w / 2, y + 18, s, 13, col, weight="bold")
-    return w
 
 
 # --------------------------------------------------------------------------------------- original -> A -> B
-# Three columns with the same layers, so you can watch Wayzn's parts go: Phase A drops the app, both clouds and the
-# imp; Phase B also drops the STM32 and its motor driver (the whole Wayzn board).
-W, H = 1320, 720
-v = Svg(W, H, "Original, Phase A and Phase B: Wayzn's cloud and hardware removed step by step")
+# One row per layer, one column per stage, so you read across a row to see what happened to that layer. One visual
+# grammar: Wayzn's parts grey, ours teal, the door warm; a removed part is no box, just a dashed link and a note.
+W, H = 1320, 700
+v = Svg(W, H, "Original, Phase A and Phase B: what each layer of the door becomes")
 v.rect(0, 0, W, H, "#ffffff", rx=0)
-WAYZN, OURS, GONE = "#475569", "#0f766e", "#cbd5e1"
+STYLE = {
+    "wayzn": ("#f1f5f9", "#94a3b8", "#1e293b", "#475569"),
+    "ours": ("#ccfbf1", "#0f766e", "#134e4a", "#115e59"),
+    "door": ("#fff7ed", "#ea580c", "#9a3412", "#c2410c"),
+}
+LINK = "#94a3b8"
+X0, CW, BW, BH = 190, 370, 260, 54
+ROWS = [("ctl", "You control it", 128), ("cloud", "Cloud", 212), ("brain", "Brain", 312),
+        ("mcu", "Motor control", 392), ("drv", "Motor driver", 472)]
+Y = {k: y for k, _, y in ROWS}
+DOOR_Y = 566
 
 
-def ghost(svg, cx, y, w, h, label, why):
-    svg.rect(cx - w / 2, y, w, h, "#f8fafc", "#cbd5e1", rx=10, sw=2, extra='stroke-dasharray="6 5"')
-    svg.text(cx, y + h / 2 - 1, label, 14, "#94a3b8", weight="bold", extra='text-decoration="line-through"')
-    svg.text(cx, y + h / 2 + 16, why, 12, "#94a3b8")
+def block(cx, y, who, label, sub, w=BW):
+    fill, stroke, col, subcol = STYLE[who]
+    v.rect(cx - w / 2, y, w, BH, fill, stroke, rx=10, sw=2)
+    v.text(cx, y + 23, label, 16, col, weight="bold")
+    v.text(cx, y + 42, sub, 12.5, subcol)
 
 
-def box(svg, cx, y, w, h, fill, stroke, label, sub, col, subcol):
-    svg.rect(cx - w / 2, y, w, h, fill, stroke, rx=12, sw=2)
-    svg.text(cx, y + h / 2 - 1, label, 15, col, weight="bold")
-    svg.text(cx, y + h / 2 + 16, sub, 12, subcol)
+def link(cx, y1, y2, removed_note=None):
+    if removed_note:
+        v.add(f'<line x1="{cx}" y1="{y1}" x2="{cx}" y2="{y2 - 8}" stroke="{LINK}" stroke-width="2" '
+              f'stroke-dasharray="3 5" stroke-linecap="round"/>')
+        mid = (y1 + y2) / 2
+        lines = removed_note.split("\n")
+        for i, ln in enumerate(lines):
+            v.text(cx + 14, mid + 4 + (i - (len(lines) - 1) / 2) * 16, ln, 12.5, "#64748b", "start",
+                   extra='font-style="italic"')
+    else:
+        v.add(f'<line x1="{cx}" y1="{y1}" x2="{cx}" y2="{y2 - 8}" stroke="{LINK}" stroke-width="2"/>')
+    v.add(f'<polygon points="{cx - 5},{y2 - 9} {cx + 5},{y2 - 9} {cx},{y2 - 1}" fill="{LINK}"/>')
 
 
-cols = [
-    dict(title="Original", sub="Wayzn's design", status="Cloud shuts down March 2027", scol="#dc2626",
-         bg="#f8fafc", border="#e2e8f0", tcol="#64748b"),
-    dict(title="Phase A", sub="ESP32 dev board on Wayzn's board", status="Works today", scol="#047857",
-         bg="#f0fdf4", border="#86efac", tcol="#047857"),
-    dict(title="Phase B", sub="Our own control board", status="First board on the bench", scol="#b45309",
-         bg="#fffbeb", border="#fcd34d", tcol="#92400e"),
-]
-CW, GAP = 412, 18
-ROW = dict(ctl=118, cloud=196, brain=300, mcu=392, drv=484, door=576)
-for k, c in enumerate(cols):
-    x = 24 + k * (CW + GAP)
-    cx = x + CW / 2
-    v.rect(x, 20, CW, H - 40, c["bg"], c["border"], sw=2.5)
-    v.text(cx, 58, c["title"], 26, c["tcol"], weight="bold")
-    v.text(cx, 82, c["sub"], 14, c["tcol"])
-    bw = 280
-    # 1: who controls the door
+cols = [("Original", "Cloud shuts down March 2027", "#dc2626"),
+        ("Phase A", "Works today", "#047857"),
+        ("Phase B", "First board on the bench", "#b45309")]
+# row guides and labels
+for key, lab, y in ROWS:
+    v.add(f'<line x1="24" y1="{y + BH / 2}" x2="{X0 - 14}" y2="{y + BH / 2}" stroke="#e2e8f0" stroke-width="1"/>')
+    v.text(24, y + BH / 2 - 6, lab, 13, "#64748b", "start", "bold")
+v.text(24, DOOR_Y + BH / 2 - 6, "The door", 13, "#64748b", "start", "bold")
+for k, (title, status, scol) in enumerate(cols):
+    cx = X0 + k * CW + CW / 2
+    v.text(cx, 52, title, 26, "#0f172a", weight="bold")
+    pw = 16 + 8.2 * len(status)
+    v.rect(cx - pw / 2, 66, pw, 28, "#ffffff", scol, rx=14, sw=2)
+    v.text(cx, 85, status, 13.5, scol, weight="bold")
+    if k:
+        v.add(f'<line x1="{X0 + k * CW}" y1="112" x2="{X0 + k * CW}" y2="{DOOR_Y - 18}" stroke="#e2e8f0" '
+              f'stroke-width="1.5"/>')
+        v.text(X0 + k * CW, 62, "→", 28, "#94a3b8", weight="bold")
+    # the board each stage runs on: a frame around brain, motor control and driver
+    who = "ours" if k == 2 else "wayzn"
+    fx, fy, fw, fh = cx - BW / 2 - 18, Y["brain"] - 30, BW + 36, Y["drv"] + BH + 14 - (Y["brain"] - 30)
+    v.rect(fx, fy, fw, fh, "none", STYLE[who][1], rx=14, sw=1.5, extra='stroke-dasharray="5 4"')
+    v.text(fx + 12, fy + 18, "our control board" if k == 2 else "Wayzn's control board", 12, STYLE[who][3],
+           "start", "bold")
+    # rows
     if k == 0:
-        box(v, cx, ROW["ctl"], bw, 50, "#ffffff", "#cbd5e1", "Wayzn app", "on your phone", "#334155", "#64748b")
+        block(cx, Y["ctl"], "wayzn", "Wayzn app", "on your phone")
+        link(cx, Y["ctl"] + BH, Y["cloud"])
+        block(cx - 66, Y["cloud"], "wayzn", "Wayzn cloud", "accounts, app", w=126)
+        block(cx + 66, Y["cloud"], "wayzn", "Electric Imp", "device cloud", w=126)
+        link(cx, Y["cloud"] + BH, Y["brain"])
+        block(cx, Y["brain"], "wayzn", "imp module", "the cloud-connected brain")
     else:
-        box(v, cx, ROW["ctl"], bw, 50, "#ffffff", "#38bdf8", "Your home automation",
-            "e.g. Home Assistant · local API", "#0c4a6e", "#0369a1")
-    arrow(v, cx, ROW["ctl"] + 52, cx, ROW["cloud"] - 4, "#94a3b8" if k == 0 else "#38bdf8", 3,
-          dash=None if k == 0 else "2 6")
-    # 2: the clouds
-    if k == 0:
-        cloud(v, cx - 70, ROW["cloud"] + 44, 118, "#f1f5f9", "#cbd5e1")
-        v.text(cx - 70, ROW["cloud"] + 48, "Wayzn cloud", 13, "#475569", weight="bold")
-        cloud(v, cx + 70, ROW["cloud"] + 44, 118, "#f1f5f9", "#cbd5e1")
-        v.text(cx + 70, ROW["cloud"] + 46, "Electric Imp", 13, "#475569", weight="bold")
-        v.text(cx + 70, ROW["cloud"] + 61, "cloud", 12, "#64748b")
-        arrow(v, cx - 20, ROW["cloud"] + 44, cx + 22, ROW["cloud"] + 44, "#94a3b8", 3)
-    else:
-        ghost(v, cx, ROW["cloud"] + 10, bw, 62, "Wayzn + Electric Imp clouds", "gone: local Wi-Fi only")
-    arrow(v, cx, ROW["cloud"] + 80, cx, ROW["brain"] - 10, "#94a3b8" if k == 0 else "#10b981", 3)
-    # 3: the brain
-    if k == 0:
-        chip(v, cx - 95, ROW["brain"], 190, 60, WAYZN, "imp module", "Wayzn's cloud brain")
-    elif k == 1:
-        chip(v, cx - 95, ROW["brain"], 190, 60, OURS, "ESP32 brain", "replaces the imp")
-    else:
-        chip(v, cx - 95, ROW["brain"], 190, 60, OURS, "ESP32-C5", "brain + motor control")
-    # 4: motor controller
-    arrow(v, cx, ROW["brain"] + 70, cx, ROW["mcu"] - 10, "#94a3b8" if k < 2 else "#10b981", 3)
+        block(cx, Y["ctl"], "ours", "Your home automation", "e.g. Home Assistant, local API")
+        link(cx, Y["ctl"] + BH, Y["brain"], "no cloud: local Wi-Fi")
+        block(cx, Y["brain"], "ours", "ESP32 brain" if k == 1 else "ESP32-C5",
+              "replaces the imp" if k == 1 else "brain and motor control")
     if k < 2:
-        chip(v, cx - 95, ROW["mcu"], 190, 60, "#1e3a8a", "STM32",
-             "Wayzn's motor controller" if k == 0 else "Wayzn's, untouched")
+        link(cx, Y["brain"] + BH, Y["mcu"])
+        block(cx, Y["mcu"], "wayzn", "STM32", "Wayzn's motor controller")
+        link(cx, Y["mcu"] + BH, Y["drv"])
+        block(cx, Y["drv"], "wayzn", "DRV8828", "Wayzn's motor driver")
     else:
-        ghost(v, cx, ROW["mcu"] - 2, 250, 62, "STM32 motor controller", "gone: the C5 drives the motor")
-    # 5: motor driver
-    arrow(v, cx, ROW["mcu"] + 70, cx, ROW["drv"] - 10, "#94a3b8" if k < 2 else "#10b981", 3)
-    if k < 2:
-        chip(v, cx - 95, ROW["drv"], 190, 60, "#334155", "DRV8828", "Wayzn's motor driver")
-    else:
-        chip(v, cx - 95, ROW["drv"], 190, 60, OURS, "DRV8876", "replaces the DRV8828")
-    # Wayzn's board vs ours: a bracket label
-    if k < 2:
-        v.rect(x + 14, ROW["brain"] - 16, 22, ROW["drv"] + 76 - ROW["brain"] + 16, "none", "#94a3b8", rx=6, sw=2,
-               extra='stroke-dasharray="4 4"')
-        v.add(f'<text x="{x + 30}" y="{(ROW["brain"] + ROW["drv"] + 60) / 2}" font-size="12" fill="#64748b" '
-              f'text-anchor="middle" transform="rotate(-90 {x + 30} {(ROW["brain"] + ROW["drv"] + 60) / 2})">'
-              "Wayzn's control board</text>")
-    else:
-        v.rect(x + 14, ROW["brain"] - 16, 22, ROW["drv"] + 76 - ROW["brain"] + 16, "none", "#10b981", rx=6, sw=2,
-               extra='stroke-dasharray="4 4"')
-        v.add(f'<text x="{x + 30}" y="{(ROW["brain"] + ROW["drv"] + 60) / 2}" font-size="12" fill="#047857" '
-              f'text-anchor="middle" transform="rotate(-90 {x + 30} {(ROW["brain"] + ROW["drv"] + 60) / 2})">'
-              "our board, same size</text>")
-    # 6: the door itself (always kept)
-    arrow(v, cx, ROW["drv"] + 70, cx, ROW["door"] - 8, "#94a3b8" if k < 2 else "#10b981", 3)
-    box(v, cx, ROW["door"], 340, 56, "#fff7ed", "#fb923c", "The door itself, kept",
-        "motor · encoder · 8×8 thermal sensor · case", "#9a3412", "#c2410c")
-    # status pill
-    v.rect(cx - 150, H - 74, 300, 32, "#ffffff", c["scol"], rx=16, sw=2)
-    v.text(cx, H - 52, c["status"], 15, c["scol"], weight="bold")
-    if k < 2:
-        v.add(f'<polygon points="{x + CW + 3},{H / 2 - 12} {x + CW + 15},{H / 2} {x + CW + 3},{H / 2 + 12}" '
-              f'fill="#64748b"/>')
+        link(cx, Y["brain"] + BH, Y["drv"], "no STM32:\nthe C5 does it")
+        block(cx, Y["drv"], "ours", "DRV8876", "motor driver, 1.1 A cap")
+    link(cx, Y["drv"] + BH, DOOR_Y)
+# the door: one block under all three stages
+fill, stroke, col, subcol = STYLE["door"]
+v.rect(X0 + 20, DOOR_Y, 3 * CW - 40, BH, fill, stroke, rx=10, sw=2)
+v.text(X0 + 1.5 * CW, DOOR_Y + 23, "The door itself, kept in every stage", 16, col, weight="bold")
+v.text(X0 + 1.5 * CW, DOOR_Y + 42, "motor · encoder · 8×8 thermal sensor · case", 12.5, subcol)
+# legend
+lx = X0 + 20
+for who, lab in (("wayzn", "Wayzn's part"), ("ours", "ours (open)"), ("door", "the door, unchanged")):
+    v.rect(lx, 650, 22, 18, STYLE[who][0], STYLE[who][1], rx=4, sw=2)
+    v.text(lx + 30, 664, lab, 13, "#334155", "start")
+    lx += 30 + 7.2 * len(lab) + 40
+v.add(f'<line x1="{lx}" y1="659" x2="{lx + 22}" y2="659" stroke="{LINK}" stroke-width="2" stroke-dasharray="3 5"/>')
+v.text(lx + 30, 664, "removed", 13, "#334155", "start")
 v.save("before-after.svg")
 
 # --------------------------------------------------------------------------------------- presence
