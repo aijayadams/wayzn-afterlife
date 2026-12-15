@@ -27,6 +27,13 @@ Newest first. One entry per session: what was done, what was learned, links.
   400 ns T0H (Arduino's value) dim colours flashed bright on some frames; 300 ns is solid, at either drive
   strength. The 2020 part's datasheet T0H is 220-380 ns (marking: datasheet). The firmware sends its own RMT
   frames at 300/800/1250 ns.
+- **H2 contact and first firmware, all through the C5 (verified).** The C5 resets the H2 (EN, open-drain),
+  puts it in download mode (GPIO9 low: `boot:0x4 (DOWNLOAD(USB/UART0))`) and reads its UART0 on GPIO13/14.
+  ESP32-H2FH4S rev v1.2, ROM eco5, 32 MHz crystal, 4 MB embedded flash (GD, 0xc8/0x4016). `h2 bridge on`
+  opens TCP 3334 to the H2 UART, so esptool on a PC flashes it over Wi-Fi (stub works: 383 KB in 17.6 s). A
+  test program printed "H2 alive" back to the C5. Firmware trap: `Serial1.begin()` on GPIO13/14 in
+  `setup()` left UART1 unattached (baud 0, pins unclaimed; cause not found); the same call later works, so
+  the firmware starts it on first use. A second `HardwareSerial(1)` object also failed; use `Serial1`.
 - Build gotchas: pioarduino's `esp32-c5-devkitc-1` is "4MB no PSRAM": its bootloader rejected the 8 MB
   partition table (boot loop). Use `esp32-c5-devkitc1-n8r4` with 8 MB flash, DIO (matches the bootloader
   already flashed). The C5 still logs `psram_mspi: Failed to allocate dummy cacheline` at boot; PSRAM works.

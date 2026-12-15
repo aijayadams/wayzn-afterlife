@@ -4,12 +4,16 @@
 //   10k pull-downs). Nothing in this firmware drives them high.
 // - Joins Wi-Fi (secrets.ini), hostname wayzn-control, mDNS; ArduinoOTA (password OTA_PASS, port 3232).
 // - Console on TCP 23 and UART0 (J1, 115200): first line "auth <api_token>" on TCP; "?" lists commands.
+// - H2 (Thread radio): reset, download mode and a raw TCP bridge to its UART0 (C5 GPIO13 RX / GPIO14 TX) for
+//   esptool, port 3334, enabled from the console only ("h2 bridge on", off again after 10 minutes).
 // - Status LED (WS2812B, GPIO25): blue blink = connecting, dim green = on Wi-Fi, magenta = OTA, red = no Wi-Fi.
 //   Kept dim: its 3.6 V LDO dissipates ~0.3 W at full white.
 #include <Arduino.h>
 #include <ArduinoOTA.h>
 #include <ESPmDNS.h>
 #include <WiFi.h>
+#include <hal/usb_serial_jtag_ll.h>
+#include "esp32-hal-periman.h"
 
 #ifndef WIFI_SSID
 #error "WIFI_SSID not set: copy tools/uart-sniffer/secrets.ini.example to secrets.ini"
@@ -32,6 +36,14 @@ static WiFiClient client;
 static bool client_auth = false;
 static String uart_line, net_line;
 static bool ota_active = false;
+
+// H2: UART1 on the RCP link. EN (10k/1u RC on the H2) and GPIO9 (10k pull-up) are pulled low open-drain by
+// the C5 and released as inputs.
+static HardwareSerial &h2 = Serial1;  // UART1 (Arduino's own object: a second HardwareSerial(1) clashes)
+static WiFiServer h2_server(3334);
+static WiFiClient h2_client;
+static uint32_t h2_bridge_until = 0;  // millis(); 0 = bridge off
+static bool usb_pad_was_on = false;
 
 // ---------------------------------------------------------------- output to UART0 and the console client
 static void say(const char *fmt, ...) {
@@ -87,6 +99,91 @@ static void motor_off() {
 
 static float vm_volts() { return analogReadMilliVolts(pin::VM_ADC) * 11 / 1000.0f; }
 
+// ---------------------------------------------------------------- H2
+// Started on first use: the same begin() in setup() left UART1 unattached (baud 0, pins unclaimed); from the
+// console it works.
+static void h2_uart() {
+  if (h2.baudRate()) return;
+  h2.begin(115200, SERIAL_8N1, 13, 14);  // RX = H2_TXD, TX = H2_RXD
+}
+static void h2_pull_low(int p) {
+  pinMode(p, OUTPUT_OPEN_DRAIN);
+  digitalWrite(p, LOW);
+}
+static void h2_reset(bool download) {
+  h2_uart();
+  if (download) h2_pull_low(pin::H2_BOOT);  // GPIO9 low at reset = UART download
+  h2_pull_low(pin::H2_EN);
+  delay(30);                                 // discharges the 1 uF on EN
+  while (h2.available()) h2.read();
+  pinMode(pin::H2_EN, INPUT);                // release: EN rises through 10k/1u (~10 ms)
+  if (download) {
+    delay(60);
+    pinMode(pin::H2_BOOT, INPUT);
+  // GPIO13/14 are also the C5's USB D-/D+: release them from the USB PHY before the UART takes them.
+  usb_pad_was_on = usb_serial_jtag_ll_phy_is_pad_enabled();
+  usb_serial_jtag_ll_phy_enable_pad(false);
+  }
+}
+// Prints what the H2 sends for ms milliseconds: text as is, other bytes as '.'.
+static void h2_capture(uint32_t ms) {
+  char buf[200];
+  size_t n = 0, shown = 0;
+  uint32_t t0 = millis(), bytes = 0;
+  while (millis() - t0 < ms) {
+    while (h2.available()) {
+      int c = h2.read();
+      bytes++;
+      if (shown >= 600) continue;  // a blank H2 boot-loops at full speed: show the start, count the rest
+      shown++;
+      buf[n++] = (c == '\n' || c == '\r' || (c >= 32 && c < 127)) ? (char)c : '.';
+      if (n == sizeof buf - 1) {
+        buf[n] = 0;
+        say("%s", buf);
+        n = 0;
+      }
+    }
+    delay(2);
+  }
+  buf[n] = 0;
+  if (n) say("%s", buf);
+  say("\n[h2: %lu bytes in %lu ms]\n", (unsigned long)bytes, (unsigned long)ms);
+}
+static void h2_poll() {
+  if (!h2_bridge_until) return;
+  if ((int32_t)(millis() - h2_bridge_until) >= 0) {
+    if (h2_client) h2_client.stop();
+    h2_server.end();
+    h2_bridge_until = 0;
+    h2_reset(false);
+    say("h2 bridge off (timeout)\n");
+    return;
+  }
+  if (h2_server.hasClient()) {
+    if (h2_client) h2_client.stop();
+    h2_client = h2_server.accept();
+    h2_client.setNoDelay(true);
+    h2_reset(true);
+    say("h2 bridge: client connected, H2 in download mode\n");
+  }
+  if (h2_client && !h2_client.connected()) {
+    h2_client.stop();
+    h2_reset(false);
+    say("h2 bridge: client gone, H2 reset to normal boot\n");
+  }
+  if (!h2_client) return;
+  uint8_t buf[256];
+  int n;
+  while ((n = h2_client.available()) > 0) {
+    n = h2_client.read(buf, n < (int)sizeof buf ? n : sizeof buf);
+    if (n > 0) h2.write(buf, n);
+  }
+  while ((n = h2.available()) > 0) {
+    n = h2.readBytes(buf, n < (int)sizeof buf ? n : sizeof buf);
+    if (n > 0) h2_client.write(buf, n);
+  }
+}
+
 // ---------------------------------------------------------------- console
 static void status() {
   say("fw %s %s  up %lus  chip %s rev %d  heap %u  psram %u (free %u)\n", __DATE__, __TIME__, millis() / 1000,
@@ -105,7 +202,60 @@ static void command(String line) {
   line.trim();
   if (line.isEmpty()) return;
   if (line == "?" || line == "help") {
-    say("commands: status, led <r> <g> <b> (0-64) | led auto, reboot\n");
+    say("commands: status, led <r> <g> <b> (0-64) | led auto, h2 pins | h2 begin | h2 probe | h2 reset | h2 boot | h2 bridge on|off, reboot\n");
+  } else if (line == "h2 pins") {
+    // Levels as the C5 sees them. H2 TX idles high when the H2 is powered and running its ROM or firmware.
+    say("usb pad: %s now (was %s at boot)\n", usb_serial_jtag_ll_phy_is_pad_enabled() ? "ON" : "off",
+        usb_pad_was_on ? "on" : "off");
+    say("pin owners: GPIO13 %s, GPIO14 %s; h2 uart baud %lu, available %d\n",
+        perimanGetTypeName(perimanGetPinBusType(13)), perimanGetTypeName(perimanGetPinBusType(14)),
+        (unsigned long)h2.baudRate(), h2.available());
+    say("H2 EN (GPIO3) %d, H2 GPIO9 (GPIO2) %d, H2 TX -> C5 GPIO13 %d\n", digitalRead(pin::H2_EN),
+        digitalRead(pin::H2_BOOT), gpio_get_level(GPIO_NUM_13));
+  } else if (line == "h2 begin") {
+    h2.end();
+    h2_uart();
+    say("h2 uart: baud %lu, GPIO13 %s, GPIO14 %s\n", (unsigned long)h2.baudRate(),
+        perimanGetTypeName(perimanGetPinBusType(13)), perimanGetTypeName(perimanGetPinBusType(14)));
+  } else if (line == "h2 probe") {
+    // GPIO-level look at the H2's TX line with a pull-down: high = the H2 is driving it.
+    h2.end();
+    pinMode(13, INPUT_PULLDOWN);
+    delay(5);
+    int running = digitalRead(13);
+    h2_pull_low(pin::H2_EN);
+    delay(30);
+    int in_reset = digitalRead(13);
+    pinMode(pin::H2_EN, INPUT);
+    uint32_t t0 = micros(), edges = 0, first_edge_us = 0;
+    int last = digitalRead(13), highs = 0, samples = 0;
+    while (micros() - t0 < 300000) {
+      int v = digitalRead(13);
+      samples++;
+      highs += v;
+      if (v != last) {
+        if (!edges) first_edge_us = micros() - t0;
+        edges++;
+        last = v;
+      }
+    }
+    say("H2 TX with pull-down: running %d, in reset %d; after release: %lu edges (first at %lu us), high %d%% of "
+        "%d samples, now %d\n", running, in_reset, (unsigned long)edges, (unsigned long)first_edge_us,
+        samples ? highs * 100 / samples : 0, samples, digitalRead(13));
+    h2_uart();
+  } else if (line == "h2 reset" || line == "h2 boot") {
+    bool dl = line == "h2 boot";
+    say("h2: %s\n", dl ? "reset into download mode (GPIO9 low)" : "reset");
+    h2_reset(dl);
+    h2_capture(1500);
+  } else if (line == "h2 bridge on") {
+    h2_uart();
+    if (!h2_bridge_until) h2_server.begin();
+    h2_bridge_until = millis() + 10 * 60 * 1000UL;
+    say("h2 bridge on, port 3334, for 10 minutes (connecting puts the H2 in download mode)\n");
+  } else if (line == "h2 bridge off") {
+    h2_bridge_until = millis();
+    h2_poll();
   } else if (line.startsWith("led")) {
     int r, g, b;
     if (line == "led auto") {
@@ -253,5 +403,6 @@ void loop() {
   net_poll();
   led_refresh();
   poll_console();
+  h2_poll();
   delay(2);
 }
