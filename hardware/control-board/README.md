@@ -6,12 +6,14 @@ button cap and the light pipe all line up. The ESP32-C5 drives the motor itself 
 no imp. Design notes: [docs/CONTROL-BOARD.md](../../docs/CONTROL-BOARD.md). Board geometry:
 [docs/hardware/WYP-BC-100-MECHANICAL.md](../../docs/hardware/WYP-BC-100-MECHANICAL.md).
 
-Status: **laid out by hand and checked (ERC, DRC with schematic parity, courtyards, silkscreen: all clean); not
-ordered.** Every part has an LCSC number (checked against JLC's library 2026-11-24). The original board stays in
+Status: **laid out by hand and checked (ERC, DRC with schematic parity, courtyards, silkscreen: all clean). The
+first board is built and being brought up on the bench:
+[docs/CONTROL-BOARD-BRINGUP.md](../../docs/CONTROL-BOARD-BRINGUP.md).** Every part has an LCSC number (checked against JLC's library 2026-11-24). The original board stays in
 the drawer: going back is just moving the connectors. Ordering: `fab/ORDER.md`.
 
 Pictures: `out/overlay-scan.jpg` (this board's parts on the scan of the Wayzn board), `out/render-top.png`,
-`out/render-bottom.png`, `out/plan.png` (pads, nets and routes, 1 mm grid). `out/fit-check-1to1.pdf`: print at
+`out/render-bottom.png`, `out/plan.png` (pads, nets and routes, 1 mm grid). `out/schematic-and-assembly.pdf`: the
+schematic plus a hand-assembly guide (placement checklist, one board view per line). `out/fit-check-1to1.pdf`: print at
 100 % and lay it on the Wayzn board.
 
 ## What's on it
@@ -86,4 +88,5 @@ or `layout.py` and rebuild. Needs KiCad 10.
 
 `design.py` (parts, nets, rules), `layout.py`, `build.sh`, `gen_sch.py`, `gen_pcb.py`, `route.py` (fanout,
 stitching), `mk_sym.py` (LIS2DH12, DRV8876 symbols), `fab.py` (JLC Gerbers/BOM/CPL), `order.py`
-(`fab/order-bom.csv`), `padmap.py`, `planplot.py`, `overlay.py` (needs `out/boxes.json`, see its docstring).
+(`fab/order-bom.csv`), `assembly.py` (`out/schematic-and-assembly.pdf`; needs Chrome and pdfunite), `padmap.py`,
+`planplot.py`, `overlay.py` (needs `out/boxes.json`, see its docstring).

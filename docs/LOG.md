@@ -12,6 +12,35 @@ Newest first. One entry per session: what was done, what was learned, links.
 - A close with the position unknown runs the calibration instead. That path is host-tested but has not
   yet happened on the door.
 
+## 2026-12-14
+- **Control board v1, first board assembled: C5 programmed, on Wi-Fi, updating over the air (bench, 12 V
+  supply, motor unplugged).** 3V3 rail healthy (verified, owner's meter). ESP32-C5 ROM talks on J1 at
+  115200; BOOT + RESET gives `boot:0x2f (DOWNLOAD(UART0/USB))`, so the GPIO27 strap fix holds (verified).
+  Chip ESP32-C5HR8 rev v1.2, 48 MHz crystal; flash ID 0x20/0x4017, 8 MB; PSRAM 8 MB detected (verified).
+  First flash went through an Arduino UNO Q as the serial bridge (a pass-through sketch on its STM32 between
+  the router's monitor and D0/D1; 128-byte chunks, since larger router RPC replies are dropped with
+  "Response exceeded buffer limit"; ROM loader only, ~39 kbit/s). New `firmware/control`: bring-up firmware
+  that holds the DRV8876's nSLEEP/EN/PH low, joins Wi-Fi, takes ArduinoOTA and has a console on port 23
+  (`status`, `led`, `reboot`). OTA verified several times. Readings: VM 11.48 V through the SS54 on a ~12 V
+  supply (verified), nFAULT high (verified).
+- **Status LED: the WS2812B-2020 needs a shorter "0" pulse than `rgbLedWrite()` sends (verified).** With
+  400 ns T0H (Arduino's value) dim colours flashed bright on some frames; 300 ns is solid, at either drive
+  strength. The 2020 part's datasheet T0H is 220-380 ns (marking: datasheet). The firmware sends its own RMT
+  frames at 300/800/1250 ns.
+- **H2 contact and first firmware, all through the C5 (verified).** The C5 resets the H2 (EN, open-drain),
+  puts it in download mode (GPIO9 low: `boot:0x4 (DOWNLOAD(USB/UART0))`) and reads its UART0 on GPIO13/14.
+  ESP32-H2FH4S rev v1.2, ROM eco5, 32 MHz crystal, 4 MB embedded flash (GD, 0xc8/0x4016). `h2 bridge on`
+  opens TCP 3334 to the H2 UART, so esptool on a PC flashes it over Wi-Fi (stub works: 383 KB in 17.6 s). A
+  test program printed "H2 alive" back to the C5. Firmware trap: `Serial1.begin()` on GPIO13/14 in
+  `setup()` left UART1 unattached (baud 0, pins unclaimed; cause not found); the same call later works, so
+  the firmware starts it on first use. A second `HardwareSerial(1)` object also failed; use `Serial1`.
+- **Accelerometer and idle readings (verified).** I2C scan finds only the LIS2DH12 at 0x19 (no daughterboards
+  connected); WHO_AM_I 0x33; ~1 g on Z with the board flat. Button reads released; IPROPI 0 mV at rest. The
+  board-by-board status now lives in [CONTROL-BOARD-BRINGUP.md](CONTROL-BOARD-BRINGUP.md).
+- Build gotchas: pioarduino's `esp32-c5-devkitc-1` is "4MB no PSRAM": its bootloader rejected the 8 MB
+  partition table (boot loop). Use `esp32-c5-devkitc1-n8r4` with 8 MB flash, DIO (matches the bootloader
+  already flashed). The C5 still logs `psram_mspi: Failed to allocate dummy cacheline` at boot; PSRAM works.
+
 ## 2026-12-10
 - **Residue rule in v2, original detector removed (built and host-tested on a branch; not flashed).** v2 held "occupied" for minutes after a dog lay by the door and left: the floor stays 0.4-0.7 reference-C warm on 1-2 pixels, and rule 4 (warm pixels learn at ~8 min) keeps it. One day of the door's open/close recorder (22 periods, 44k frames) was labelled against the doorway camera (52 intervals: dog, mixed, none, person...). On this sensor that patch and a dog holding still are indistinguishable by level, shape or flicker, so the rule trades time: a warm pixel whose fast value never reached 1.1 and has not re-warmed for 90 s is residue and counts for nothing; a dog arriving on a released pixel (fast value stepping 0.4 above the 5 s trend) counts at once, as fast as on a clean pixel; each release is logged (docs/DETECTION-RESEARCH.md section 7). Review fixes on the branch: the guard moved from the 5 s trend (0.8) to the fast value (1.1: on the fast value a 0.7 patch's noise peaks reach ~1.0), the step rule added (arrival on a released pixel: 1.4 s mean / 2.3 s worst before, 0.23 s / 0.3 s after), the occupied setting bounded. The longest a labelled dog sat still was ~65 s, so 90 s is the shortest safe value; at 90 s none of 5997 labelled dog frames is lost, the two long false holds drop 126 → 88 s and 173 → 34 s, the e12 reversal on two dogs is caught at the same frame. 21 of the captures are committed (firmware/brain/test/data, 0.9 MB gzipped, offsets only) with the labels, and `test/detector_test.cpp` asserts the result (plus the 12 synthetic tests) with plain `c++`. With that, the original detector is gone: `src/presence.h` moved to `research/`; auto-open presence and occupied both come from v2; `presence_threshold` → v2 `on_score` (off at half; range 0.5..10, the floor keeps noise from opening the door), `occupied_threshold` → `occ_peak` (off at 3/4; range 0.4..0.6 with the default as the maximum, since 0.8 or 1.0 lose 1761 of 5997 labelled dog frames in replay: a setting can only make the safety level more sensitive; stored values outside are clamped on boot and logged), `noise_c` accepted and ignored, the pixel mask dropped, the occupied <= presence check dropped; NVS values from older firmware (1.0 / 0.6, the v2 defaults) load unchanged; RTC state keeps only v2's background (magic WST3: the first OTA to this build loses a held hold/fault/obstruction flag across its reboot); `frame e=` lines' `o` bit 0 is now v2 present (bit 1 occupied, as before); `hb` line gains `peak= warm= residue=` and loses the `| v2 ...` half; console `off`/`noise`/`mask` replaced by `occ <level>`. Build: RAM 77168 B (+544), flash 1152277 B (-692), no warnings.
 

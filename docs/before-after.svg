@@ -191,5 +191,5 @@
 <text x="1090.0" y="603.0" font-size="15" fill="#9a3412" text-anchor="middle" font-weight="bold" >The door itself, kept</text>
 <text x="1090.0" y="620.0" font-size="12" fill="#c2410c" text-anchor="middle" font-weight="normal" >motor · encoder · 8×8 thermal sensor · case</text>
 <rect x="940.0" y="646" width="300" height="32" rx="16" fill="#ffffff" stroke="#b45309" stroke-width="2" />
-<text x="1090.0" y="668" font-size="15" fill="#b45309" text-anchor="middle" font-weight="bold" >In design and validation</text>
+<text x="1090.0" y="668" font-size="15" fill="#b45309" text-anchor="middle" font-weight="bold" >First board on the bench</text>
 </svg>

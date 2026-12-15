@@ -137,7 +137,14 @@ Board geometry from the owner's 1200 dpi scans: [WYP-BC-100-MECHANICAL.md](hardw
 the J6/J7 end; J2/J5 are JST PH SMD top entry at the other end. The button cap and the LED light pipe stick out of
 the long edge on the button side.
 
+The new board's parts drawn over a 1200 dpi scan of Wayzn's board: the red circles (the case's posts, the
+connector and button pins) all land on Wayzn's own holes.
+
+![The new board's parts outlined over a 1200 dpi scan of the Wayzn board: post holes, power and motor connector pins and the door button line up exactly](images/control-board-on-wayzn-scan.jpg)
+
 ## Bring-up plan
+
+Progress and results: [CONTROL-BOARD-BRINGUP.md](CONTROL-BOARD-BRINGUP.md).
 
 1. Board powered from a current-limited bench supply, motor unplugged: rails, C5/H2 flash, encoder counts by
    turning the drive by hand.

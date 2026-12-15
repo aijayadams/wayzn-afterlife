@@ -17,3 +17,5 @@ out/plan-*.png
 out/ov-*.jpg
 out/render-both.png
 __pycache__/
+out/assembly.json
+out/assembly.html

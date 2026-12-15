@@ -39,7 +39,8 @@ iron afterwards.
 ## Assembly at home
 
 1. Bake the ESP32 modules if their bag has been open more than about a week (MSL 3).
-2. Paste (Type 4), place every top SMD part: the DRV8876's thermal pad gets paste; watch U3's pin-1 dot, D3's
+2. Paste (Type 4), place every top SMD part (`../out/schematic-and-assembly.pdf`: checklist in placement order and
+   one highlighted board view per line): the DRV8876's thermal pad gets paste; watch U3's pin-1 dot, D3's
    (RGB LED) pin-1 corner, D1/D2 cathode bands, C1's polarity.
 3. Hotplate reflow (the board fits the 200 x 200 mm plate; nothing on the bottom).
 4. Iron: J6, J7 (VH), SW3 (door button), J1 (1x6 cut from a strip). Leave JP1 open.
