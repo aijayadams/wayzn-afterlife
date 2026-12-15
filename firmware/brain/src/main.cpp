@@ -21,6 +21,7 @@
 #include "stm_parse.h"
 #include "presence2.h"
 #include "drift.h"
+#include "closed_end.h"
 #include <ArduinoJson.h>
 #include "api.h"
 
@@ -270,6 +271,13 @@ static int cur_now = 0, move_peak = 0, last_move_peak = -1;  // motor current, m
 // ~350 ms is the STM's own overcurrent reversal. The current's scale in amps isn't known.
 static int move_effort = -1, last_move_effort = -1, last_effort_cur = 0, last_effort_lim = 0;
 static uint32_t cur_poll_ms = 0;
+// The closed end follows the door (src/closed_end.h): moved after each close, applied at rest.
+static door::ClosedEnd cend;
+static String cend_line;               // our `zero` line while queued or unconfirmed ("" = none)
+static int cend_want_p = 0;            // the position it declares; applied once a status line shows it
+static int cend_from_p = 0;            // the position before it
+static int last_mv_pos = 0;            // the previous move summary's position (logged at an open-stop re-anchor)
+static uint32_t cend_sent_ms = 0;
 static String last_motion;        // last motion command sent (see motion())
 static uint32_t last_motion_ms = 0;
 static uint32_t obstr_ms = 0;
@@ -289,12 +297,13 @@ static bool calRefused(String &no);
 struct RtcState {
   uint32_t magic;
   uint8_t api_hold, fault, fault_open, obstr, rev_keep, bg_ok;
+  int16_t end_drift;  // closed-end drift since the last calibration (src/closed_end.h)
   char fault_why[96];
   float bg2[64], var2[64];
   uint32_t sum;
 };
 RTC_NOINIT_ATTR static RtcState rtc_st;
-static constexpr uint32_t RTC_ST_MAGIC = 0x57535433;  // "WST3" (WST2 also held the original detector's background)
+static constexpr uint32_t RTC_ST_MAGIC = 0x57535434;  // "WST4" (WST3 had no end_drift; WST2 also held the original detector's background)
 static uint32_t rtcStSum() {
   uint32_t h = 2166136261u;
   const uint8_t *b = (const uint8_t *)&rtc_st + sizeof rtc_st.magic;
@@ -346,6 +355,10 @@ static void onBoot() {
   }
   bool closed_stall = k > 0;
   zero_stall = closed_stall && have_status && s.U == 0x14;
+  // Any STM boot starts the closed end again: the zero sent next is -72 at the stall or at the
+  // rest, and which of the two the drifted door was resting on isn't known.
+  cend.reset();
+  cend_line = "";
   pos_know = closed_stall ? POS_INFERRED : POS_UNKNOWN;
   if (closed_stall) pos_why = "STM rebooted at the closed stall";
   OUT.printf("# STM BOOT #%u (last U=%X p=%d): position %s\n", (unsigned)stm_boots, s.U, s.p,
@@ -526,6 +539,24 @@ static void handleStmByte(char c) {
         }
         if (!stm::moving(phase)) move_effort = -1;  // a move starting: onPhase takes it from here
       }
+      // Closed-end tracking: the effort as a close comes to rest closed, or an overcurrent reversal
+      // (0x25; 0x26 is our own obstruction flag) right at the end.
+      // The STM sets p = -K when a move ends at the open end stop (seen: -13569/-13589/-13587 ->
+      // -13588 within 10 ms after an overcurrent reversal), so any drift is gone: declare it again.
+      if (stm::phase(P.mv.state) == stm::PH_OPEN && P.st.K > 0 && P.mv.pos == -P.st.K && cend.drift && !calibrating) {
+        OUT.printf("# closed end: re-anchored at the open stop (p %d -> %d): re-applying %+d counts at the next rest\n",
+                   last_mv_pos, P.mv.pos, cend.drift);
+        cend.reanchored();
+      }
+      if (phase == stm::PH_CLOSING && cur_U == 0x0D && !calibrating) {  // a plain close (not engage 0x1C)
+        int got = 0;
+        if (P.mv.state == 0x0E) got = cend.onClosed(e);
+        else if (P.mv.state == 0x25 && P.mv.pos > -door::ClosedEnd::kEndZone) got = cend.onEndStall();
+        if (got) OUT.printf("# closed end: %s at the end (effort %d%%): queued %+d counts (total %+d%s)\n",
+                            P.mv.state == 0x25 ? "overcurrent reversal" : "close", e, got, cend.drift + cend.pending,
+                            cend.atLimit() ? ", AT THE LIMIT: the door needs a look and a calibration" : "");
+      }
+      last_mv_pos = P.mv.pos;
       // The move summary prints the moment the state changes; status lines lag up to 1.5 s.
       // Pseudo-states in the first summary line (1, 2, 3) map to unknown and are skipped.
       if (stm::phase(P.mv.state) != stm::PH_UNKNOWN) {
@@ -577,6 +608,20 @@ static void cancelMotion() {
 static bool motion(const char *cmd, const char *why, bool force = false) {
   uint32_t now = millis();
   if (!force && last_motion == cmd && now - last_motion_ms < MOTION_DEDUP_MS) return false;
+  // A closed-end `zero` still queued must never reach the STM after a motion command (it would
+  // set a resting state and position mid-move): drop it; the step stays queued for the next rest.
+  // Only a line still queued is dropped; one already sent is settled by the next status at rest.
+  if (cend_line.length()) {
+    bool dropped = false;
+    for (auto it = q.begin(); it != q.end();) {
+      if (*it == cend_line) { it = q.erase(it); dropped = true; }
+      else ++it;
+    }
+    if (dropped) {
+      OUT.println("# closed end: motion command: queued step dropped, retried at the next rest");
+      cend_line = "";
+    }
+  }
   if (configuring && zero_after_config && strcmp(cmd, "stop") != 0) {
     zero_after_config = false;  // the door moved: it is no longer at the closed stall
     OUT.println("# config: the door moves during setup: won't zero it as closed");
@@ -1135,6 +1180,8 @@ static void apiPoll() {
   sn.open_inches = openInches();
   sn.expected_travel = s_expected_travel;
   sn.stall_allowance = s_stall_allow;
+  sn.closed_end_drift = cend.drift;
+  sn.closed_end_limit = cend.atLimit();
   sn.travel = P.st.K;
   sn.travel_inches = P.st.K > 0 ? roundf(P.st.K * 100.0f / COUNTS_PER_INCH) / 100.0f : -1;
   sn.expected_travel_inches = roundf(s_expected_travel * 100.0f / COUNTS_PER_INCH) / 100.0f;
@@ -1158,12 +1205,50 @@ static void apiPoll() {
   api::release();
 }
 
+// Apply a queued closed-end step: only at a settled rest (closed, or open to stay open; not 7,
+// which recloses by itself), position known, nothing queued or sent for a while, a status line
+// read since the door came to rest. `zero` at a resting state sets the position; it moves nothing.
+static void closedEndApply() {
+  uint32_t now = millis();
+  // Sent (or still queued): settled by the first status line at rest after it. Never re-sent unless
+  // that line shows the old position: counting a step that didn't land as applied leaves the door
+  // less far out than recorded (safe); sending one twice would move it past the bound.
+  if (cend_line.length()) {
+    bool queued = false;
+    for (auto &l : q) queued |= l == cend_line;
+    if (queued) return;
+    bool settled = last_status_ms > cend_sent_ms + 300 && !stm::moving(phase) && P.st.U == cur_U;
+    if (!settled && now - cend_sent_ms <= 25000) return;
+    int p = P.st.p;
+    if (settled && abs(p - cend_from_p) <= 2 && abs(p - cend_want_p) > 2) {
+      OUT.printf("# closed end: zero not taken (p=%d, wanted %d): retried at the next rest\n", p, cend_want_p);
+    } else {
+      OUT.printf("# closed end: moved %+d counts (%s; p=%d, wanted %d%s), %+d since the calibration\n", cend.pending,
+                 cend.pending > 0 ? "closes stop shorter" : "closes go further", p, cend_want_p,
+                 abs(p - cend_want_p) <= 2 ? "" : ": not confirmed, counted as applied", cend.drift + cend.pending);
+      cend.applied();
+    }
+    cend_line = "";
+    return;
+  }
+  if (!cend.pending || !tx_on || !q.empty() || configuring || calibrating || prof_reading || pos_know != POS_KNOWN) return;
+  if ((cur_U != 0x0E && cur_U != 0x0F) || P.st.U != cur_U || stm::moving(phase)) return;
+  if (now - phase_since < 3000 || now - last_motion_ms < 5000 || now - last_tx_ms < 2000) return;
+  if (last_status_ms < phase_since + 1000) return;
+  cend_from_p = P.st.p;
+  cend_want_p = P.st.p + cend.pending;
+  cend_line = String("zero ") + cend_want_p + " " + cur_U;
+  cend_sent_ms = now;
+  send(cend_line);
+}
+
 static void rtcSave() {
   static uint32_t last_bg = 0;
   uint32_t now = millis();
   bool valid = rtc_st.magic == RTC_ST_MAGIC;
   bool chg = !valid || rtc_st.api_hold != api_hold || rtc_st.fault != fault || rtc_st.fault_open != fault_open ||
-             rtc_st.obstr != obstr_sent || rtc_st.rev_keep != rev_keep || strcmp(rtc_st.fault_why, fault_why.c_str());
+             rtc_st.obstr != obstr_sent || rtc_st.rev_keep != rev_keep || rtc_st.end_drift != cend.drift ||
+             strcmp(rtc_st.fault_why, fault_why.c_str());
   bool bg = ge_ok && det2.ready && !occupiedAny() && now - last_bg > 5000;
   if (!chg && !bg) return;
   if (bg) {
@@ -1179,6 +1264,7 @@ static void rtcSave() {
   rtc_st.fault_open = fault_open;
   rtc_st.obstr = obstr_sent;
   rtc_st.rev_keep = rev_keep;
+  rtc_st.end_drift = (int16_t)cend.drift;
   strlcpy(rtc_st.fault_why, fault_why.c_str(), sizeof rtc_st.fault_why);
   rtc_st.sum = rtcStSum();
   rtc_st.magic = RTC_ST_MAGIC;
@@ -1195,6 +1281,7 @@ static void restoreRtcState() {
   fault_open = rtc_st.fault_open;
   obstr_sent = rtc_st.obstr;
   rev_keep = rtc_st.rev_keep;
+  cend.drift = rtc_st.end_drift;
   rtc_st.fault_why[sizeof rtc_st.fault_why - 1] = 0;
   fault_why = rtc_st.fault_why;
   if (fault) fault_try_ms = millis();
@@ -1202,8 +1289,8 @@ static void restoreRtcState() {
     ge_warming = false;
     det2.loadBackground(rtc_st.bg2, rtc_st.var2);
   }
-  OUT.printf("# rtc: restored hold=%d fault=%s obstruction=%d stay_open=%d background=%s\n", api_hold,
-             fault ? fault_why.c_str() : "none", obstr_sent, rev_keep, rtc_st.bg_ok ? "yes" : "no");
+  OUT.printf("# rtc: restored hold=%d fault=%s obstruction=%d stay_open=%d background=%s closed_end=%+d\n", api_hold,
+             fault ? fault_why.c_str() : "none", obstr_sent, rev_keep, rtc_st.bg_ok ? "yes" : "no", cend.drift);
 }
 
 static void startCal(const char *why) {
@@ -1213,6 +1300,7 @@ static void startCal(const char *why) {
   obstr_sent = rev_keep = false;
   calibrating = true;
   cal_bad = false;
+  cend.reset();
   cal_start = millis();
   zero_inferred = false;
   OUT.printf("# calibration (%s): auto_zero started (retracts fully, then closes; ~90 s)\n", why);
@@ -1334,14 +1422,15 @@ static void supervise() {
     OUT.printf("# fault: door is %s, not open: open retry %d/3\n", stm::phaseName(phase), fault_tries);
     requestOpen("fault retry", true);
   }
+  closedEndApply();
   rtcSave();
   static uint32_t hb = 0;
   if (now - hb >= 30000) {
     hb = now;
     OUT.printf("# hb door=%s pos=%s p=%d presence=%d occupied=%d score=%.2f peak=%.2f warm=%d residue=%d auto=%d "
-               "fault=%d | current %d\n",
+               "fault=%d end=%+d | current %d\n",
                stm::phaseName(phase), pos_know == POS_KNOWN ? "known" : pos_know == POS_INFERRED ? "inferred" : "unknown",
-               P.st.p, g2.present, occupiedAny(), g2.score, g2.peak, g2.warm, g2.residue, s_auto, fault, cur_now);
+               P.st.p, g2.present, occupiedAny(), g2.score, g2.peak, g2.warm, g2.residue, s_auto, fault, cend.drift, cur_now);
   }
   if (stm::moving(phase)) {
     uint32_t lim = phase == stm::PH_CALIBRATING ? CAL_TIMEOUT_MS : MOVE_TIMEOUT_MS;

@@ -76,6 +76,7 @@ Commands are acknowledged in ~0.1-0.2 s (measured); the move itself takes ~5-8 s
 | `expected_travel` | 0, or 2000..40000 | the door's full travel in encoder counts: a calibration measuring more than 2 % off is rejected and retried, and the travel used to zero as closed when the STM restarts at the closed end mid-calibration (0 = none: no check, and that zero isn't inferred) |
 | `expected_travel_inches` | 0, or 2.6..52.1 | the same, in inches (767 counts per inch) |
 | `stall_allowance`, `stall_allowance_inches` | 0..200 counts, 0..0.26 in | when a calibration ends by stalling at the closed end, that spot is zeroed this far further closed than a normal close's end (-72), so later closes stop short of it. 0 = zero it at -72 (closes then reversed at the very end on our door; 30 = 0.039 in fixed it) |
+| `closed_end_drift`, `closed_end_drift_inches`, `closed_end_limit` | read-only, 0..230 counts, 0..0.30 in, bool | how far the closed end has been moved out since the last calibration, following the motor effort at the closed rest (`src/closed_end.h`); under ~14 counts the door still closes onto the seal, only pushing less; above that it rests about (drift - 14) counts short of it and still reads closed. `closed_end_limit` true = at 230: the door needs a look and a calibration |
 
 The earlier rule that `occupied_threshold` must not exceed `presence_threshold` is gone: the two are
 different units now, and presence always implies occupied.

@@ -12,6 +12,7 @@
 #include "stm_parse.h"
 #include "presence2.h"
 #include "drift.h"
+#include "closed_end.h"
 
 static int fails = 0;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -238,9 +239,58 @@ static void driftUnit() {
   }
 }
 
+// Closed-end tracking: steps only on a smoothed effort after kSettle closes, bounded both ways; a stall
+// moves it further at once.
+static int feed(door::ClosedEnd &c, const int *e, int n) {
+  int moved = 0;
+  for (int i = 0; i < n; i++) { moved += c.onClosed(e[i]); c.applied(); }
+  return moved;
+}
+static void closedEndUnit() {
+  using CE = door::ClosedEnd;
+  CE c;
+  CHECK(c.onClosed(-1) == 0 && c.n == 0);           // unknown effort: ignored
+  CHECK(c.onClosed(90) == 0 && c.onClosed(90) == 0);  // not settled yet
+  CHECK(c.onClosed(90) == CE::kStepOut && c.n == 0);  // third close: step, and settle again
+  const int band[] = {50, 45, 55, 48, 52, 60, 44, 50};
+  CHECK(feed(c, band, 8) == 0);                       // in the band: never moves
+  // One high close among normal ones doesn't move it (the week had single closes at 80-94 %).
+  CE s;
+  const int spike[] = {45, 92, 45, 45, 45, 45};
+  CHECK(feed(s, spike, 6) == 0);
+  // 2026-12-14 afternoon, real end efforts 13:00-14:20 PST, before the 14:29 end stall (3 counts past the rest).
+  CE d;
+  const int pm[] = {35, 38, 41, 61, 68, 80, 69, 51, 68, 64, 78};
+  int moved = feed(d, pm, 11);
+  printf("closed end unit: 2026-12-14 13:00-14:20 -> %+d counts before the 14:29 close\n", moved);
+  CHECK(moved >= 8 && d.drift == moved);
+  CHECK(d.onEndStall() == CE::kStepStall && d.n == 0);
+  // Bounds: out stops at kOutMax (atLimit()), in at -kInMax (the calibrated end).
+  CE o;
+  for (int i = 0; i < 300; i++) { o.onClosed(100); o.applied(); }
+  CHECK(o.drift == CE::kOutMax && o.atLimit() && o.onEndStall() == 0);
+  for (int i = 0; i < 1000; i++) { o.onClosed(10); o.applied(); }
+  CHECK(o.drift == -CE::kInMax && !o.atLimit());  // in-steps undo out-steps, never past the calibration
+  CE r;
+  r.drift = 24;
+  r.reanchored();
+  CHECK(r.drift == 0 && r.pending == 24);
+  r.applied();
+  CHECK(r.drift == 24);
+  o.reset();
+  CHECK(o.drift == 0 && o.pending == 0 && o.n == 0 && !o.atLimit());
+  // Queued steps add up until applied, within the bound.
+  CE q;
+  q.drift = CE::kOutMax - 10;
+  CHECK(q.onEndStall() == 10 && q.onEndStall() == 0);
+  q.applied();
+  CHECK(q.drift == CE::kOutMax);
+}
+
 int main(int argc, char **argv) {
   unit();
   driftUnit();
+  closedEndUnit();
   for (int i = 1; i < argc; i++) { replay(argv[i]); replayFrames(argv[i]); }
   printf(fails ? "%d FAILED\n" : "all unit checks passed\n", fails);
   return fails != 0;
