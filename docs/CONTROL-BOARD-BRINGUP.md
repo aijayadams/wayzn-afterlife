@@ -29,6 +29,38 @@ from a bench supply, **motor unplugged**, no daughterboards (encoder, Grid-EYE) 
 | Encoder (J5, PCNT) | ⬜ | Needs the encoder board; then count by turning the drive by hand | |
 | Motor drive, current cap | ⬜ | Plan step 2: belt or drive disengaged, low supply current limit | |
 
+## Photos
+
+**The bare boards** from JLCPCB: the power end (12 V and motor connectors, buck, motor driver, J1 holes) and the
+other end (encoder and Grid-EYE connectors, BOOT/RESET, the H2's footprint).
+
+<p>
+<img src="images/bringup/01-bare-board-power-end.jpg" width="320" alt="Bare control board held in hand, power end: 12 V input, buck converter and motor driver footprints, J1 programming holes">
+<img src="images/bringup/02-bare-board-other-end.jpg" width="320" alt="Bare control board held in hand, the other end: ENCODER and IR connector footprints, BOOT and RESET, the H2 module footprint">
+</p>
+
+**Assembly**, by hand: solder paste through the stencil, parts placed with tweezers under a magnifier, reflowed on
+a hotplate, through-hole parts by iron.
+
+<p>
+<img src="images/bringup/04-bench-setup-another-angle.jpg" width="320" alt="The same bench setup from another angle">
+</p>
+<p>
+<img src="images/bringup/05-board-1-populated.jpg" width="320" alt="Board 1 with paste and parts placed: both ESP32 modules, the buck inductor and the connectors">
+<img src="images/bringup/06-board-1-on-hotplate.jpg" width="240" alt="Board 1 on the hotplate for reflow">
+<img src="images/bringup/07-board-1-assembled.jpg" width="240" alt="Board 1 assembled after reflow">
+</p>
+
+**First power-up and programming:** 12 V from a bench supply, J1 wired to an Arduino UNO Q as the serial bridge
+for the first flash ([below](#first-flash-without-a-usb-serial-adapter)), then both antennas fitted. The status LED
+is the one under the shell's light pipe.
+
+<p>
+<img src="images/bringup/08-uno-q-on-j1-led-blue.jpg" width="320" alt="Board 1 wired to an Arduino UNO Q through J1, status LED blue">
+<img src="images/bringup/09-uno-q-on-j1-led-red.jpg" width="320" alt="The same setup with the status LED red">
+<img src="images/bringup/10-antennas-fitted.jpg" width="320" alt="Board 1 with both antennas fitted, status LED blue">
+</p>
+
 ## How each check is run
 
 Everything runs from the bring-up firmware, [firmware/control](../firmware/control/), over Wi-Fi once it's
