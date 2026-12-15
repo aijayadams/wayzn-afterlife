@@ -1,4 +1,5 @@
-"""Generate docs/before-after.svg (original -> Phase A -> Phase B) and docs/presence.svg (README diagrams).
+"""Generate the README diagrams: docs/before-after.svg (original -> Phase A -> Phase B), docs/presence.svg,
+docs/left-behind-heat.svg (the residue rule) and docs/bringup-status.svg (Phase B board, block by block).
 
 Usage: python3 tools/diagrams/gen_overview.py docs/
 """
@@ -101,7 +102,7 @@ cols = [
          bg="#f8fafc", border="#e2e8f0", tcol="#64748b"),
     dict(title="Phase A", sub="ESP32 dev board on Wayzn's board", status="Works today", scol="#047857",
          bg="#f0fdf4", border="#86efac", tcol="#047857"),
-    dict(title="Phase B", sub="Our own control board", status="In design and validation", scol="#b45309",
+    dict(title="Phase B", sub="Our own control board", status="First board on the bench", scol="#b45309",
          bg="#fffbeb", border="#fcd34d", tcol="#92400e"),
 ]
 CW, GAP = 412, 18
@@ -239,4 +240,110 @@ p.add(f'<line x1="{tx + 20}" y1="{base}" x2="{tx + tw - 20}" y2="{base}" stroke=
 p.text(tx + 20 + 0.31 * (tw - 40), base + 20, "door opens", 12, "#047857", weight="bold")
 p.text(tx + 20 + 0.80 * (tw - 40), base + 20, "clear: may close", 12, "#475569")
 p.save("presence.svg")
+
+# --------------------------------------------------------------------------------------- left-behind heat
+# The residue rule (firmware/brain/src/presence2.h, docs/DETECTION-RESEARCH.md section 7), drawn for one pixel.
+h = Svg(1200, 470, "Heat a dog leaves behind")
+h.rect(0, 0, 1200, 470, "#ffffff", rx=0)
+h.text(600, 44, "Heat a dog leaves behind", 26, "#0f172a", weight="bold")
+h.text(600, 70, "To an 8×8 sensor, the warm patch where a dog lay looks just like a dog lying still. "
+       "The difference the door can use is time.", 14, "#475569")
+
+
+def heat_panel(x0, title, curve, notes, released_at=None, still_from=None):
+    w, ht, top = 530, 300, 100
+    h.rect(x0, top, w, ht, "#f8fafc", "#e2e8f0", rx=14)
+    h.text(x0 + w / 2, top + 28, title, 16, "#334155", weight="bold")
+    left, right, base = x0 + 56, x0 + w - 110, top + ht - 46
+    ys = lambda v: base - v / 1.6 * (ht - 110)
+    xs = lambda t: left + t / 240 * (right - left)
+    h.text(x0 + 18, (top + base) / 2, "warmth, °C", 12, "#64748b", extra=f'transform="rotate(-90 {x0 + 18} {(top + base) / 2})"')
+    for lvl, col, lab in ((0.6, "#f59e0b", "occupied"), (1.1, "#dc2626", "body level")):
+        h.add(f'<line x1="{left}" y1="{ys(lvl):.1f}" x2="{right}" y2="{ys(lvl):.1f}" stroke="{col}" '
+              f'stroke-width="2" stroke-dasharray="6 5"/>')
+        h.text(right + 8, ys(lvl) + 4, lab, 12, col, "start", "bold")
+    if still_from is not None and released_at is not None:
+        h.add(f'<rect x="{xs(still_from):.1f}" y="{top + 44}" width="{xs(released_at) - xs(still_from):.1f}" '
+              f'height="{base - top - 44}" fill="#e0e7ff" opacity="0.7"/>')
+        h.text((xs(still_from) + xs(released_at)) / 2, top + 60, "unchanged for 90 s", 12, "#3730a3", weight="bold")
+    seg, cur, last_col = [], None, None
+    for i in range(241):
+        t = i
+        v = curve(t) + 0.025 * math.sin(i * 1.7) + 0.02 * math.sin(i * 0.53)
+        col = "#94a3b8" if (released_at is not None and released_at <= t < notes.get("back", 1e9)) else "#ea580c"
+        if col != last_col and seg:
+            h.add('<polyline points="' + " ".join(f"{a:.1f},{b:.1f}" for a, b in seg) +
+                  f'" fill="none" stroke="{last_col}" stroke-width="3" stroke-linejoin="round"'
+                  + (' stroke-dasharray="5 4"' if last_col == "#94a3b8" else "") + "/>")
+            seg = seg[-1:]
+        seg.append((xs(t), ys(max(v, 0))))
+        last_col = col
+    h.add('<polyline points="' + " ".join(f"{a:.1f},{b:.1f}" for a, b in seg) +
+          f'" fill="none" stroke="{last_col}" stroke-width="3" stroke-linejoin="round"/>')
+    h.add(f'<line x1="{left}" y1="{base}" x2="{right}" y2="{base}" stroke="#94a3b8" stroke-width="2"/>')
+    h.text((left + right) / 2, base + 22, "time, seconds →", 12, "#64748b")
+    for t, v, lab, col in notes.get("labels", []):
+        h.text(xs(t), ys(v), lab, 12, col, weight="bold")
+
+
+def patch(t):
+    if t < 150:
+        return 0.68 - 0.0004 * t
+    return 1.35 if t < 205 else 0.68  # a dog steps back onto the spot
+
+
+heat_panel(40, "The dog has gone: a warm patch on the floor", patch,
+           {"back": 150, "labels": [(122, 0.88, "then let go:", "#475569"),
+                                     (122, 0.78, "counts for nothing", "#475569"),
+                                     (178, 1.52, "dog back: occupied at once", "#ea580c")]},
+           released_at=95, still_from=5)
+
+
+def lying(t):
+    return 0.15 + 1.15 * (1 - math.exp(-t / 12)) if t < 30 else 1.30
+
+
+heat_panel(630, "A dog lying perfectly still", lying,
+           {"labels": [(150, 0.95, "reached the body level:", "#b91c1c"),
+                       (150, 0.84, "never let go, however still", "#b91c1c")]})
+h.text(600, 440, "Set from a day of door recordings labelled against a camera on the doorway: the stillest dog "
+       "held ~65 s, so 90 s loses none of them. The recordings are now the detector's test suite.", 13, "#64748b")
+h.save("left-behind-heat.svg")
+
+# --------------------------------------------------------------------------------------- bring-up status
+# Phase B board, blocks placed roughly where they sit (motor/power end left), coloured by bring-up status.
+# Keep in step with docs/CONTROL-BOARD-BRINGUP.md.
+OK, NEXT = ("#dcfce7", "#16a34a", "#14532d"), ("#fef3c7", "#d97706", "#78350f")
+BLOCKS = [  # x, y, w, h (board drawing units), name, detail, status
+    (20, 30, 150, 70, "12 V in", "J7, polarity + TVS", OK),
+    (20, 110, 150, 70, "Motor out", "J6: needs a load", NEXT),
+    (180, 30, 150, 70, "3.3 V supply", "TPS54202 buck", OK),
+    (180, 110, 150, 70, "Motor driver", "held off: ok · drive: next", NEXT),
+    (340, 30, 120, 70, "Status LED", "WS2812B", OK),
+    (340, 110, 120, 70, "Door button", "SW3: press test", NEXT),
+    (470, 30, 210, 150, "ESP32-C5", "Wi-Fi 6 · OTA updates", OK),
+    (690, 30, 180, 150, "ESP32-H2", "flashed via the C5", OK),
+    (880, 30, 110, 70, "Programming", "J1 · BOOT · RESET", OK),
+    (880, 110, 110, 70, "Accel.", "LIS2DH12", OK),
+    (1000, 30, 150, 70, "Thermal sensor", "J2: needs the sensor board", NEXT),
+    (1000, 110, 150, 70, "Encoder", "J5: needs the encoder", NEXT),
+]
+b = Svg(1200, 325, "Phase B control board: bring-up status")
+b.rect(0, 0, 1200, 325, "#ffffff", rx=0)
+b.text(600, 36, "Phase B control board: what works so far", 24, "#0f172a", weight="bold")
+ox, oy = 15, 60
+b.rect(ox, oy, 1170, 210, "#0f5132", "#0b3d26", rx=16, sw=3)
+for hx, hy in ((ox + 18, oy + 18), (ox + 1152, oy + 18), (ox + 18, oy + 192), (ox + 1152, oy + 192)):
+    b.add(f'<circle cx="{hx}" cy="{hy}" r="9" fill="#ffffff" stroke="#0b3d26" stroke-width="2"/>')
+for x, y, w, ht, name, detail, (fill, stroke, col) in BLOCKS:
+    b.rect(ox + x, oy + y, w, ht, fill, stroke, rx=10, sw=2.5)
+    cy = oy + y + ht / 2
+    b.text(ox + x + w / 2, cy - 4, name, 15 if ht < 100 else 20, col, weight="bold")
+    b.text(ox + x + w / 2, cy + (16 if ht < 100 else 22), detail, 11 if ht < 100 else 13, col)
+lx = 400
+for (fill, stroke, col), lab in ((OK, "working on the bench"), (NEXT, "not tested yet"),):
+    b.rect(lx, 288, 22, 22, fill, stroke, rx=5, sw=2)
+    b.text(lx + 30, 305, lab, 14, "#334155", "start")
+    lx += 240
+b.save("bringup-status.svg")
 print("ok")
