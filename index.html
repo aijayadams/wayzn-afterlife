@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wayzn-afterlife · control board v1</title>
+<meta name="description" content="An open replacement control board for the Wayzn smart pet door: ESP32-C5, ESP32-H2 and a DRV8876 motor driver on Wayzn's outline. Interactive layout, schematic, BOM and fab files.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --paper: #f3f0e8; --paper-2: #e9e5d9; --ink: #1c1e1a; --ink-2: #4b4e46; --ink-3: #7b7e74; --rule: #cfcabb;
+  --mask: #233421; --mask-2: #2d4329; --silk: #f1efe6; --gold: #d8b04a; --gold-hi: #ffe08a; --hl: #ff6a3d;
+  --sans: "IBM Plex Sans", system-ui, sans-serif; --mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+html { background: var(--paper); color: var(--ink); font: 16px/1.55 var(--sans); -webkit-font-smoothing: antialiased; }
+body { margin: 0; }
+a { color: inherit; text-decoration-color: var(--ink-3); text-underline-offset: 3px; }
+a:hover { text-decoration-color: var(--hl); }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 0 28px; }
+code, .mono { font-family: var(--mono); font-size: .9em; }
+
+/* masthead */
+.mast { border-bottom: 1px solid var(--rule); }
+.mast .wrap { display: flex; justify-content: space-between; align-items: center; height: 52px; font: 500 13px/1 var(--mono); letter-spacing: .02em; }
+.mast nav a { margin-left: 22px; text-decoration: none; color: var(--ink-2); }
+.mast nav a:hover { color: var(--ink); }
+header.hero { padding: 64px 0 36px; }
+.eyebrow { font: 500 12px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 18px; }
+h1 { font-weight: 600; font-size: clamp(34px, 5vw, 58px); line-height: 1.02; letter-spacing: -.025em; margin: 0 0 20px; max-width: 16ch; }
+.lede { font-size: 19px; color: var(--ink-2); max-width: 62ch; margin: 0; }
+.status { margin-top: 28px; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); border: 1px solid var(--rule); background: var(--paper); }
+.status div { padding: 14px 16px; border-right: 1px solid var(--rule); }
+.status div:last-child { border-right: 0; }
+.status b { display: block; font: 600 11px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 8px; }
+.status span { font-size: 14.5px; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; vertical-align: 1px; }
+.ok { background: #3c8d3a; } .wip { background: #d9932b; } .no { background: #b9b4a5; }
+
+section { padding: 56px 0; border-top: 1px solid var(--rule); }
+h2 { font-size: 13px; font-family: var(--mono); font-weight: 600; letter-spacing: .14em; text-transform: uppercase; margin: 0 0 6px; color: var(--ink-3); }
+h3 { font-size: 28px; font-weight: 600; letter-spacing: -.015em; margin: 0 0 22px; line-height: 1.15; }
+p { max-width: 70ch; }
+
+/* board viewer */
+.viewer { background: var(--mask); color: var(--silk); border-radius: 6px; overflow: hidden; box-shadow: 0 1px 0 rgba(0,0,0,.05), 0 20px 40px -24px rgba(20,30,18,.55); }
+.vbar { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; padding: 12px 16px; border-bottom: 1px solid rgba(255,255,255,.08); font: 500 12.5px/1 var(--mono); }
+.vbar label { color: rgba(241,239,230,.6); }
+.vbar input, .vbar select { font: inherit; background: rgba(0,0,0,.25); color: var(--silk); border: 1px solid rgba(255,255,255,.15); border-radius: 3px; padding: 6px 8px; }
+.vbar input { width: 170px; }
+.vbar input:focus, .vbar select:focus { outline: 1px solid var(--gold); }
+.vbar .sp { flex: 1; }
+.vbar button { font: inherit; background: none; color: rgba(241,239,230,.75); border: 1px solid rgba(255,255,255,.18); border-radius: 3px; padding: 6px 10px; cursor: pointer; }
+.vbar button:hover { color: #fff; border-color: rgba(255,255,255,.4); }
+.stage { position: relative; padding: 22px 22px 16px; }
+svg.board { display: block; width: 100%; height: auto; }
+.board .outline { fill: var(--mask-2); stroke: #7a8a5f; stroke-width: .12; }
+.board .silk { fill: var(--silk); opacity: .85; }
+.board .fab { fill: var(--silk); opacity: .55; pointer-events: none; }
+.board .pad { fill: var(--gold); stroke: none; }
+.board .pad.th { fill: var(--gold); }
+.board .npth { fill: #0d140c; }
+.board .court { fill: transparent; stroke: transparent; stroke-width: .15; cursor: pointer; }
+.board g.fp:hover .court, .board g.fp.sel .court { fill: rgba(255,224,138,.12); stroke: var(--gold-hi); }
+.board g.fp.dim { opacity: .22; }
+.board g.fp.dnp .pad { fill: #8f8a76; }
+.board .pad.net-on { fill: var(--hl); }
+.board.netmode g.fp { opacity: .35; }
+.board.netmode g.fp.has-net { opacity: 1; }
+.board .cat { stroke: none; opacity: .0; pointer-events: none; }
+.board.colorize .cat { opacity: .38; }
+.legend { display: none; gap: 14px; flex-wrap: wrap; padding: 0 22px 16px; font: 500 12px/1 var(--mono); color: rgba(241,239,230,.75); }
+.legend.on { display: flex; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.ends { display: flex; justify-content: space-between; padding: 0 22px 14px; font: 500 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: rgba(241,239,230,.45); }
+.tip { position: fixed; pointer-events: none; z-index: 10; background: #10170f; color: var(--silk); border: 1px solid rgba(255,255,255,.14); border-radius: 4px; padding: 8px 10px; font: 12.5px/1.35 var(--mono); max-width: 320px; opacity: 0; transition: opacity .08s; }
+.tip b { color: var(--gold-hi); font-weight: 600; }
+.tip .n { color: rgba(241,239,230,.65); }
+
+.detail { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 0; border-top: 1px solid rgba(255,255,255,.08); min-height: 168px; }
+.detail > div { padding: 18px 22px; }
+.detail > div + div { border-left: 1px solid rgba(255,255,255,.08); }
+.detail .ph { color: rgba(241,239,230,.5); font: 13px/1.5 var(--mono); }
+.dref { font: 600 22px/1 var(--mono); color: var(--gold-hi); }
+.dval { font: 500 15px/1.3 var(--sans); margin: 8px 0 4px; }
+.dmeta { font: 12px/1.6 var(--mono); color: rgba(241,239,230,.6); }
+.dmeta a { color: rgba(241,239,230,.85); }
+.dnotes { font-size: 14px; color: rgba(241,239,230,.85); margin: 12px 0 0; max-width: none; }
+.pins { font: 12px/1 var(--mono); display: flex; flex-wrap: wrap; gap: 6px; max-height: 190px; overflow: auto; }
+.pins button { font: inherit; background: rgba(0,0,0,.22); color: rgba(241,239,230,.85); border: 1px solid rgba(255,255,255,.1); border-radius: 3px; padding: 5px 7px; cursor: pointer; }
+.pins button:hover, .pins button.on { border-color: var(--hl); color: #fff; }
+.pins button em { font-style: normal; color: rgba(241,239,230,.45); margin-right: 5px; }
+.netinfo { font: 12.5px/1.5 var(--mono); color: rgba(241,239,230,.7); margin-top: 12px; }
+.netinfo b { color: var(--hl); }
+
+/* spec grid */
+.specs { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 0; border-top: 1px solid var(--ink); }
+.spec { padding: 18px 20px 20px 0; border-bottom: 1px solid var(--rule); }
+.spec + .spec { padding-left: 0; }
+.spec .k { font: 600 11px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 10px; }
+.spec .v { font-size: 20px; font-weight: 600; letter-spacing: -.01em; line-height: 1.2; }
+.spec .s { font-size: 14px; color: var(--ink-2); margin-top: 6px; }
+
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; }
+ul.facts { list-style: none; padding: 0; margin: 0; }
+ul.facts li { padding: 12px 0; border-bottom: 1px solid var(--rule); font-size: 15px; }
+ul.facts li b { font-weight: 600; }
+
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th { text-align: left; font: 600 11px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); padding: 10px 12px 10px 0; border-bottom: 1px solid var(--ink); }
+td { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+td.m { font-family: var(--mono); font-size: 13px; white-space: nowrap; }
+tr.net { cursor: pointer; }
+tr.net:hover td { background: var(--paper-2); }
+.scroll { overflow-x: auto; }
+
+.gallery { display: grid; grid-template-columns: 1.1fr 1.1fr 1fr 1fr; gap: 18px; align-items: start; }
+figure { margin: 0; }
+figure a { display: block; background: #fff; border: 1px solid var(--rule); border-radius: 4px; overflow: hidden; }
+figure img { display: block; width: 100%; height: auto; }
+figcaption { font-size: 13px; color: var(--ink-2); margin-top: 8px; }
+figure.wide { grid-column: 1 / -1; }
+figure.wide a { background: #000; }
+
+.dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.dl a { display: block; padding: 16px 18px; border: 1px solid var(--rule); border-radius: 4px; text-decoration: none; background: #faf8f2; transition: border-color .12s, transform .12s; }
+.dl a:hover { border-color: var(--ink); transform: translateY(-1px); }
+.dl b { display: block; font-weight: 600; margin-bottom: 4px; }
+.dl span { font-size: 13.5px; color: var(--ink-2); }
+.dl i { font: normal 500 11px/1 var(--mono); color: var(--ink-3); float: right; margin-top: 4px; }
+
+footer { border-top: 1px solid var(--rule); padding: 30px 0 60px; font-size: 13.5px; color: var(--ink-2); }
+
+@media (max-width: 900px) {
+  .detail, .two { grid-template-columns: 1fr; }
+  .detail > div + div { border-left: 0; border-top: 1px solid rgba(255,255,255,.08); }
+  .gallery { grid-template-columns: 1fr 1fr; }
+  .mast nav a:not(:last-child) { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="mast"><div class="wrap">
+  <span>wayzn-afterlife / control&nbsp;board&nbsp;v1</span>
+  <nav><a href="#board">Board</a><a href="#design">Design</a><a href="#pins">Pins</a><a href="#bom">BOM</a><a href="#files">Files</a><a href="https://github.com/aijayadams/wayzn-afterlife">GitHub ↗</a></nav>
+</div></div>
+
+<header class="hero"><div class="wrap">
+  <div class="eyebrow">Phase B · WYP-BC-100 replacement</div>
+  <h1>A new brain and motor driver for the Wayzn door.</h1>
+  <p class="lede">Wayzn's cloud shuts down in March 2027. This board drops into the door in place of Wayzn's own control board: same 33.94 × 152.6 mm outline, the same four posts, and every connector, the button and the status LED where Wayzn put them. One ESP32-C5 runs the door and drives the motor itself. There is no STM32, no Electric Imp and no cloud.</p>
+  <div class="status">
+    <div><b>Layout</b><span><i class="dot ok"></i>ERC, DRC with schematic parity: clean</span></div>
+    <div><b>First board</b><span><i class="dot ok"></i>Assembled at home, 14 Dec 2026</span></div>
+    <div><b>Bring-up</b><span><i class="dot wip"></i>C5 on Wi-Fi with OTA; H2 flashed through the C5</span></div>
+    <div><b>Motor</b><span><i class="dot no"></i>Held off in firmware; not driven yet</span></div>
+  </div>
+</div></header>
+
+<section id="board"><div class="wrap">
+  <h2>Interactive layout</h2>
+  <h3>Every part on the top side, from the KiCad board</h3>
+  <p style="margin:-6px 0 22px;color:var(--ink-2)">Hover a part for its value, click it for its notes and pins, click a pin to light up its whole net. The picture is drawn from the board file itself, so it is exactly what was fabricated.</p>
+  <div class="viewer">
+    <div class="vbar">
+      <label for="q">Find</label><input id="q" placeholder="U5, DRV8876, 10k…" autocomplete="off">
+      <label for="net">Net</label><select id="net"><option value="">—</option></select>
+      <label><input type="checkbox" id="col" style="width:auto;vertical-align:-2px"> colour by kind</label>
+      <span class="sp"></span>
+      <button id="clr">Clear</button>
+    </div>
+    <div class="stage"><svg class="board" id="svg" xmlns="http://www.w3.org/2000/svg"></svg></div>
+    <div class="ends"><span>← J6 / J7 end: 12 V and motor</span><span>Encoder and Grid-EYE end →</span></div>
+    <div class="legend" id="legend"></div>
+    <div class="detail">
+      <div id="dpart"><div class="ph">Select a part on the board.<br><br>Try U5 (the motor driver), U1 (the ESP32-C5) or J5 (the encoder).</div></div>
+      <div id="dpins"><div class="ph">Pins and nets appear here.</div></div>
+    </div>
+  </div>
+</div></section>
+
+<section id="design"><div class="wrap">
+  <h2>At a glance</h2>
+  <h3>What's on it</h3>
+  <div class="specs">
+    <div class="spec"><div class="k">MCU and motor control</div><div class="v">ESP32-C5-WROOM-1U</div><div class="s">Wi-Fi 6 on 2.4 and 5 GHz, BLE. MCPWM drives the bridge, PCNT counts the encoder in hardware. U.FL antenna.</div></div>
+    <div class="spec"><div class="k">Thread</div><div class="v">ESP32-H2-MINI-1U</div><div class="s">Thread radio co-processor. The C5 resets it, puts it in download mode and reflashes it.</div></div>
+    <div class="spec"><div class="k">Motor driver</div><div class="v">TI DRV8876, capped at 1.10 A</div><div class="s">Hardware current regulation: firmware can't exceed it. Wayzn caps at 1.03 A; normal moves draw about 0.4 A.</div></div>
+    <div class="spec"><div class="k">Power</div><div class="v">12 V → 3.3 V, 2 A buck</div><div class="s">TPS54202, reverse-polarity diode (SS54) and a 15 V TVS. 12 V sensed on an ADC (÷ 11).</div></div>
+    <div class="spec"><div class="k">Board</div><div class="v">4 layers, 33.94 × 152.6 mm</div><div class="s">Wayzn's outline and post holes, laid out from flatbed scans of the original board. Nothing autorouted.</div></div>
+    <div class="spec"><div class="k">Connectors kept</div><div class="v">J7 · J6 · J5 · J2 · button · LED</div><div class="s">12 V, motor, encoder and Grid-EYE in Wayzn's positions and pin order. The door's cables plug straight in.</div></div>
+  </div>
+
+  <div class="two" style="margin-top:48px">
+    <div>
+      <h3 style="font-size:22px">Motor drive and safety</h3>
+      <ul class="facts">
+        <li><b>Current cap 1.10 A in hardware.</b> VREF = 3V3 and R<sub>IPROPI</sub> = 3.0 k set the DRV8876's chopping limit. If the firmware hangs, this is what bounds the force.</li>
+        <li><b>Motor off by default.</b> nSLEEP, EN and PH each have a 10 k pull-down and none is on a C5 strapping pin, so reset, boot, flashing or a brownout can't move the door.</li>
+        <li><b>Current sense.</b> IPROPI → 1 k / 10 nF → the C5's ADC at 3.0 V/A.</li>
+        <li><b>Faults.</b> nFAULT (overcurrent, thermal, undervoltage) goes to a C5 input that is also an MCPWM fault input.</li>
+      </ul>
+    </div>
+    <div>
+      <h3 style="font-size:22px">Smaller things</h3>
+      <ul class="facts">
+        <li><b>Status LED.</b> A WS2812B-2020 under the shell's light pipe, on its own 3.6 V LDO from 12 V. It needs a 300 ns "0" pulse: Arduino's 400 ns makes dim colours flash bright.</li>
+        <li><b>Accelerometer.</b> LIS2DH12 on the same I²C bus as the Grid-EYE.</li>
+        <li><b>Door button.</b> The same C&amp;K right-angle switch on Wayzn's exact pads, so the shell's cap fits its plunger.</li>
+        <li><b>Programming.</b> A 6-pin header with RESET and BOOT buttons. 3V3 reaches the header only through the bench jumper JP1. After the first flash, everything updates over Wi-Fi.</li>
+      </ul>
+    </div>
+  </div>
+</div></section>
+
+<section id="pins"><div class="wrap">
+  <h2>ESP32-C5 pin map</h2>
+  <h3>Where each signal goes</h3>
+  <p style="margin:-6px 0 20px;color:var(--ink-2)">Click a row to show the net on the board.</p>
+  <div class="scroll"><table id="pintable">
+    <thead><tr><th>Module pin</th><th>GPIO</th><th>Net</th><th>Notes</th></tr></thead>
+    <tbody></tbody>
+  </table></div>
+</div></section>
+
+<section><div class="wrap">
+  <h2>Pictures</h2>
+  <h3>Renders, routing and the fit check</h3>
+  <div class="gallery">
+    <figure class="wide"><a href="img/render-both.png"><img src="img/render-both.png" alt="3D render of the control board, top and bottom sides, laid horizontally" loading="lazy"></a><figcaption>KiCad 3D render, top and bottom. The 12 V and motor connectors are at the left end, the encoder and Grid-EYE at the right.</figcaption></figure>
+    <figure><a href="img/render-top.png"><img src="img/render-top.png" alt="Top render, vertical" loading="lazy"></a><figcaption>Top side.</figcaption></figure>
+    <figure><a href="img/render-bottom.png"><img src="img/render-bottom.png" alt="Bottom render, vertical" loading="lazy"></a><figcaption>Bottom side, with the programming header labels.</figcaption></figure>
+    <figure><a href="img/overlay-scan.jpg"><img src="img/overlay-scan.jpg" alt="This board's parts drawn over a scan of the Wayzn board" loading="lazy"></a><figcaption>This board's parts over a scan of Wayzn's: the connectors and holes line up.</figcaption></figure>
+    <figure><a href="img/plan.png"><img src="img/plan.png" alt="Pads, nets and routes on a 1 mm grid" loading="lazy"></a><figcaption>Pads, nets and routes on a 1 mm grid.</figcaption></figure>
+  </div>
+</div></section>
+
+<section id="bom"><div class="wrap">
+  <h2>Bill of materials</h2>
+  <h3 id="bomtitle">Parts on the board</h3>
+  <p style="margin:-6px 0 20px;color:var(--ink-2)">Every part has an LCSC number. The modules come from Mouser or DigiKey; the full order list for five boards, with spares and off-board items, is in <a href="files/order-bom.csv">order-bom.csv</a>.</p>
+  <div class="scroll"><table id="bomtable">
+    <thead><tr><th>Refs</th><th>Qty</th><th>Value</th><th>Manufacturer / MPN</th><th>LCSC</th><th>Footprint</th></tr></thead>
+    <tbody></tbody>
+  </table></div>
+</div></section>
+
+<section id="files"><div class="wrap">
+  <h2>Files</h2>
+  <h3>Build one</h3>
+  <div class="dl">
+    <a href="files/schematic-and-assembly.pdf"><i>PDF · 2.9 MB</i><b>Schematic and assembly guide</b><span>The schematic, then a hand-assembly guide: a placement checklist and one board view per line.</span></a>
+    <a href="files/fit-check-1to1.pdf"><i>PDF</i><b>1:1 fit check</b><span>Print at 100 % and lay it on a Wayzn board: the holes, J6/J7, the button and J2/J5 should line up.</span></a>
+    <a href="files/control-gerbers.zip"><i>ZIP</i><b>Gerbers and drill files</b><span>4-layer PCB and top stencil, for JLCPCB. Settings are in ORDER.md.</span></a>
+    <a href="files/order-bom.csv"><i>CSV</i><b>Order list (5 boards)</b><span>Everything to buy, with spares, off-board parts and sourcing notes.</span></a>
+    <a href="files/control-bom.csv"><i>CSV</i><b>BOM and placement</b><span>JLC-format BOM; the placement file is <span class="mono">control-cpl.csv</span>.</span></a>
+    <a href="https://github.com/aijayadams/wayzn-afterlife/tree/main/hardware/control-board"><i>GitHub ↗</i><b>KiCad sources</b><span>The board is generated from <span class="mono">design.py</span> and <span class="mono">layout.py</span>; <span class="mono">build.sh</span> rebuilds it. Needs KiCad 10.</span></a>
+    <a href="https://github.com/aijayadams/wayzn-afterlife/blob/main/hardware/control-board/fab/ORDER.md"><i>GitHub ↗</i><b>Ordering and assembly</b><span>PCB settings, the stencil, and the home reflow plan.</span></a>
+    <a href="https://github.com/aijayadams/wayzn-afterlife/blob/main/docs/CONTROL-BOARD.md"><i>GitHub ↗</i><b>Design notes</b><span>Why each choice was made, what the board replaces, and the bring-up plan.</span></a>
+  </div>
+</div></section>
+
+<footer><div class="wrap">
+  Part of <a href="https://github.com/aijayadams/wayzn-afterlife">wayzn-afterlife</a>: keeping Wayzn dog doors working after the cloud goes away. Not affiliated with Wayzn. If you just want your door working after the shutdown, start with <a href="https://github.com/aijayadams/wayzn-afterlife#phase-a-an-esp32-brain-on-your-existing-board">Phase A</a>, which runs on the door's existing board today.
+</div></footer>
+
+<div class="tip" id="tip"></div>
+
+<script>
+const PINMAP = [
+  ["3", "EN", "C5_EN", "10 k / 1 µF, RESET button, J1"],
+  ["4", "2", "H2_BOOT", "Open-drain to the H2's boot pin"],
+  ["5", "3", "H2_EN", "Open-drain: resets the H2"],
+  ["7", "1", "VM_ADC", "ADC1_CH0: the 12 V rail ÷ 11"],
+  ["8", "6", "IPROPI_ADC", "ADC1_CH5: motor current, 3.0 V/A"],
+  ["9", "7", "DRV_NFAULT", "Input with a 10 k pull-up; also an MCPWM fault input. A strap pin with no internal pull: the pull-up defines it"],
+  ["10", "8", "DRV_NSLEEP", "Driver enable; 10 k pull-down, so asleep at reset"],
+  ["11", "9", "DRV_PH", "Direction; 10 k pull-down"],
+  ["12", "10", "DRV_EN", "PWM from MCPWM; 10 k pull-down"],
+  ["13", "13", "H2_TXD", "H2 UART (C5 receives)"],
+  ["14", "14", "H2_RXD", "H2 UART (C5 sends)"],
+  ["15", "28", "C5_BOOT", "Strap, BOOT button, J1"],
+  ["16", "5", "ENC_B", "PCNT quadrature; 10 k pull-up, 100 Ω / 1 nF"],
+  ["17", "4", "ENC_A", "PCNT quadrature; 10 k pull-up, 100 Ω / 1 nF"],
+  ["18", "27", "I2C_SDA", "Strap: must be high at reset for UART download; the 4.7 k pull-up does it"],
+  ["21", "23", "ACC_INT1", "Accelerometer interrupt"],
+  ["23", "24", "I2C_SCL", "Grid-EYE and LIS2DH12 share the bus; 4.7 k pull-ups"],
+  ["24", "12", "C5_RXD0", "J1"],
+  ["25", "11", "C5_TXD0", "J1"],
+  ["26", "25", "LED_STATUS", "WS2812 data from the RMT peripheral"],
+  ["27", "26", "BTN", "Door button; 10 k pull-up + 100 nF"],
+];
+const KINDS = [
+  ["Modules", "#5aa9e6", r => /^U[12]$/.test(r)],
+  ["ICs", "#c77dff", r => /^U\d/.test(r)],
+  ["Connectors", "#ffb347", r => /^J\d/.test(r)],
+  ["Buttons and LED", "#ff6f91", r => /^SW|^D3$/.test(r)],
+  ["Power parts", "#f9f871", r => /^(D[12]|L)\d*/.test(r)],
+  ["Resistors", "#7bdcb5", r => /^R\d/.test(r)],
+  ["Capacitors", "#9ad0ff", r => /^C\d/.test(r)],
+  ["Mechanical, test points", "#bdbdbd", r => true],
+];
+const kindOf = ref => KINDS.find(k => k[2](ref));
+const NS = "http://www.w3.org/2000/svg";
+const $ = s => document.querySelector(s);
+const el = (tag, attrs = {}, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+const d = polys => polys.map(ring => "M" + ring.map(p => p[0] + " " + p[1]).join("L") + "Z").join("");
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+let B, sel = null, net = "";
+fetch("data/board.json").then(r => r.json()).then(init);
+
+function init(data) {
+  B = data;
+  const [x0, y0, w, h] = B.bbox, pad = 1.2;
+  const svg = $("#svg");
+  svg.setAttribute("viewBox", `${-pad} ${-pad} ${h + 2 * pad} ${w + 2 * pad}`);
+  // The board file runs vertically (J6/J7 end at the top); lay it on its side, J6/J7 end on the left.
+  const g = el("g", { transform: `translate(${-y0} ${x0 + w}) rotate(-90)` }, svg);
+  el("path", { d: d(B.edge), class: "outline", "fill-rule": "evenodd" }, g);
+  el("path", { d: d(B.silk), class: "silk" }, g);
+  const order = [...B.fps].sort((a, b) => area(b) - area(a));
+  for (const f of order) {
+    const fg = el("g", { class: "fp" + (f.dnp ? " dnp" : ""), "data-ref": f.ref }, g);
+    f.el = fg;
+    if (f.court.length) el("path", { d: d(f.court), class: "cat", fill: kindOf(f.ref)[1] }, fg);
+    for (const s of f.fab) el("path", { d: d(s), class: "fab" }, fg);
+    for (const p of f.pads) {
+      p.el = el("path", { d: d(p.poly), class: p.npth ? "npth" : "pad" + (p.th ? " th" : "") }, fg);
+      p.el.addEventListener("mousemove", e => { e.stopPropagation(); tipPad(e, f, p); });
+    }
+    if (f.court.length) {
+      const c = el("path", { d: d(f.court), class: "court" }, fg);
+      fg.insertBefore(c, fg.firstChild);
+    }
+    fg.addEventListener("mousemove", e => tipPart(e, f));
+    fg.addEventListener("mouseleave", () => $("#tip").style.opacity = 0);
+    fg.addEventListener("click", e => { select(f); if (e.target.classList.contains("pad") && f.pads.find(p => p.el === e.target)?.net) showNet(f.pads.find(p => p.el === e.target).net); });
+  }
+  // nets
+  const nets = [...new Set(B.fps.flatMap(f => f.pads.map(p => p.net)).filter(Boolean))].sort();
+  for (const n of nets) { const o = document.createElement("option"); o.value = o.textContent = n; $("#net").appendChild(o); }
+  $("#net").addEventListener("change", e => showNet(e.target.value));
+  $("#q").addEventListener("input", e => find(e.target.value));
+  $("#q").addEventListener("keydown", e => { if (e.key === "Enter") { const m = B.fps.filter(f => match(f, e.target.value)); if (m.length) select(m[0]); } });
+  $("#clr").addEventListener("click", clearAll);
+  $("#col").addEventListener("change", e => { svg.classList.toggle("colorize", e.target.checked); $("#legend").classList.toggle("on", e.target.checked); });
+  $("#legend").innerHTML = KINDS.map(k => `<span><i style="background:${k[1]}"></i>${k[0]}</span>`).join("");
+  buildPins(); buildBom();
+}
+function area(f) { const xs = f.court.flat().map(p => p[0]), ys = f.court.flat().map(p => p[1]); return xs.length ? (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys)) : 0; }
+function place(e, html) { const t = $("#tip"); t.innerHTML = html; t.style.opacity = 1; const r = t.getBoundingClientRect(); let x = e.clientX + 14, y = e.clientY + 14; if (x + r.width > innerWidth - 8) x = e.clientX - r.width - 14; if (y + r.height > innerHeight - 8) y = e.clientY - r.height - 14; t.style.left = x + "px"; t.style.top = y + "px"; }
+function tipPart(e, f) { place(e, `<b>${esc(f.ref)}</b> ${esc(f.value)}${f.dnp ? " <span class=n>(not fitted)</span>" : ""}<br><span class=n>${esc(f.mpn || f.fp)}</span>`); }
+function tipPad(e, f, p) { place(e, `<b>${esc(f.ref)}.${esc(p.n)}</b> ${esc(p.net || (p.npth ? "hole" : "no connection"))}<br><span class=n>${esc(f.value)}</span>`); }
+function match(f, q) { q = q.trim().toLowerCase(); if (!q) return true; return [f.ref, f.value, f.mpn, f.mfr].some(s => (s || "").toLowerCase().includes(q)); }
+function find(q) { for (const f of B.fps) f.el.classList.toggle("dim", !!q.trim() && !match(f, q)); }
+function clearAll() { sel?.el.classList.remove("sel"); sel = null; $("#q").value = ""; find(""); showNet(""); $("#dpart").innerHTML = '<div class="ph">Select a part on the board.</div>'; $("#dpins").innerHTML = '<div class="ph">Pins and nets appear here.</div>'; }
+function select(f) {
+  sel?.el.classList.remove("sel"); sel = f; f.el.classList.add("sel");
+  const lcsc = f.lcsc ? `<a href="https://www.lcsc.com/product-detail/${encodeURIComponent(f.lcsc)}.html" target="_blank" rel="noopener">${esc(f.lcsc)}</a>` : "—";
+  $("#dpart").innerHTML = `<div class="dref">${esc(f.ref)}</div><div class="dval">${esc(f.value)}${f.dnp ? " · not fitted" : ""}</div>
+    <div class="dmeta">${f.mfr || f.mpn ? esc([f.mfr, f.mpn].filter(Boolean).join(" ")) + "<br>" : ""}LCSC ${lcsc} · ${esc(f.fp)}</div>
+    ${f.notes ? `<p class="dnotes">${esc(f.notes)}</p>` : ""}`;
+  renderPins();
+}
+function renderPins() {
+  if (!sel) return;
+  const pads = sel.pads.filter(p => !p.npth && p.n !== "");
+  const seen = new Set(), uniq = pads.filter(p => { const k = p.n; if (seen.has(k)) return false; seen.add(k); return true; });
+  $("#dpins").innerHTML = uniq.length ? `<div class="pins">${uniq.map(p => `<button data-net="${esc(p.net)}" class="${p.net && p.net === net ? "on" : ""}" ${p.net ? "" : "disabled"}><em>${esc(p.n)}</em>${esc(p.net || "nc")}</button>`).join("")}</div>${netInfo()}` : '<div class="ph">No electrical pins.</div>';
+  $("#dpins").querySelectorAll("button[data-net]").forEach(b => b.addEventListener("click", () => showNet(b.dataset.net === net ? "" : b.dataset.net)));
+}
+function netInfo() {
+  if (!net) return '<div class="netinfo">Click a pin to trace its net.</div>';
+  const on = B.fps.flatMap(f => f.pads.filter(p => p.net === net).map(p => f.ref + "." + p.n));
+  const refs = [...new Set(on.map(s => s.split(".")[0]))];
+  return `<div class="netinfo"><b>${esc(net)}</b>: ${on.length} pads on ${refs.length} parts${refs.length <= 14 ? " (" + refs.map(esc).join(", ") + ")" : ""}</div>`;
+}
+function showNet(n) {
+  net = n || ""; $("#net").value = net;
+  $("#svg").classList.toggle("netmode", !!net);
+  for (const f of B.fps) { let any = false; for (const p of f.pads) { const on = !!net && p.net === net; p.el.classList.toggle("net-on", on); any ||= on; } f.el.classList.toggle("has-net", any); }
+  document.querySelectorAll("#pintable tr.net").forEach(tr => tr.style.background = tr.dataset.net === net ? "var(--paper-2)" : "");
+  if (sel) renderPins();
+  else if (net) $("#dpins").innerHTML = netInfo();
+}
+function buildPins() {
+  const tb = $("#pintable tbody");
+  tb.innerHTML = PINMAP.map(r => `<tr class="net" data-net="${r[2]}"><td class="m">${r[0]}</td><td class="m">GPIO${r[1] === "EN" ? " —" : r[1]}</td><td class="m">${r[2]}</td><td>${esc(r[3])}</td></tr>`).join("");
+  tb.querySelectorAll("tr").forEach(tr => tr.addEventListener("click", () => { const u1 = B.fps.find(f => f.ref === "U1"); select(u1); showNet(tr.dataset.net); document.getElementById("board").scrollIntoView({ behavior: "smooth" }); }));
+}
+function buildBom() {
+  const groups = new Map();
+  const nat = (a, b) => a.localeCompare(b, undefined, { numeric: true });
+  for (const f of B.fps) {
+    if (/^(H|TP|JP)\d/.test(f.ref) || f.dnp) continue;
+    const key = [f.value, f.mpn, f.lcsc, f.fp].join("|");
+    if (!groups.has(key)) groups.set(key, { ...f, refs: [] });
+    groups.get(key).refs.push(f.ref);
+  }
+  const rows = [...groups.values()].map(g => (g.refs.sort(nat), g)).sort((a, b) => nat(order(a.refs[0]), order(b.refs[0])));
+  const n = rows.reduce((s, g) => s + g.refs.length, 0);
+  $("#bomtitle").textContent = `${n} parts on the board, ${rows.length} lines`;
+  $("#bomtable tbody").innerHTML = rows.map(g => `<tr><td class="m">${g.refs.join(", ")}</td><td class="m">${g.refs.length}</td><td>${esc(g.value)}</td><td>${esc([g.mfr, g.mpn].filter(Boolean).join(" ") || "—")}</td><td class="m">${g.lcsc ? `<a href="https://www.lcsc.com/product-detail/${encodeURIComponent(g.lcsc)}.html" target="_blank" rel="noopener">${esc(g.lcsc)}</a>` : "—"}</td><td class="m" style="color:var(--ink-3)">${esc(g.fp)}</td></tr>`).join("");
+}
+function order(ref) { const p = ref.replace(/\d.*/, ""); return ({ U: "0", J: "1", SW: "2", D: "3", L: "4", R: "5", C: "6" }[p] || "7") + ref; }
+</script>
+</body>
+</html>
