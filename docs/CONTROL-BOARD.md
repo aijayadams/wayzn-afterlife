@@ -139,6 +139,8 @@ the long edge on the button side.
 
 ## Bring-up plan
 
+Progress and results: [CONTROL-BOARD-BRINGUP.md](CONTROL-BOARD-BRINGUP.md).
+
 1. Board powered from a current-limited bench supply, motor unplugged: rails, C5/H2 flash, encoder counts by
    turning the drive by hand.
 2. Motor connected, **belt/drive disengaged**, current limit low: open-loop PWM, then the velocity loop, then

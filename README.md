@@ -119,11 +119,12 @@ flowchart LR
 - **Room to grow.** An ESP32-H2 sits beside the C5 for Thread/Matter later, and an RGB
   LED under the door's light pipe gives the status more than one colour.
 
-**Status:** the board is designed and has had an independent design review, and the
-first prototypes are being ordered. It **hasn't been built or tested yet**, and the
-firmware that drives the motor directly hasn't been written. Unless you want to help
-validate it, use Phase A for now. Design notes: [docs/CONTROL-BOARD.md](docs/CONTROL-BOARD.md);
-the KiCad project: [hardware/control-board](hardware/control-board/).
+**Status:** the first prototype is built and being brought up on the bench. Its ESP32-C5
+and ESP32-H2 are programmed and the C5 updates over Wi-Fi; the motor hasn't been driven
+yet, and the firmware that drives it directly hasn't been written. Progress, block by
+block: [bring-up](docs/CONTROL-BOARD-BRINGUP.md). Unless you want to help validate it, use
+Phase A for now. Design notes: [docs/CONTROL-BOARD.md](docs/CONTROL-BOARD.md); the KiCad
+project: [hardware/control-board](hardware/control-board/).
 
 ## Go deeper
 
@@ -138,6 +139,7 @@ the KiCad project: [hardware/control-board](hardware/control-board/).
 | [STM32 firmware](docs/STM-FIRMWARE.md) · [protocol](docs/STM-PROTOCOL.md) | Wayzn's motor controller: commands, states, status lines, and the motor driver's scales |
 | [Hardware](docs/hardware/) | The Wayzn main board, its measured geometry, the STM32 pin map and the sensor board |
 | [Control board](docs/CONTROL-BOARD.md) | Phase B: the replacement board's design, safety and control approach |
+| [Control board bring-up](docs/CONTROL-BOARD-BRINGUP.md) | Phase B: what's been tested on the first board, how, and what it found |
 | [AGENTS.md](AGENTS.md) | The principles every change follows |
 
 Wayzn's own STM32 firmware isn't published here; [tools/swd-dump](tools/swd-dump/) reads
@@ -148,6 +150,7 @@ your board's copy if you want one.
 | Path | Phase | What |
 |---|---|---|
 | `firmware/brain/` | A | The ESP32 brain firmware (PlatformIO) |
+| `firmware/control/` | B | Bring-up firmware for the control board's ESP32-C5 (Wi-Fi, OTA, hardware checks; motor held off) |
 | `tools/` | A | The probing tools used to understand the board (UART/I2C sniffers, SWD dump, power test, Ghidra scripts) |
 | `docs/` | A, B | How it works, the API, the door's protocol, measurements, and the Phase B design notes |
 | `hardware/control-board/` | B | The replacement control board: KiCad project generated from Python, fab and order files |

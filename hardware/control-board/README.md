@@ -6,8 +6,9 @@ button cap and the light pipe all line up. The ESP32-C5 drives the motor itself 
 no imp. Design notes: [docs/CONTROL-BOARD.md](../../docs/CONTROL-BOARD.md). Board geometry:
 [docs/hardware/WYP-BC-100-MECHANICAL.md](../../docs/hardware/WYP-BC-100-MECHANICAL.md).
 
-Status: **laid out by hand and checked (ERC, DRC with schematic parity, courtyards, silkscreen: all clean); not
-ordered.** Every part has an LCSC number (checked against JLC's library 2026-11-24). The original board stays in
+Status: **laid out by hand and checked (ERC, DRC with schematic parity, courtyards, silkscreen: all clean). The
+first board is built and being brought up on the bench:
+[docs/CONTROL-BOARD-BRINGUP.md](../../docs/CONTROL-BOARD-BRINGUP.md).** Every part has an LCSC number (checked against JLC's library 2026-11-24). The original board stays in
 the drawer: going back is just moving the connectors. Ordering: `fab/ORDER.md`.
 
 Pictures: `out/overlay-scan.jpg` (this board's parts on the scan of the Wayzn board), `out/render-top.png`,

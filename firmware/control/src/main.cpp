@@ -12,6 +12,7 @@
 #include <ArduinoOTA.h>
 #include <ESPmDNS.h>
 #include <WiFi.h>
+#include <Wire.h>
 #include <hal/usb_serial_jtag_ll.h>
 #include "esp32-hal-periman.h"
 
@@ -184,6 +185,57 @@ static void h2_poll() {
   }
 }
 
+// ---------------------------------------------------------------- I2C: Grid-EYE 0x69 (J2), LIS2DH12 0x19 (U3)
+static constexpr uint8_t ACC_ADDR = 0x19;
+static bool i2c_reg_read(uint8_t addr, uint8_t reg, uint8_t *buf, size_t n) {
+  Wire.beginTransmission(addr);
+  Wire.write(n > 1 ? reg | 0x80 : reg);  // LIS2DH12: bit 7 = address auto-increment
+  if (Wire.endTransmission(false) != 0) return false;
+  if (Wire.requestFrom(addr, (uint8_t)n) != n) return false;
+  for (size_t i = 0; i < n; i++) buf[i] = Wire.read();
+  return true;
+}
+static bool i2c_reg_write(uint8_t addr, uint8_t reg, uint8_t v) {
+  Wire.beginTransmission(addr);
+  Wire.write(reg);
+  Wire.write(v);
+  return Wire.endTransmission() == 0;
+}
+static void i2c_scan() {
+  int found = 0;
+  for (uint8_t a = 1; a < 127; a++) {
+    Wire.beginTransmission(a);
+    if (Wire.endTransmission() == 0) {
+      const char *what = a == 0x19 ? " (LIS2DH12 accelerometer)" : a == 0x69 ? " (Grid-EYE)" : "";
+      say("i2c 0x%02x%s\n", a, what);
+      found++;
+    }
+  }
+  say("i2c scan: %d device(s); SDA %d SCL %d idle (both should be 1)\n", found, digitalRead(pin::I2C_SDA),
+      digitalRead(pin::I2C_SCL));
+}
+static void acc_read() {
+  uint8_t who = 0;
+  if (!i2c_reg_read(ACC_ADDR, 0x0F, &who, 1)) {
+    say("acc: no answer at 0x19\n");
+    return;
+  }
+  // CTRL_REG1: 100 Hz, normal mode, XYZ on. CTRL_REG4: block data update, +-2 g, high resolution (1 mg/LSB).
+  i2c_reg_write(ACC_ADDR, 0x20, 0x57);
+  i2c_reg_write(ACC_ADDR, 0x23, 0x88);
+  delay(30);
+  uint8_t d[6];
+  if (!i2c_reg_read(ACC_ADDR, 0x28, d, 6)) {
+    say("acc: WHO_AM_I 0x%02x, read of X/Y/Z failed\n", who);
+    return;
+  }
+  int16_t x = (int16_t)(d[0] | d[1] << 8) >> 4, y = (int16_t)(d[2] | d[3] << 8) >> 4,
+          z = (int16_t)(d[4] | d[5] << 8) >> 4;
+  float g = sqrtf((float)x * x + (float)y * y + (float)z * z);
+  say("acc: WHO_AM_I 0x%02x (%s)  x %d  y %d  z %d mg  |a| %.0f mg\n", who, who == 0x33 ? "LIS2DH12" : "unexpected",
+      x, y, z, g);
+}
+
 // ---------------------------------------------------------------- console
 static void status() {
   say("fw %s %s  up %lus  chip %s rev %d  heap %u  psram %u (free %u)\n", __DATE__, __TIME__, millis() / 1000,
@@ -193,6 +245,8 @@ static void status() {
         WiFi.RSSI(), WiFi.channel(), WiFi.BSSIDstr().c_str());
   else
     say("wifi not connected (status %d)\n", (int)WiFi.status());
+  say("button %s  motor current %.3f A (IPROPI %u mV, 3.0 V/A)\n", digitalRead(pin::BTN) ? "released" : "PRESSED",
+      analogReadMilliVolts(pin::IPROPI_ADC) / 3000.0f, analogReadMilliVolts(pin::IPROPI_ADC));
   say("vm %.2f V  nFAULT %s  nSLEEP/EN/PH %d/%d/%d (held low)\n", vm_volts(),
       digitalRead(pin::DRV_NFAULT) ? "high (ok)" : "LOW (fault)", digitalRead(pin::DRV_NSLEEP),
       digitalRead(pin::DRV_EN), digitalRead(pin::DRV_PH));
@@ -202,7 +256,11 @@ static void command(String line) {
   line.trim();
   if (line.isEmpty()) return;
   if (line == "?" || line == "help") {
-    say("commands: status, led <r> <g> <b> (0-64) | led auto, h2 pins | h2 begin | h2 probe | h2 reset | h2 boot | h2 bridge on|off, reboot\n");
+    say("commands: status, i2c scan, acc, led <r> <g> <b> (0-64) | led auto, h2 pins | h2 begin | h2 probe | h2 reset | h2 boot | h2 bridge on|off, reboot\n");
+  } else if (line == "i2c scan") {
+    i2c_scan();
+  } else if (line == "acc") {
+    acc_read();
   } else if (line == "h2 pins") {
     // Levels as the C5 sees them. H2 TX idles high when the H2 is powered and running its ROM or firmware.
     say("usb pad: %s now (was %s at boot)\n", usb_serial_jtag_ll_phy_is_pad_enabled() ? "ON" : "off",
@@ -390,6 +448,8 @@ void setup() {
   pinMode(pin::BTN, INPUT_PULLUP);
   analogReadResolution(12);
   analogReadMilliVolts(pin::VM_ADC);  // configures the pin as an ADC channel (11 dB, full range)
+  analogReadMilliVolts(pin::IPROPI_ADC);
+  Wire.begin(pin::I2C_SDA, pin::I2C_SCL, 100000);
 
   Serial.begin(115200);
   delay(100);

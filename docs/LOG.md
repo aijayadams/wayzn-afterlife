@@ -34,6 +34,9 @@ Newest first. One entry per session: what was done, what was learned, links.
   test program printed "H2 alive" back to the C5. Firmware trap: `Serial1.begin()` on GPIO13/14 in
   `setup()` left UART1 unattached (baud 0, pins unclaimed; cause not found); the same call later works, so
   the firmware starts it on first use. A second `HardwareSerial(1)` object also failed; use `Serial1`.
+- **Accelerometer and idle readings (verified).** I2C scan finds only the LIS2DH12 at 0x19 (no daughterboards
+  connected); WHO_AM_I 0x33; ~1 g on Z with the board flat. Button reads released; IPROPI 0 mV at rest. The
+  board-by-board status now lives in [CONTROL-BOARD-BRINGUP.md](CONTROL-BOARD-BRINGUP.md).
 - Build gotchas: pioarduino's `esp32-c5-devkitc-1` is "4MB no PSRAM": its bootloader rejected the 8 MB
   partition table (boot loop). Use `esp32-c5-devkitc1-n8r4` with 8 MB flash, DIO (matches the bootloader
   already flashed). The C5 still logs `psram_mspi: Failed to allocate dummy cacheline` at boot; PSRAM works.
