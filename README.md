@@ -7,7 +7,7 @@ strong motor, a careful motor controller and a thermal sensor that sees your dog
 "brain" depends on the cloud. Replace the brain and the door runs entirely on your own
 network.
 
-![Original, Phase A and Phase B, one row per layer of the door. Original: the Wayzn app, the Wayzn and Electric Imp clouds, and on Wayzn's control board the imp module, the STM32 motor controller and the DRV8828 motor driver. Phase A, works today: your home automation over local Wi-Fi with no cloud, and an ESP32 brain in place of the imp; Wayzn's STM32 and DRV8828 stay. Phase B, first board on the bench: our own control board, where an ESP32-C5 is the brain and runs the motor itself through a DRV8876 with a 1.1 A cap; the STM32 is gone. The door itself (motor, encoder, 8×8 thermal sensor, case) is kept in every stage.](docs/before-after.svg)
+![Original, Phase A and Phase B, one row per layer of the door. Original: the Wayzn app, the Wayzn and Electric Imp clouds, and on Wayzn's control board the imp module, the STM32 motor controller and the DRV8828 motor driver. Phase A, works today: your home automation over local Wi-Fi with no cloud, and an ESP32 brain in place of the imp; Wayzn's STM32 and DRV8828 stay. Phase B, first board on the bench: your home automation over Matter on Thread, or Home Assistant and the local API over Wi-Fi; our own control board, where an ESP32-C5 (with an ESP32-H2 radio for Thread) is the brain and runs the motor itself through a DRV8876 with a 1.1 A cap; the STM32 is gone. The door itself (motor, encoder, 8×8 thermal sensor, case) is kept in every stage.](docs/before-after.svg)
 
 | | What it is | Status |
 |---|---|---|
@@ -74,8 +74,25 @@ open too. Its firmware is [firmware/control](firmware/control/) (not the Phase A
   resistors hold the motor off through any reset, crash or update.
 - **Drop-in:** Wayzn's outline, post holes, connectors and button position, measured from
   scans, so the door's cables and case fit unchanged.
-- **Room to grow:** an ESP32-H2 for Thread/Matter, and an RGB status LED under the light
-  pipe.
+- **Two ways in** (below): Matter over Thread for everyday open and close, from any Matter
+  controller; Wi-Fi and the Home Assistant integration for everything.
+
+### Two ways to control it
+
+The board has two radios: the C5's Wi-Fi and an ESP32-H2 for Thread. Phase B will answer on both,
+at the same time:
+
+| | **Matter over Thread** | **Wi-Fi: local API + Home Assistant integration** |
+|---|---|---|
+| For | Everyday use: open, close, stop, where the door is (or "unknown"), dog in the doorway | Everything: all settings, calibration, the detector's levels, fault detail, diagnostics, logs |
+| Works with | Any Matter controller with a Thread border router (Home Assistant, and in principle Apple Home and Google Home) | Home Assistant with the [`wayzn`](https://github.com/aijayadams/wayzn) integration, as in Phase A |
+| Setup | Pair with the phone, like any Matter device | Wi-Fi credentials, then the integration |
+| Status | Tested on the bench with a simulated door ([results](docs/CONTROL-BOARD-BRINGUP.md#matter-door-a-simulated-door-in-home-assistant)) | Phase A's API, to be carried over |
+
+Matter's door type (the Closure) covers the day-to-day: in Home Assistant a simulated door showed up
+as a door, opened and closed in about half a second, reported "unknown" when it didn't know, and
+reversed when a dog arrived mid-close. It has no place for the deeper settings, so those will always
+need the integration. A door set up once over Wi-Fi can then live on Matter alone.
 
 ### Where it stands
 

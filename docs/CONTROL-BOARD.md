@@ -53,8 +53,30 @@ Dropped: the imp module, the STM32, J105.
 - **H-bridge: TI DRV8876** (3.5 A peak; current mirror output IPROPI, hardware current regulation set by VREF,
   nFAULT, nSLEEP). Wayzn caps the motor at ~1 A in hardware, so 3.5 A is ample margin and the DRV8874 (6 A) isn't
   needed. The hardware current cap is what bounds the force if the firmware hangs.
-- **ESP32-H2** for Thread, reflashed by the C5, exactly as on the carrier.
+- **ESP32-H2** for Thread, reflashed by the C5, exactly as on the carrier. See
+  [Control paths](#control-paths-matter-over-thread-and-the-local-api).
 - Same programming scheme as the carrier: UART header, RESET/BOOT buttons, bench-3V3 jumper.
+
+## Control paths: Matter over Thread and the local API
+
+The door answers on two paths at once (plan, 2026-12-15; the Matter side tested with a simulated door):
+
+- **Wi-Fi (C5): the local HTTP API and the `wayzn` Home Assistant integration,** carried over from Phase A
+  ([API.md](API.md)). Everything goes through it: settings, calibration, the detector's levels, fault detail,
+  diagnostics and logs. Door-specific values stay settings, never constants (AGENTS.md).
+- **Thread (H2): Matter,** for everyday control from any Matter controller. The door is a Matter 1.5
+  **Closure** tagged Door (open, close, stop, calibrate; position or unknown; moving, waiting, error) plus an
+  **Occupancy Sensor** for "dog in the doorway". Home Assistant 2026.12 shows these as a door cover and an
+  occupancy sensor (verified with [firmware/h2-door](../firmware/h2-door/); results on the
+  [bring-up page](CONTROL-BOARD-BRINGUP.md#matter-door-a-simulated-door-in-home-assistant)). Matter has no
+  attributes for our settings, so it will never replace the integration (inferred).
+
+Where Matter lives is open: today the H2 runs the whole Matter stack itself. The plan was the H2 as an
+OpenThread radio (RCP) for the C5, with Matter on the C5 next to the door logic; either way the door logic
+stays on the C5 and both paths go through the same rules (principles 1-4: an open is never refused,
+unknown is reported as unknown). Open questions from the test: Matter's Error state refuses every move,
+including open; a close that waits for the dog shows as "closing" in Home Assistant; control took ~36 s to
+return after the H2 rebooted.
 
 ## Control platform: can the C5 run the loop? (checked 2026-11-24)
 

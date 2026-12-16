@@ -128,10 +128,14 @@ for k, (title, status, scol) in enumerate(cols):
         link(cx, Y["cloud"] + BH, Y["brain"])
         block(cx, Y["brain"], "wayzn", "imp module", "the cloud-connected brain")
     else:
-        block(cx, Y["ctl"], "ours", "Your home automation", "e.g. Home Assistant, local API")
-        link(cx, Y["ctl"] + BH, Y["brain"], "no cloud: local Wi-Fi")
+        if k == 1:
+            block(cx, Y["ctl"], "ours", "Your home automation", "e.g. Home Assistant, local API")
+            link(cx, Y["ctl"] + BH, Y["brain"], "no cloud: local Wi-Fi")
+        else:
+            block(cx, Y["ctl"], "ours", "Your home automation", "Matter, or Home Assistant + API")
+            link(cx, Y["ctl"] + BH, Y["brain"], "no cloud: Thread\nor local Wi-Fi")
         block(cx, Y["brain"], "ours", "ESP32 brain" if k == 1 else "ESP32-C5",
-              "replaces the imp" if k == 1 else "brain and motor control")
+              "replaces the imp" if k == 1 else "+ H2 radio for Thread")
     if k < 2:
         link(cx, Y["brain"] + BH, Y["mcu"])
         block(cx, Y["mcu"], "wayzn", "STM32", "Wayzn's motor controller")

@@ -163,3 +163,4 @@ What has to be true, and how we'll know:
 | 2026-11-20 | Internet-blocked imp test deferred | Not needed if the imp is removed from the path |
 | 2026-11-20 | ESP32 powered from its own buck off 12 V, not the board 3V3 | Isolation from the STM rail and motor noise; the board regulator (marked "DK-K0D") couldn’t be identified |
 | 2026-11-21 | Supersedes the row above: ESP32 runs from the board 3V3 | Passed a 23 min worst-case test (max Wi-Fi TX, imp running, door cycles, BOD at ~2.8 V) with no resets; one fewer part to build |
+| 2026-12-15 | Phase B answers on two paths: Matter over Thread (H2) for everyday open/close, Wi-Fi API + `wayzn` integration for everything | A simulated door paired from a phone as a Matter Closure and worked in Home Assistant (door cover, unknown state, dog reversal); Matter has no room for our settings |
