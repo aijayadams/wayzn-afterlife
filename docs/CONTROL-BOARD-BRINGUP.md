@@ -198,8 +198,9 @@ and times control after a reboot.
 
 Open questions for the real door:
 
-- **Matter refuses every move in the Error state,** but a door of ours never refuses open. A stall probably
-  has to be reported (error list, event) without entering Error, or Error has to be left at once.
+- **Matter refuses every move in the Error state (verified), and that's accepted** (decision, 2026-12-15): the
+  never-refuse-open rule is promised on the integration path, which automations use, not on Matter. See
+  [Control paths](CONTROL-BOARD.md#control-paths-matter-over-thread-and-the-local-api).
 - **While a close waits for the dog, Home Assistant shows "closing"** with the door standing open: not
   honest. Possibly better to refuse the close (or accept it and stay Stopped) and say why.
 - Calibration, settings (travel, stall allowance) and the detector's levels have no Closure attribute; they

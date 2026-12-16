@@ -434,9 +434,11 @@ c.text(bx + 18, by + 28, "our control board", 13, OURS[2], "start", "bold")
 card(c, bx + 24, 110, bw - 48, 104, OURS, "ESP32-H2", "Thread radio", lambda x, y: icon_chip(c, x, y, 34, OURS[1]))
 card(c, bx + 24, 380, bw - 48, 118, OURS, "ESP32-C5", "door logic · motor\nWi-Fi radio", lambda x, y: icon_chip(c, x, y, 34, OURS[1]))
 arrow(c, bx + bw / 2, 222, bx + bw / 2, 372, OURS[1], 3)
-c.text(bx + bw / 2 + 12, 302, "same rules on", 12.5, OURS[3], "start")
-c.text(bx + bw / 2 + 12, 318, "both paths:", 12.5, OURS[3], "start")
-c.text(bx + bw / 2 + 12, 334, "open is never refused", 12.5, OURS[3], "start", "bold")
+c.text(bx + bw / 2 + 12, 286, "one door logic;", 12.5, OURS[3], "start")
+c.text(bx + bw / 2 + 12, 302, "Matter may refuse", 12.5, OURS[3], "start")
+c.text(bx + bw / 2 + 12, 318, "an open (error)", 12.5, OURS[3], "start")
+c.text(bx + bw / 2 + 12, 340, "Wi-Fi: open is", 12.5, WF[2], "start", "bold")
+c.text(bx + bw / 2 + 12, 356, "never refused", 12.5, WF[2], "start", "bold")
 
 # Thread lane
 card(c, 40, 100, 300, 124, TH, "Matter controller", "Home Assistant (tested)\nApple, Google Home (in principle)",

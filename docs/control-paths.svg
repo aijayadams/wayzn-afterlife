@@ -42,9 +42,11 @@
 <text x="1006" y="474.0" font-size="13.5" fill="#115e59" text-anchor="start" font-weight="normal" >Wi-Fi radio</text>
 <line x1="1050.0" y1="222" x2="1050.0" y2="360.0" stroke="#0f766e" stroke-width="3" stroke-linecap="round"/>
 <polygon points="1050.0,372 1042.8,360.0 1057.2,360.0" fill="#0f766e"/>
-<text x="1062.0" y="302" font-size="12.5" fill="#115e59" text-anchor="start" font-weight="normal" >same rules on</text>
-<text x="1062.0" y="318" font-size="12.5" fill="#115e59" text-anchor="start" font-weight="normal" >both paths:</text>
-<text x="1062.0" y="334" font-size="12.5" fill="#115e59" text-anchor="start" font-weight="bold" >open is never refused</text>
+<text x="1062.0" y="286" font-size="12.5" fill="#115e59" text-anchor="start" font-weight="normal" >one door logic;</text>
+<text x="1062.0" y="302" font-size="12.5" fill="#115e59" text-anchor="start" font-weight="normal" >Matter may refuse</text>
+<text x="1062.0" y="318" font-size="12.5" fill="#115e59" text-anchor="start" font-weight="normal" >an open (error)</text>
+<text x="1062.0" y="340" font-size="12.5" fill="#0c4a6e" text-anchor="start" font-weight="bold" >Wi-Fi: open is</text>
+<text x="1062.0" y="356" font-size="12.5" fill="#0c4a6e" text-anchor="start" font-weight="bold" >never refused</text>
 <rect x="40" y="100" width="300" height="124" rx="16" fill="#eef2ff" stroke="#4f46e5" stroke-width="2" />
 <rect x="75.35" y="139.0" width="25.3" height="46" rx="6.571428571428571" fill="#ffffff" stroke="#4f46e5" stroke-width="2.4" />
 <line x1="83.8" y1="144.1" x2="92.2" y2="144.1" stroke="#4f46e5" stroke-width="2.4" stroke-linecap="round"/>

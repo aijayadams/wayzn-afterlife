@@ -61,7 +61,7 @@ Dropped: the imp module, the STM32, J105.
 
 The door answers on two paths at once (plan, 2026-12-15; the Matter side tested with a simulated door):
 
-![Two ways to control a Phase B door. Everyday, Matter over Thread: a Matter controller (Home Assistant, tested; Apple or Google Home in principle) talks Matter to a Thread border router, which reaches the board's ESP32-H2 Thread radio; it carries open, close, stop, the position or unknown, and dog in the doorway. Everything, Wi-Fi: Home Assistant with the wayzn integration talks to the ESP32-C5 over the local HTTP API; it carries settings, calibration, detector levels, fault detail, diagnostics and logs. Both paths reach the C5's door logic, which applies the same rules to both: open is never refused.](control-paths.svg)
+![Two ways to control a Phase B door. Everyday, Matter over Thread: a Matter controller (Home Assistant, tested; Apple or Google Home in principle) talks Matter to a Thread border router, which reaches the board's ESP32-H2 Thread radio; it carries open, close, stop, the position or unknown, and dog in the doorway. Everything, Wi-Fi: Home Assistant with the wayzn integration talks to the ESP32-C5 over the local HTTP API; it carries settings, calibration, detector levels, fault detail, diagnostics and logs. Both paths reach the C5's door logic. The integration path never refuses an open, which automations rely on; Matter may refuse one, for example in its error state.](control-paths.svg)
 
 - **Wi-Fi (C5): the local HTTP API and the `wayzn` Home Assistant integration,** carried over from Phase A
   ([API.md](API.md)). Everything goes through it: settings, calibration, the detector's levels, fault detail,
@@ -75,9 +75,13 @@ The door answers on two paths at once (plan, 2026-12-15; the Matter side tested 
 
 Where Matter lives is open: today the H2 runs the whole Matter stack itself. The plan was the H2 as an
 OpenThread radio (RCP) for the C5, with Matter on the C5 next to the door logic; either way the door logic
-stays on the C5 and both paths go through the same rules (principles 1-4: an open is never refused,
-unknown is reported as unknown). Open questions from the test: Matter's Error state refuses every move,
-including open; a close that waits for the dog shows as "closing" in Home Assistant; control took ~36 s to
+stays on the C5, and both paths report state honestly (unknown is reported as unknown) and never oscillate.
+
+The paths differ on refusing an open (decision, 2026-12-15). **The integration path never refuses an open:**
+Home Assistant automations rely on it to let the dog out (principle 4). **The Matter path keeps the Closure's
+own semantics:** in the Error state the cluster refuses every move, open included, and we leave it that way
+rather than bend the cluster; a person pressing a button sees the refusal and can use the integration or the
+door's button. A fault still never blocks an open requested over the API. Open questions from the test: a close that waits for the dog shows as "closing" in Home Assistant; control took ~36 s to
 return after the H2 rebooted.
 
 ## Control platform: can the C5 run the loop? (checked 2026-11-24)

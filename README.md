@@ -82,7 +82,7 @@ open too. Its firmware is [firmware/control](firmware/control/) (not the Phase A
 The board has two radios: the C5's Wi-Fi and an ESP32-H2 for Thread. Phase B will answer on both,
 at the same time:
 
-![Two ways to control a Phase B door. Everyday, Matter over Thread: a Matter controller (Home Assistant, tested; Apple or Google Home in principle) talks Matter to a Thread border router, which reaches the board's ESP32-H2 Thread radio; it carries open, close, stop, the position or unknown, and dog in the doorway. Everything, Wi-Fi: Home Assistant with the wayzn integration talks to the ESP32-C5 over the local HTTP API; it carries settings, calibration, detector levels, fault detail, diagnostics and logs. Both paths reach the C5's door logic, which applies the same rules to both: open is never refused.](docs/control-paths.svg)
+![Two ways to control a Phase B door. Everyday, Matter over Thread: a Matter controller (Home Assistant, tested; Apple or Google Home in principle) talks Matter to a Thread border router, which reaches the board's ESP32-H2 Thread radio; it carries open, close, stop, the position or unknown, and dog in the doorway. Everything, Wi-Fi: Home Assistant with the wayzn integration talks to the ESP32-C5 over the local HTTP API; it carries settings, calibration, detector levels, fault detail, diagnostics and logs. Both paths reach the C5's door logic. The integration path never refuses an open, which automations rely on; Matter may refuse one, for example in its error state.](docs/control-paths.svg)
 
 | | **Matter over Thread** | **Wi-Fi: local API + Home Assistant integration** |
 |---|---|---|
@@ -95,6 +95,11 @@ Matter's door type (the Closure) covers the day-to-day: in Home Assistant a simu
 as a door, opened and closed in about half a second, reported "unknown" when it didn't know, and
 reversed when a dog arrived mid-close. It has no place for the deeper settings, so those will always
 need the integration. A door set up once over Wi-Fi can then live on Matter alone.
+
+The two paths make different promises. **The integration never refuses an open:** Home Assistant
+automations that let the dog out depend on that. **Matter follows Matter's own rules,** so it may refuse an
+open, for example while the door reports an error. That's fine for a button on a phone, where the person
+sees the refusal, but don't build a dog's way out on the Matter path.
 
 ### Where it stands
 
