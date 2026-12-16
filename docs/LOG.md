@@ -12,6 +12,17 @@ Newest first. One entry per session: what was done, what was learned, links.
 - A close with the position unknown runs the calibration instead. That path is host-tested but has not
   yet happened on the door.
 
+## 2026-12-15 (later)
+- **Simulated door on the H2 as a Matter Closure, paired from the phone, works in Home Assistant
+  (verified).** New `firmware/h2-door` (ESP-IDF + esp-matter): a timer door as a Matter 1.5 Closure tagged
+  Door, plus an occupancy sensor. Home Assistant 2026.12 shows a `door` cover and an occupancy sensor;
+  `unknown` after power-up and after a stall; commands arrive in ~0.5 s; a dog mid-close reverses it within
+  0.2 s; a close waits while the dog is in the doorway. Normal pairing from the phone worked (light and door),
+  with no hand-loaded Thread credentials. Control returns ~36 s after an H2 reboot. Open: Matter's Error
+  state refuses open; Home Assistant shows "closing" while a close waits. New `tools/h2-pairing/h2test.py`
+  (flash, pair, reboot timing). Details:
+  [bring-up, Matter door](CONTROL-BOARD-BRINGUP.md#matter-door-a-simulated-door-in-home-assistant).
+
 ## 2026-12-15
 - **H2 on Thread, paired into Home Assistant as a Matter test light (verified).** esp-matter's light example
   on the H2 (ESP-IDF v5.5.5), flashed through the C5. New C5 console commands `h2 log`, `h2 mon` and

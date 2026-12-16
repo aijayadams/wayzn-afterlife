@@ -1,0 +1,53 @@
+# h2-door: a simulated door on the H2, as a Matter Closure
+
+**Phase B, test only.** Runs on the control board's ESP32-H2 and moves no motor: the door is a timer.
+It exists to settle how the dog door should look to Matter and Home Assistant, and to test pairing and
+recovery, before the real door logic is written. Results: [bring-up page](../../docs/CONTROL-BOARD-BRINGUP.md#matter-door-a-simulated-door-in-home-assistant).
+
+What it exposes over Thread:
+
+| Endpoint | Matter device type | Home Assistant shows |
+|---|---|---|
+| 1 | Closure (Matter 1.5), features Positioning + Calibration, semantic tag Closure.Door | a cover, device class `door`: open, close, stop |
+| 2 | Occupancy Sensor | a binary sensor, device class `occupancy` ("dog in the doorway") |
+
+How the door states map:
+
+| Door | Closure |
+|---|---|
+| Position not known (after power-up, after a stall) | OverallCurrentState present, position null: Home Assistant shows `unknown` |
+| Open, closed, part way | position FullyOpened, FullyClosed, PartiallyOpened |
+| Moving, calibrating | MainState Moving, Calibrating |
+| Close asked while a dog is in the doorway | MainState WaitingForMotion until the doorway is clear |
+| Dog arrives while closing | reverses to open |
+| Stall | MainState Error, error list PhysicallyBlocked, position unknown |
+
+The simulated door takes 6 s for a full stroke. On its console (the H2's UART; from the C5:
+`h2 send matter esp door ...`):
+
+```
+door status | dog on|off | fault stall|clear | travel <seconds> | forget
+```
+
+Every change is logged as one line, which the C5 shows on the status LED:
+`door: pos=<closed|open|partial|unknown> pct=<0-100|-> main=<stopped|moving|waiting|calibrating|error> dog=<0|1>`.
+
+It uses Matter's test identity (vendor 0xFFF1, product 0x8000, passcode 20202021, discriminator 3840;
+QR `MT:Y.K9042C00KA0648G00`, manual code 3497-011-2332). Fine on a bench; never for a door in service.
+
+## Build and flash
+
+ESP-IDF v5.5.5 (the version esp-matter 1.6 lists; ESP-IDF 6 doesn't build its components) and the
+esp-matter component, which `idf.py` fetches:
+
+```
+. $IDF_PATH/export.sh
+idf.py set-target esp32h2 && idf.py build
+python ../../tools/h2-pairing/h2test.py flash build              # through the C5, about 2 minutes
+python ../../tools/h2-pairing/h2test.py flash build --erase-nvs  # also forget pairings and Thread
+```
+
+Then pair from a phone (Home Assistant app: Add device, Add Matter device) and follow it with
+`h2test.py pair`; see [tools/h2-pairing/h2test.py](../../tools/h2-pairing/h2test.py).
+
+Started from esp-matter's light example (public domain / CC0).

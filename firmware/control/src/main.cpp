@@ -6,8 +6,9 @@
 // - Console on TCP 23 and UART0 (J1, 115200): first line "auth <api_token>" on TCP; "?" lists commands.
 // - H2 (Thread radio): reset, download mode and a raw TCP bridge to its UART0 (C5 GPIO13 RX / GPIO14 TX) for
 //   esptool, port 3334, enabled from the console only ("h2 bridge on", off again after 10 minutes). Otherwise
-//   the H2's log lines are kept (last 64: "h2 log"; live: "h2 mon on").
-// - Matter toy: while the H2 runs the esp-matter light (built with no LED, so it logs "LED set ..."), the status
+//   the H2's log lines are kept (last 64: "h2 log"; live: "h2 mon on"); "h2 send" types a line into its console.
+//   The status LED mirrors the H2's Matter test light (LED set ...) or its simulated door (door: pos=...).
+// - Matter tests: while the H2 runs the esp-matter light (built with no LED, so it logs "LED set ..."), the status
 //   LED follows that light: on/off, brightness and colour temperature, from Home Assistant over Thread.
 // - Status LED (WS2812B, GPIO25): blue blink = connecting, dim green = on Wi-Fi, magenta = OTA, red = no Wi-Fi.
 //   Kept dim: its 3.6 V LDO dissipates ~0.3 W at full white.
@@ -69,6 +70,10 @@ static uint8_t led_rgb[3], status_rgb[3];
 static bool led_manual = false;  // set by the "led" console command: status colours stop until "led auto"
 static bool lamp_on = false;     // the H2's Matter light is on: the LED shows it instead of the status colour
 static int lamp_level = 254, lamp_kelvin = 4000;  // Matter-side brightness 0..255 and colour temperature
+// The H2's simulated door (firmware/h2-door), from its "door: pos=... main=... dog=..." lines: once seen, the
+// LED shows the door instead of the status colour.
+static bool door_seen = false, door_dog = false;
+static char door_pos[12] = "", door_main[14] = "";
 static bool led_rmt_ready = false;
 static void led_out() {
   if (!led_rmt_ready) {
@@ -86,13 +91,28 @@ static void led_out() {
 }
 static void led(uint8_t r, uint8_t g, uint8_t b) {
   status_rgb[0] = r, status_rgb[1] = g, status_rgb[2] = b;
-  if (led_manual || lamp_on) return;
+  if (led_manual || lamp_on || door_seen) return;
   led_rgb[0] = r, led_rgb[1] = g, led_rgb[2] = b;
   led_out();
 }
 // The Matter light on the LED: warm (2000 K) to cool (6500 K) white, at most 64 per channel like "led".
 static void lamp_apply() {
   if (led_manual) return;
+  if (door_seen) {
+    // Door colours (0-64): what it's doing first, then where it is.
+    static const struct { const char *key; uint8_t rgb[3]; } k[] = {
+        {"error", {48, 0, 0}},       {"waiting", {32, 0, 32}},  {"calibrating", {40, 12, 0}},
+        {"moving", {40, 20, 0}},     {"unknown", {24, 4, 4}},   {"open", {0, 10, 40}},
+        {"partial", {0, 24, 24}},    {"closed", {12, 12, 12}},
+    };
+    const uint8_t *c = nullptr;
+    for (auto &e : k)
+      if (!strcmp(e.key, door_main) || !strcmp(e.key, door_pos)) { c = e.rgb; break; }
+    static const uint8_t none[3] = {0, 0, 0};
+    memcpy(led_rgb, c ? c : none, 3);
+    led_out();
+    return;
+  }
   if (!lamp_on) {
     memcpy(led_rgb, status_rgb, 3);
   } else {
@@ -184,6 +204,23 @@ static void h2_line(const char *ln) {
   if ((p = strstr(ln, "LED set power: "))) lamp_on = atoi(p + 15) != 0, changed = true;
   else if ((p = strstr(ln, "LED set brightness: "))) lamp_level = constrain(atoi(p + 20), 0, 255), changed = true;
   else if ((p = strstr(ln, "LED set temperature: "))) lamp_kelvin = constrain(atoi(p + 21), 1000, 10000), changed = true;
+  if ((p = strstr(ln, "door: pos="))) {
+    char pos[12] = "", mainst[14] = "";
+    int dog = 0;
+    const char *m = strstr(p, "main="), *d = strstr(p, "dog=");
+    sscanf(p + 10, "%11[a-z]", pos);
+    if (m) sscanf(m + 5, "%13[a-z]", mainst);
+    if (d) dog = atoi(d + 4);
+    bool main_changed = strcmp(mainst, door_main) || dog != door_dog || !door_seen;
+    if (main_changed || strcmp(pos, door_pos)) {
+      bool moving = !strcmp(mainst, "moving") || !strcmp(mainst, "calibrating");
+      door_seen = true, door_dog = dog;
+      strlcpy(door_pos, pos, sizeof door_pos), strlcpy(door_main, mainst, sizeof door_main);
+      if (main_changed || !moving)  // not every step of a move
+        say("h2 door: %s, %s%s\n", door_pos, door_main, door_dog ? ", dog in the doorway" : "");
+      lamp_apply();
+    }
+  }
   if (changed) {
     say("h2 lamp: %s, level %d/255, %d K\n", lamp_on ? "on" : "off", lamp_level, lamp_kelvin);
     lamp_apply();
@@ -385,8 +422,8 @@ static void command(String line) {
     uint32_t have = h2_ring_count < (uint32_t)H2_LINES ? h2_ring_count : H2_LINES;
     uint32_t k = constrain(want, 1, (int)have);
     for (uint32_t i = h2_ring_count - k; i < h2_ring_count; i++) say("h2| %s\n", h2_ring[i % H2_LINES]);
-    say("[h2 log: %lu of %lu lines; lamp %s, level %d, %d K]\n", (unsigned long)k, (unsigned long)h2_ring_count,
-        lamp_on ? "on" : "off", lamp_level, lamp_kelvin);
+    say("[h2 log: %lu of %lu lines; lamp %s, level %d, %d K; door %s %s%s]\n", (unsigned long)k, (unsigned long)h2_ring_count,
+        lamp_on ? "on" : "off", lamp_level, lamp_kelvin, door_seen ? door_pos : "-", door_main, door_dog ? " dog" : "");
   } else if (line.startsWith("h2 send ")) {
     // one line to the H2's console (the Matter example's shell: "matter esp ot_cli state" etc.)
     if (h2_client) {

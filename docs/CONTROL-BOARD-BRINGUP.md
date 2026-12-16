@@ -143,3 +143,44 @@ door in service.
 - The commissioning window closes 15 minutes after the H2 boots; `h2 reset` opens it again. Once paired,
   the H2 keeps its fabric and Thread network across resets.
 
+### Matter door: a simulated door in Home Assistant
+
+[firmware/h2-door](../firmware/h2-door/) puts a simulated door (a timer, no motor) on the H2 as a Matter 1.5
+**Closure** tagged Door, plus an **occupancy sensor** for "dog in the doorway". It was paired from the
+iPhone's Home Assistant app, the normal way, with nothing loaded by hand.
+[tools/h2-pairing/h2test.py](../tools/h2-pairing/h2test.py) flashes the H2 through the C5, follows a pairing
+and times control after a reboot.
+
+- **Home Assistant 2026.12 shows it as a door (verified):** a cover with device class `door` (open, close,
+  stop), an occupancy binary sensor, two Identify buttons and a firmware entity. Older Home Assistant
+  versions and other controllers may not know the Closure type; Window Covering is the fallback every
+  controller supports, without the door's states (inferred).
+- **"Unknown" works (verified).** After power-up, and after a stall, the cover shows `unknown`, not a guess.
+  The position must be null inside a present OverallCurrentState: the cluster refuses every command while
+  the whole state is null.
+- **Commands arrive in about 0.5 s (verified)** from a Home Assistant service call to the H2.
+- **A dog arriving mid-close reverses the door within 0.2 s (verified);** Home Assistant goes from closing
+  to opening to open. **A close asked while a dog is in the doorway waits** (WaitingForMotion) and goes ahead
+  once the doorway clears (verified).
+- **Pairing from the phone worked twice, the light and the door (verified),** after failing twice earlier. In
+  both failures the H2 had already become a Thread router when the phone's secure session started, and its
+  replies to a sleepy neighbour (very probably the phone) went unacknowledged; in the successes it was still
+  a child (inferred cause, not proven). Home Assistant's own Matter node appears a minute or so after the
+  phone says done.
+- **After an H2 reboot, control came back in about 36 s (door) and 1-3 minutes (light) (verified).** The H2
+  comes back with a different Thread address and the controller takes that long to find it. Too long for a
+  door; to fix in the firmware and measure with `h2test.py reboot`.
+
+Open questions for the real door:
+
+- **Matter refuses every move in the Error state,** but a door of ours never refuses open. A stall probably
+  has to be reported (error list, event) without entering Error, or Error has to be left at once.
+- **While a close waits for the dog, Home Assistant shows "closing"** with the door standing open: not
+  honest. Possibly better to refuse the close (or accept it and stay Stopped) and say why.
+- Calibration, settings (travel, stall allowance) and the detector's levels have no Closure attribute; they
+  stay on the HTTP API.
+- Whether Apple Home and Google Home show a Closure is not known yet.
+- The C5's live view of the H2's log (`h2 mon`) drops lines during busy Matter traffic, so `h2test.py pair`
+  sees only some of the steps; the ring buffer (`h2 log`) has them. The C5's console takes one client at a
+  time.
+
