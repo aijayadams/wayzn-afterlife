@@ -25,6 +25,7 @@ from a bench supply, **motor unplugged**, no daughterboards (encoder, Grid-EYE) 
 | I2C bus | ✅ | Both lines idle high (4.7k pull-ups); only U3 on the bus without the Grid-EYE | verified |
 | Door button (SW3) | ⬜ | Reads released; pressed state not yet checked | |
 | Motor driver (U5, DRV8876) idle | ✅ | nFAULT high, nSLEEP/EN/PH held low from boot, IPROPI 0 mV | verified |
+| Motor driver driving a test load (J6) | ✅ | 1 kΩ across J6: wakes with nFAULT high, drives both ways, IPROPI reads 8–10 mA against 11.5 mA expected; the firmware limit cuts the drive ([below](#motor-driver-into-a-1-kω-test-load)) | verified |
 | Grid-EYE connector (J2) | ⬜ | Needs the sensor board | |
 | Encoder (J5, PCNT) | ⬜ | Needs the encoder board; then count by turning the drive by hand | |
 | Motor drive, current cap | ⬜ | Plan step 2: belt or drive disengaged, low supply current limit | |
@@ -80,8 +81,9 @@ on the board.
   | `h2 bridge on` | TCP port 3334 to the H2's UART for 10 minutes: `esptool --chip esp32h2 --port socket://wayzn-control.local:3334 --before no-reset ...` |
   | `h2 log [n]`, `h2 mon on\|off` | The H2's last log lines (the C5 keeps 64), or every new line as it arrives |
   | `h2 send <line>` | Types one line into the H2's console, e.g. `h2 send matter esp ot_cli state` |
+  | `motor arm`, then `motor pulse <a\|b> <ms> [limit mA]` | **A resistor on J6 only, never the motor.** One full-duty pulse, at most 1000 ms, one per `arm` (valid 30 s); stops early on nFAULT or the current limit (default 50 mA, at most 300); prints the current, VM and nFAULT |
 
-  The firmware holds the motor driver asleep with EN and PH low, and has no command that changes that.
+  Otherwise the firmware holds the motor driver asleep with EN and PH low.
 
 ## Findings
 
@@ -111,6 +113,29 @@ The first flash went through an Arduino UNO Q: a small sketch on its STM32 passe
 monitor (USB or TCP) and D0/D1. The router drops RPC replies bigger than its 256-byte buffer, so the sketch
 moves 128 bytes at a time; esptool runs in ROM mode (`--no-stub`) at about 39 kbit/s (1.3 MB in 4.5
 minutes). Any 3.3 V USB-serial adapter is simpler, if you have one.
+
+### Motor driver into a 1 kΩ test load
+
+The first drive of the DRV8876, with a 1 kΩ resistor across J6 instead of the motor (2026-12-15; 11.5 V on the
+rail, so 11.5 mA and 0.13 W expected). `motor pulse` wakes the driver, sets PH, holds EN high and samples IPROPI
+(about 27 000 readings a second) until the time is up, nFAULT drops or the current stays over the limit for 4
+readings; then everything goes low again.
+
+| Pulse | Current min / avg / max | VM before / lowest | nFAULT |
+|---|---|---|---|
+| A, 50 ms | 3 / 8 / 10 mA | 11.49 / 11.47 V | high |
+| B, 50 ms | 4 / 10 / 11 mA | 11.52 / 11.47 V | high |
+| A, 500 ms | 3 / 8 / 10 mA | 11.48 / 11.46 V | high |
+| B, 500 ms | 5 / 10 / 15 mA | 11.51 / 11.46 V | high |
+| A, 500 ms, limit 5 mA | stopped after 5 readings (<1 ms) | 11.48 V | high |
+
+- **The driver wakes and drives both directions; nFAULT stays high (verified).** No fault on wake, during or after.
+- **The firmware current limit cuts the drive within a millisecond (verified)** with the limit set below the load.
+- **IPROPI reads 15–30 % low at this level (verified):** 8–10 mA for 11.5 mA. At 3.0 V/A that's 25–30 mV,
+  the bottom of the ADC's range, where the ESP32's calibration is weakest, and the idle reading clips at 0 mV
+  so any offset is hidden (inferred). A real motor draws 400–750 mA (1.2–2.3 V on IPROPI), well inside the
+  accurate range; check the scale there against a meter before trusting the limits.
+- Not tested yet: the motor itself, PWM below full duty, the 1.10 A hardware cap.
 
 ### Thread and Matter: a test light
 

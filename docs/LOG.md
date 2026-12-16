@@ -12,6 +12,15 @@ Newest first. One entry per session: what was done, what was learned, links.
 - A close with the position unknown runs the calibration instead. That path is host-tested but has not
   yet happened on the door.
 
+## 2026-12-15 (evening)
+
+- **Control board: first drive of the DRV8876,** into a 1 kΩ resistor on J6 (no motor). New guarded console
+  commands `motor arm` / `motor pulse <a|b> <ms> [limit mA]`. Both directions drive with nFAULT high; IPROPI
+  reads 8–10 mA for 11.5 mA expected (low end of the ADC); a 5 mA limit cut the pulse in under 1 ms.
+  [Bring-up](CONTROL-BOARD-BRINGUP.md#motor-driver-into-a-1-kω-test-load).
+- Docs: Phase B is controlled two ways, Matter over Thread for everyday use and Wi-Fi with the integration for
+  everything; new diagram `docs/control-paths.svg`.
+
 ## 2026-12-15 (later)
 - **Simulated door on the H2 as a Matter Closure, paired from the phone, works in Home Assistant
   (verified).** New `firmware/h2-door` (ESP-IDF + esp-matter): a timer door as a Matter 1.5 Closure tagged

@@ -141,6 +141,64 @@ static void motor_off() {
 
 static float vm_volts() { return analogReadMilliVolts(pin::VM_ADC) * 11 / 1000.0f; }
 
+// ---------------------------------------------------------------- motor bench test (resistor load only)
+// One short pulse into a resistor on J6, to check wake-up, both directions, nFAULT and the IPROPI reading
+// before a motor is ever connected. Needs "motor arm" first (one pulse, within 30 s). Full duty, at most
+// 1000 ms; stops early on nFAULT or when the current passes the limit; the driver is asleep again after.
+// DRV8876 PH/EN: PH high drives OUT1 high, OUT2 low. OUT2 is J6 OUT_A, OUT1 is J6 OUT_B.
+static uint32_t motor_armed_until = 0;  // millis(); 0 = not armed
+
+static uint32_t iprop_mv_avg(int n) {
+  uint32_t sum = 0;
+  for (int i = 0; i < n; i++) sum += analogReadMilliVolts(pin::IPROPI_ADC);
+  return sum / n;
+}
+
+static void motor_pulse(char dir, int ms, int limit_ma) {
+  if (!motor_armed_until || (int32_t)(millis() - motor_armed_until) > 0) {
+    say("motor: not armed (motor arm, then pulse within 30 s)\n");
+    return;
+  }
+  motor_armed_until = 0;  // one pulse per arm
+  if (ota_active) { say("motor: refused, OTA in progress\n"); return; }
+  float vm0 = vm_volts();
+  if (vm0 < 9.0f) { say("motor: refused, VM %.2f V (< 9 V)\n", vm0); return; }
+  if (!digitalRead(pin::DRV_NFAULT)) { say("motor: refused, nFAULT low before waking\n"); return; }
+
+  uint32_t base_mv = iprop_mv_avg(64);  // driver asleep: the reading's zero
+  digitalWrite(pin::DRV_PH, dir == 'b' ? HIGH : LOW);
+  digitalWrite(pin::DRV_EN, LOW);
+  digitalWrite(pin::DRV_NSLEEP, HIGH);
+  delay(2);  // tWAKE <= 1 ms
+  if (!digitalRead(pin::DRV_NFAULT)) {
+    motor_off();
+    say("motor: nFAULT low after wake, stopped before driving (base %u mV)\n", base_mv);
+    return;
+  }
+  const char *why = "time";
+  uint32_t n = 0, sum = 0, mn = UINT32_MAX, mx = 0, over = 0;
+  float vm_min = 99;
+  uint32_t t0 = millis();
+  digitalWrite(pin::DRV_EN, HIGH);
+  while (millis() - t0 < (uint32_t)ms) {
+    uint32_t mv = analogReadMilliVolts(pin::IPROPI_ADC);
+    int32_t ma = ((int32_t)mv - (int32_t)base_mv) * 1000 / 3000;  // 3.0 V/A = 3 mV/mA
+    if (ma < 0) ma = 0;
+    n++, sum += ma, mn = min(mn, (uint32_t)ma), mx = max(mx, (uint32_t)ma);
+    over = ma > limit_ma ? over + 1 : 0;
+    if (over >= 4) { why = "over the limit"; break; }
+    if (!digitalRead(pin::DRV_NFAULT)) { why = "nFAULT"; break; }
+    if ((n & 31) == 0) vm_min = min(vm_min, vm_volts());
+  }
+  uint32_t took = millis() - t0;
+  motor_off();
+  say("motor pulse %s: %lu ms, stop: %s; %lu samples, current min/avg/max %lu/%lu/%lu mA (limit %d mA, "
+      "zero %u mV); VM %.2f V before, %.2f V lowest; nFAULT %s; driver asleep\n",
+      dir == 'b' ? "B (OUT_B high)" : "A (OUT_A high)", (unsigned long)took, why, (unsigned long)n,
+      (unsigned long)(n ? mn : 0), (unsigned long)(n ? sum / n : 0), (unsigned long)mx, limit_ma, base_mv, vm0,
+      vm_min < 99 ? vm_min : vm0, digitalRead(pin::DRV_NFAULT) ? "high (ok)" : "LOW");
+}
+
 // ---------------------------------------------------------------- H2
 // Started on first use: the same begin() in setup() left UART1 unattached (baud 0, pins unclaimed); from the
 // console it works.
@@ -359,7 +417,7 @@ static void command(String line) {
   line.trim();
   if (line.isEmpty()) return;
   if (line == "?" || line == "help") {
-    say("commands: status, i2c scan, acc, led <r> <g> <b> (0-64) | led auto, h2 pins | h2 begin | h2 probe | h2 reset | h2 boot | h2 bridge on|off | h2 log [n] | h2 mon on|off | h2 send <line>, reboot\n");
+    say("commands: status, i2c scan, acc, led <r> <g> <b> (0-64) | led auto, h2 pins | h2 begin | h2 probe | h2 reset | h2 boot | h2 bridge on|off | h2 log [n] | h2 mon on|off | h2 send <line>, motor arm | motor pulse <a|b> <ms> [limit mA] (resistor load only), reboot\n");
   } else if (line == "i2c scan") {
     i2c_scan();
   } else if (line == "acc") {
@@ -450,6 +508,17 @@ static void command(String line) {
       say("led %d %d %d\n", led_rgb[0], led_rgb[1], led_rgb[2]);
     } else {
       say("led <r> <g> <b> (0-64), or led auto\n");
+    }
+  } else if (line == "motor arm") {
+    motor_armed_until = millis() + 30000;
+    say("motor: armed for one pulse within 30 s. Only a resistor on J6!\n");
+  } else if (line.startsWith("motor pulse")) {
+    char d = 0;
+    int ms = 0, limit = 50;
+    if (sscanf(line.c_str(), "motor pulse %c %d %d", &d, &ms, &limit) < 2 || (d != 'a' && d != 'b') || ms < 1) {
+      say("motor pulse <a|b> <ms 1-1000> [limit mA, default 50, max 300]\n");
+    } else {
+      motor_pulse(d, min(ms, 1000), constrain(limit, 5, 300));
     }
   } else if (line == "status") {
     status();

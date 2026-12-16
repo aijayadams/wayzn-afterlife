@@ -100,7 +100,7 @@ need the integration. A door set up once over Wi-Fi can then live on Matter alon
 
 The first board is hand-built and on the bench, tested one block at a time:
 
-![The control board drawn as blocks, roughly where they sit. Working on the bench: 12 V input, 3.3 V supply, status LED, ESP32-C5 (Wi-Fi, OTA updates), ESP32-H2 (flashed via the C5), programming header and buttons, accelerometer. Not tested yet: motor output (needs a load), motor driver (held off works, driving is next), door button (press test), thermal sensor and encoder connectors (need their boards).](docs/bringup-status.svg)
+![The control board drawn as blocks, roughly where they sit. Working on the bench: 12 V input, motor output and motor driver (driving a 1 kΩ test load both ways, reading its current), 3.3 V supply, status LED, ESP32-C5 (Wi-Fi, OTA updates), ESP32-H2 (Thread and Matter test), programming header and buttons, accelerometer. Not tested yet: door button (press test), thermal sensor and encoder connectors (need their boards).](docs/bringup-status.svg)
 
 Next: the sensor connectors, then the motor with the belt disengaged, then the
 motor-control firmware. Every check and what it found: **[bring-up](docs/CONTROL-BOARD-BRINGUP.md)**.

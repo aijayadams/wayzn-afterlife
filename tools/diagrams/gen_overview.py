@@ -299,9 +299,9 @@ h.save("left-behind-heat.svg")
 OK, NEXT = ("#dcfce7", "#16a34a", "#14532d"), ("#fef3c7", "#d97706", "#78350f")
 BLOCKS = [  # x, y, w, h (board drawing units), name, detail, status
     (20, 30, 150, 70, "12 V in", "J7, polarity + TVS", OK),
-    (20, 110, 150, 70, "Motor out", "J6: needs a load", NEXT),
+    (20, 110, 150, 70, "Motor out", "J6: 1 kΩ test load", OK),
     (180, 30, 150, 70, "3.3 V supply", "TPS54202 buck", OK),
-    (180, 110, 150, 70, "Motor driver", "held off: ok · drive: next", NEXT),
+    (180, 110, 150, 70, "Motor driver", "drives, reads current", OK),
     (340, 30, 120, 70, "Status LED", "WS2812B", OK),
     (340, 110, 120, 70, "Door button", "SW3: press test", NEXT),
     (470, 30, 210, 150, "ESP32-C5", "Wi-Fi 6 · OTA updates", OK),
