@@ -300,7 +300,7 @@ BLOCKS = [  # x, y, w, h (board drawing units), name, detail, status
     (340, 30, 120, 70, "Status LED", "WS2812B", OK),
     (340, 110, 120, 70, "Door button", "SW3: press test", NEXT),
     (470, 30, 210, 150, "ESP32-C5", "Wi-Fi 6 · OTA updates", OK),
-    (690, 30, 180, 150, "ESP32-H2", "flashed via the C5", OK),
+    (690, 30, 180, 150, "ESP32-H2", "Thread + Matter test", OK),
     (880, 30, 110, 70, "Programming", "J1 · BOOT · RESET", OK),
     (880, 110, 110, 70, "Accel.", "LIS2DH12", OK),
     (1000, 30, 150, 70, "Thermal sensor", "J2: needs the sensor board", NEXT),

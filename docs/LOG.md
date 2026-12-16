@@ -12,6 +12,17 @@ Newest first. One entry per session: what was done, what was learned, links.
 - A close with the position unknown runs the calibration instead. That path is host-tested but has not
   yet happened on the door.
 
+## 2026-12-15
+- **H2 on Thread, paired into Home Assistant as a Matter test light (verified).** esp-matter's light example
+  on the H2 (ESP-IDF v5.5.5), flashed through the C5. New C5 console commands `h2 log`, `h2 mon` and
+  `h2 send`; the C5 mirrors the light on its status LED. Pairing from the iPhone failed twice (the H2's
+  replies to a sleepy Thread neighbour, probably the phone, never acknowledged); after putting the H2 on the
+  Thread network by hand, Home Assistant's Matter server paired it over the network in 3 s, and on/off,
+  brightness and colour temperature work end to end. The H2's radio checks out (20 dBm, link quality 3/3,
+  no retries). A border router restart changed its link-local address and left a stale Thread route on the
+  Home Assistant host for up to 30 minutes. Details:
+  [bring-up, Thread and Matter](CONTROL-BOARD-BRINGUP.md#thread-and-matter-a-test-light).
+
 ## 2026-12-14
 - **Control board v1, first board assembled: C5 programmed, on Wi-Fi, updating over the air (bench, 12 V
   supply, motor unplugged).** 3V3 rail healthy (verified, owner's meter). ESP32-C5 ROM talks on J1 at

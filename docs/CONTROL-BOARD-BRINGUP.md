@@ -20,7 +20,7 @@ from a bench supply, **motor unplugged**, no daughterboards (encoder, Grid-EYE) 
 | C5 programming (J1, BOOT/RESET) | ✅ | `boot:0x2f (DOWNLOAD(UART0/USB))` with BOOT held: the GPIO27 strap fix works | verified |
 | Wi-Fi and OTA | ✅ | Joins at -39 dBm on the bench; OTA updates (~50 s) every time | verified |
 | Status LED (D3, WS2812B-2020) | ✅ | Works with a 300 ns "0" pulse; Arduino's `rgbLedWrite()` (400 ns) makes it flash wrong colours. [Below](#status-led-timing) | verified |
-| ESP32-H2 (U2) | ✅ | ESP32-H2FH4S rev v1.2, 32 MHz crystal, 4 MB flash (0xc8/0x4016). Reset, download mode and UART from the C5; flashed over Wi-Fi through the C5; a test program ran | verified |
+| ESP32-H2 (U2) | ✅ | ESP32-H2FH4S rev v1.2, 32 MHz crystal, 4 MB flash (0xc8/0x4016). Reset, download mode and UART from the C5; flashed over Wi-Fi through the C5. Joins Thread and pairs into Home Assistant as a Matter test light, which the C5 mirrors on the status LED ([below](#thread-and-matter-a-test-light)) | verified |
 | Accelerometer (U3, LIS2DH12) | ✅ | Answers at 0x19, WHO_AM_I 0x33, ~1 g on Z with the board flat | verified |
 | I2C bus | ✅ | Both lines idle high (4.7k pull-ups); only U3 on the bus without the Grid-EYE | verified |
 | Door button (SW3) | ⬜ | Reads released; pressed state not yet checked | |
@@ -78,6 +78,8 @@ on the board.
   | `h2 reset`, `h2 boot` | Resets the H2 (normally or into download mode) and prints 1.5 s of its UART |
   | `h2 pins`, `h2 probe` | Line levels; `probe` shows whether the H2 is driving its TX line at all |
   | `h2 bridge on` | TCP port 3334 to the H2's UART for 10 minutes: `esptool --chip esp32h2 --port socket://wayzn-control.local:3334 --before no-reset ...` |
+  | `h2 log [n]`, `h2 mon on\|off` | The H2's last log lines (the C5 keeps 64), or every new line as it arrives |
+  | `h2 send <line>` | Types one line into the H2's console, e.g. `h2 send matter esp ot_cli state` |
 
   The firmware holds the motor driver asleep with EN and PH low, and has no command that changes that.
 
@@ -109,3 +111,35 @@ The first flash went through an Arduino UNO Q: a small sketch on its STM32 passe
 monitor (USB or TCP) and D0/D1. The router drops RPC replies bigger than its 256-byte buffer, so the sketch
 moves 128 bytes at a time; esptool runs in ROM mode (`--no-stub`) at about 39 kbit/s (1.3 MB in 4.5
 minutes). Any 3.3 V USB-serial adapter is simpler, if you have one.
+
+### Thread and Matter: a test light
+
+A radio check before the H2 gets its real job (the C5's Thread radio): Espressif's esp-matter light example
+(esp-matter 1.6.1, `examples/managed_component_light`, ESP-IDF v5.5.5) on the H2, paired into Home
+Assistant over Thread through an Apple TV border router. ESP-IDF 6 doesn't build the example's LED
+components; the example's own IDF version does. Changes to its `sdkconfig.defaults.esp32h2`:
+`CONFIG_BSP_LEDS_NUM=0` (no LED on our H2, and the driver then logs every change as `LED set ...`),
+`CONFIG_OPENTHREAD_CLI=y` and `CONFIG_MBEDTLS_CMAC_C=y` (the CLI links against CMAC). It uses Matter's test
+identity (vendor 0xFFF1, product 0x8000, discriminator 3840, passcode 20202021): fine on a bench, never for a
+door in service.
+
+- **The light works end to end (verified).** Home Assistant on/off, brightness and colour temperature reach
+  the H2 in about a second; the C5 reads the H2's `LED set ...` log lines and shows the light on the status
+  LED (warm to cool white, scaled to the LED's 0-64 range), and goes back to status colours when it's off.
+- **The H2's radio is healthy (verified).** Transmit power 20 dBm; the Apple TV at about -55 dBm, link
+  quality 3 of 3 both ways; 36 of 36 frames acknowledged with no retries; 500-byte pings to Home Assistant
+  with no loss at about 130 ms.
+- **Pairing from the iPhone failed twice; pairing from Home Assistant's Matter server worked (verified).**
+  Both phone attempts got through Bluetooth, the H2 joined Thread, then the H2's large replies went to one
+  sleepy Thread neighbour (very probably the phone's own Thread radio) and were never acknowledged, until
+  the fail-safe ran out. With the H2 put on the Thread network by hand (the network's dataset sent field by
+  field with `h2 send matter esp ot_cli dataset ...`, since the H2's console takes 256 characters a line),
+  the Matter server's `commission_on_network` paired it in 3 s. Why the phone path fails is not known yet.
+- **The H2 never answers pings from outside Thread (verified),** though UDP from the LAN reaches it. Test
+  the path into Thread with UDP (`ot_cli udp open`, `udp bind :: 9999`), not ping.
+- **After the border router restarts, its link-local address changes (verified),** and a host that learned
+  the Thread route from its router advertisements keeps sending to the old address until that route
+  expires (up to 30 min here). Matter controllers lose their Thread devices until then.
+- The commissioning window closes 15 minutes after the H2 boots; `h2 reset` opens it again. Once paired,
+  the H2 keeps its fabric and Thread network across resets.
+

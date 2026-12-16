@@ -30,7 +30,7 @@
 <text x="590.0" y="187.0" font-size="13" fill="#14532d" text-anchor="middle" font-weight="normal" >Wi-Fi 6 · OTA updates</text>
 <rect x="705" y="90" width="180" height="150" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="2.5" />
 <text x="795.0" y="161.0" font-size="20" fill="#14532d" text-anchor="middle" font-weight="bold" >ESP32-H2</text>
-<text x="795.0" y="187.0" font-size="13" fill="#14532d" text-anchor="middle" font-weight="normal" >flashed via the C5</text>
+<text x="795.0" y="187.0" font-size="13" fill="#14532d" text-anchor="middle" font-weight="normal" >Thread + Matter test</text>
 <rect x="895" y="90" width="110" height="70" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="2.5" />
 <text x="950.0" y="121.0" font-size="15" fill="#14532d" text-anchor="middle" font-weight="bold" >Programming</text>
 <text x="950.0" y="141.0" font-size="11" fill="#14532d" text-anchor="middle" font-weight="normal" >J1 · BOOT · RESET</text>

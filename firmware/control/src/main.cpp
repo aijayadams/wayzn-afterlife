@@ -5,7 +5,10 @@
 // - Joins Wi-Fi (secrets.ini), hostname wayzn-control, mDNS; ArduinoOTA (password OTA_PASS, port 3232).
 // - Console on TCP 23 and UART0 (J1, 115200): first line "auth <api_token>" on TCP; "?" lists commands.
 // - H2 (Thread radio): reset, download mode and a raw TCP bridge to its UART0 (C5 GPIO13 RX / GPIO14 TX) for
-//   esptool, port 3334, enabled from the console only ("h2 bridge on", off again after 10 minutes).
+//   esptool, port 3334, enabled from the console only ("h2 bridge on", off again after 10 minutes). Otherwise
+//   the H2's log lines are kept (last 64: "h2 log"; live: "h2 mon on").
+// - Matter toy: while the H2 runs the esp-matter light (built with no LED, so it logs "LED set ..."), the status
+//   LED follows that light: on/off, brightness and colour temperature, from Home Assistant over Thread.
 // - Status LED (WS2812B, GPIO25): blue blink = connecting, dim green = on Wi-Fi, magenta = OTA, red = no Wi-Fi.
 //   Kept dim: its 3.6 V LDO dissipates ~0.3 W at full white.
 #include <Arduino.h>
@@ -62,8 +65,10 @@ static void say(const char *fmt, ...) {
 // bright on each frame; verified 2026-12-14: 400 ns flashes, 300 ns solid, independent of drive strength).
 // 20 MHz RMT clock, 50 ns ticks. Rewritten every second, so a bad frame can't stick.
 static constexpr int LED_T0H_NS = 300, LED_T1H_NS = 800, LED_BIT_NS = 1250;
-static uint8_t led_rgb[3];
+static uint8_t led_rgb[3], status_rgb[3];
 static bool led_manual = false;  // set by the "led" console command: status colours stop until "led auto"
+static bool lamp_on = false;     // the H2's Matter light is on: the LED shows it instead of the status colour
+static int lamp_level = 254, lamp_kelvin = 4000;  // Matter-side brightness 0..255 and colour temperature
 static bool led_rmt_ready = false;
 static void led_out() {
   if (!led_rmt_ready) {
@@ -80,8 +85,24 @@ static void led_out() {
   rmtWrite(pin::LED, d, 24, 100);
 }
 static void led(uint8_t r, uint8_t g, uint8_t b) {
-  if (led_manual) return;
+  status_rgb[0] = r, status_rgb[1] = g, status_rgb[2] = b;
+  if (led_manual || lamp_on) return;
   led_rgb[0] = r, led_rgb[1] = g, led_rgb[2] = b;
+  led_out();
+}
+// The Matter light on the LED: warm (2000 K) to cool (6500 K) white, at most 64 per channel like "led".
+static void lamp_apply() {
+  if (led_manual) return;
+  if (!lamp_on) {
+    memcpy(led_rgb, status_rgb, 3);
+  } else {
+    float t = constrain((lamp_kelvin - 2000) / 4500.0f, 0.0f, 1.0f);
+    const float warm[3] = {255, 120, 30}, cool[3] = {200, 220, 255};
+    for (int i = 0; i < 3; i++) {
+      float v = (warm[i] + (cool[i] - warm[i]) * t) * lamp_level * 64 / (255.0f * 255.0f);
+      led_rgb[i] = lamp_level ? (uint8_t)constrain((int)(v + 0.5f), 1, 64) : 0;
+    }
+  }
   led_out();
 }
 static void led_refresh() {
@@ -150,7 +171,52 @@ static void h2_capture(uint32_t ms) {
   if (n) say("%s", buf);
   say("\n[h2: %lu bytes in %lu ms]\n", (unsigned long)bytes, (unsigned long)ms);
 }
+// H2 log lines (ANSI colour codes stripped), kept when the bridge isn't using the UART.
+static constexpr int H2_LINES = 64, H2_LINE_LEN = 160;
+static char h2_ring[H2_LINES][H2_LINE_LEN + 1];
+static uint32_t h2_ring_count = 0;  // lines ever stored; the newest is at (count - 1) % H2_LINES
+static bool h2_mon = false;
+static void h2_line(const char *ln) {
+  strlcpy(h2_ring[h2_ring_count++ % H2_LINES], ln, H2_LINE_LEN + 1);
+  if (h2_mon) say("h2| %s\n", ln);
+  const char *p;
+  bool changed = false;
+  if ((p = strstr(ln, "LED set power: "))) lamp_on = atoi(p + 15) != 0, changed = true;
+  else if ((p = strstr(ln, "LED set brightness: "))) lamp_level = constrain(atoi(p + 20), 0, 255), changed = true;
+  else if ((p = strstr(ln, "LED set temperature: "))) lamp_kelvin = constrain(atoi(p + 21), 1000, 10000), changed = true;
+  if (changed) {
+    say("h2 lamp: %s, level %d/255, %d K\n", lamp_on ? "on" : "off", lamp_level, lamp_kelvin);
+    lamp_apply();
+  }
+}
+static void h2_read_lines() {
+  static char ln[H2_LINE_LEN + 1];
+  static int n = 0;
+  static bool esc = false;
+  if (!h2.baudRate()) {
+    if (millis() < 3000) return;
+    h2_uart();
+  }
+  int budget = 512;
+  while (budget-- > 0 && h2.available()) {
+    int c = h2.read();
+    if (esc) {
+      if (c == 'm') esc = false;
+      continue;
+    }
+    if (c == 0x1b) {
+      esc = true;
+    } else if (c == '\n' || n == H2_LINE_LEN) {
+      ln[n] = 0;
+      if (n) h2_line(ln);
+      n = 0;
+    } else if (c >= 32 && c < 127) {
+      ln[n++] = (char)c;
+    }
+  }
+}
 static void h2_poll() {
+  if (!h2_client) h2_read_lines();
   if (!h2_bridge_until) return;
   if ((int32_t)(millis() - h2_bridge_until) >= 0) {
     if (h2_client) h2_client.stop();
@@ -256,7 +322,7 @@ static void command(String line) {
   line.trim();
   if (line.isEmpty()) return;
   if (line == "?" || line == "help") {
-    say("commands: status, i2c scan, acc, led <r> <g> <b> (0-64) | led auto, h2 pins | h2 begin | h2 probe | h2 reset | h2 boot | h2 bridge on|off, reboot\n");
+    say("commands: status, i2c scan, acc, led <r> <g> <b> (0-64) | led auto, h2 pins | h2 begin | h2 probe | h2 reset | h2 boot | h2 bridge on|off | h2 log [n] | h2 mon on|off | h2 send <line>, reboot\n");
   } else if (line == "i2c scan") {
     i2c_scan();
   } else if (line == "acc") {
@@ -311,6 +377,26 @@ static void command(String line) {
     if (!h2_bridge_until) h2_server.begin();
     h2_bridge_until = millis() + 10 * 60 * 1000UL;
     say("h2 bridge on, port 3334, for 10 minutes (connecting puts the H2 in download mode)\n");
+  } else if (line == "h2 mon on" || line == "h2 mon off") {
+    h2_mon = line == "h2 mon on";
+    say("h2 mon %s\n", h2_mon ? "on: H2 log lines are shown as they arrive" : "off");
+  } else if (line.startsWith("h2 log")) {
+    int want = line.length() > 6 ? line.substring(7).toInt() : 30;
+    uint32_t have = h2_ring_count < (uint32_t)H2_LINES ? h2_ring_count : H2_LINES;
+    uint32_t k = constrain(want, 1, (int)have);
+    for (uint32_t i = h2_ring_count - k; i < h2_ring_count; i++) say("h2| %s\n", h2_ring[i % H2_LINES]);
+    say("[h2 log: %lu of %lu lines; lamp %s, level %d, %d K]\n", (unsigned long)k, (unsigned long)h2_ring_count,
+        lamp_on ? "on" : "off", lamp_level, lamp_kelvin);
+  } else if (line.startsWith("h2 send ")) {
+    // one line to the H2's console (the Matter example's shell: "matter esp ot_cli state" etc.)
+    if (h2_client) {
+      say("h2 send: the bridge is in use\n");
+    } else {
+      h2_uart();
+      h2.print(line.substring(8));
+      h2.print("\n");
+      say("h2 send: sent %u bytes (replies: h2 log / h2 mon on)\n", line.length() - 8);
+    }
   } else if (line == "h2 bridge off") {
     h2_bridge_until = millis();
     h2_poll();
@@ -318,6 +404,7 @@ static void command(String line) {
     int r, g, b;
     if (line == "led auto") {
       led_manual = false;
+      lamp_apply();
       say("led: status colours\n");
     } else if (sscanf(line.c_str(), "led %d %d %d", &r, &g, &b) == 3) {
       led_manual = true;
