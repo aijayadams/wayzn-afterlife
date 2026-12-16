@@ -82,6 +82,8 @@ open too. Its firmware is [firmware/control](firmware/control/) (not the Phase A
 The board has two radios: the C5's Wi-Fi and an ESP32-H2 for Thread. Phase B will answer on both,
 at the same time:
 
+![Two ways to control a Phase B door. Everyday, Matter over Thread: a Matter controller (Home Assistant, tested; Apple or Google Home in principle) talks Matter to a Thread border router, which reaches the board's ESP32-H2 Thread radio; it carries open, close, stop, the position or unknown, and dog in the doorway. Everything, Wi-Fi: Home Assistant with the wayzn integration talks to the ESP32-C5 over the local HTTP API; it carries settings, calibration, detector levels, fault detail, diagnostics and logs. Both paths reach the C5's door logic, which applies the same rules to both: open is never refused.](docs/control-paths.svg)
+
 | | **Matter over Thread** | **Wi-Fi: local API + Home Assistant integration** |
 |---|---|---|
 | For | Everyday use: open, close, stop, where the door is (or "unknown"), dog in the doorway | Everything: all settings, calibration, the detector's levels, fault detail, diagnostics, logs |

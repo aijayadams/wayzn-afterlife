@@ -61,6 +61,8 @@ Dropped: the imp module, the STM32, J105.
 
 The door answers on two paths at once (plan, 2026-12-15; the Matter side tested with a simulated door):
 
+![Two ways to control a Phase B door. Everyday, Matter over Thread: a Matter controller (Home Assistant, tested; Apple or Google Home in principle) talks Matter to a Thread border router, which reaches the board's ESP32-H2 Thread radio; it carries open, close, stop, the position or unknown, and dog in the doorway. Everything, Wi-Fi: Home Assistant with the wayzn integration talks to the ESP32-C5 over the local HTTP API; it carries settings, calibration, detector levels, fault detail, diagnostics and logs. Both paths reach the C5's door logic, which applies the same rules to both: open is never refused.](control-paths.svg)
+
 - **Wi-Fi (C5): the local HTTP API and the `wayzn` Home Assistant integration,** carried over from Phase A
   ([API.md](API.md)). Everything goes through it: settings, calibration, the detector's levels, fault detail,
   diagnostics and logs. Door-specific values stay settings, never constants (AGENTS.md).

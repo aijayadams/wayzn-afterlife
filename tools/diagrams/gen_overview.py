@@ -1,5 +1,6 @@
 """Generate the README diagrams: docs/before-after.svg (original -> Phase A -> Phase B), docs/presence.svg,
-docs/left-behind-heat.svg (the residue rule) and docs/bringup-status.svg (Phase B board, block by block).
+docs/left-behind-heat.svg (the residue rule), docs/bringup-status.svg (Phase B board, block by block) and
+docs/control-paths.svg (Phase B: Matter over Thread and Wi-Fi with the integration).
 
 Usage: python3 tools/diagrams/gen_overview.py docs/
 """
@@ -329,3 +330,129 @@ for (fill, stroke, col), lab in ((OK, "working on the bench"), (NEXT, "not teste
     lx += 240
 b.save("bringup-status.svg")
 print("ok")
+
+# --------------------------------------------------------------------------------------- control paths (Phase B)
+# Two lanes, one per radio: Matter over Thread (everyday control) and Wi-Fi + the integration (everything).
+# Icons are drawn here, not the Matter/Thread/Wi-Fi logos: those are certification marks, and this board isn't
+# certified.
+TH = ("#eef2ff", "#4f46e5", "#312e81", "#4338ca")   # Thread / Matter lane
+WF = ("#e0f2fe", "#0284c7", "#0c4a6e", "#0369a1")   # Wi-Fi lane
+OURS = STYLE["ours"]
+
+
+def icon_wifi(s, x, y, r, col):
+    """Wi-Fi fan: a dot and three arcs opening upwards, centred on (x, y) at the dot."""
+    for k in (1, 2, 3):
+        rr = r * k / 3
+        a = math.radians(45)
+        s.add(f'<path d="M {x - rr * math.sin(a):.1f} {y - rr * math.cos(a):.1f} A {rr:.1f} {rr:.1f} 0 0 1 '
+              f'{x + rr * math.sin(a):.1f} {y - rr * math.cos(a):.1f}" fill="none" stroke="{col}" '
+              f'stroke-width="{max(2.5, r / 9):.1f}" stroke-linecap="round"/>')
+    s.add(f'<circle cx="{x}" cy="{y}" r="{max(2.5, r / 9):.1f}" fill="{col}"/>')
+
+
+def icon_mesh(s, x, y, r, col):
+    """A mesh: six nodes on a hexagon around a centre node, all linked."""
+    pts = [(x + r * math.cos(math.radians(60 * i - 90)), y + r * math.sin(math.radians(60 * i - 90))) for i in range(6)]
+    for i, (px, py) in enumerate(pts):
+        qx, qy = pts[(i + 1) % 6]
+        s.add(f'<line x1="{px:.1f}" y1="{py:.1f}" x2="{qx:.1f}" y2="{qy:.1f}" stroke="{col}" stroke-width="2" opacity=".55"/>')
+        s.add(f'<line x1="{x}" y1="{y}" x2="{px:.1f}" y2="{py:.1f}" stroke="{col}" stroke-width="2" opacity=".55"/>')
+    for px, py in pts:
+        s.add(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="{r / 4.2:.1f}" fill="#ffffff" stroke="{col}" stroke-width="2.2"/>')
+    s.add(f'<circle cx="{x}" cy="{y}" r="{r / 3.4:.1f}" fill="{col}"/>')
+
+
+def icon_phone(s, x, y, h, col):
+    w = h * 0.55
+    s.rect(x - w / 2, y - h / 2, w, h, "#ffffff", col, rx=h / 7, sw=2.4)
+    s.add(f'<line x1="{x - w / 6:.1f}" y1="{y - h / 2 + h / 9:.1f}" x2="{x + w / 6:.1f}" y2="{y - h / 2 + h / 9:.1f}" '
+          f'stroke="{col}" stroke-width="2.4" stroke-linecap="round"/>')
+    s.add(f'<circle cx="{x}" cy="{y + h / 2 - h / 8:.1f}" r="{h / 22:.1f}" fill="{col}"/>')
+
+
+def icon_house(s, x, y, w, col):
+    h = w * 0.8
+    s.add(f'<path d="M {x - w / 2:.1f} {y - h * .05:.1f} L {x:.1f} {y - h / 2:.1f} L {x + w / 2:.1f} {y - h * .05:.1f}" '
+          f'fill="none" stroke="{col}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>')
+    s.rect(x - w * .36, y - h * .14, w * .72, h * .62, "#ffffff", col, rx=3, sw=2.6)
+    s.rect(x - w * .1, y + h * .14, w * .2, h * .34, col, col, rx=2, sw=0)
+
+
+def icon_chip(s, x, y, w, col):
+    s.rect(x - w / 2, y - w / 2, w, w, "#ffffff", col, rx=4, sw=2.4)
+    for k in (-1, 0, 1):
+        o = k * w / 4
+        for x1, y1, x2, y2 in ((x + o, y - w / 2, x + o, y - w / 2 - 6), (x + o, y + w / 2, x + o, y + w / 2 + 6),
+                               (x - w / 2, y + o, x - w / 2 - 6, y + o), (x + w / 2, y + o, x + w / 2 + 6, y + o)):
+            s.add(f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" stroke="{col}" stroke-width="2.4" '
+                  f'stroke-linecap="round"/>')
+
+
+def card(s, x, y, w, h, sty, title, sub, icon=None):
+    fill, stroke, col, subcol = sty
+    s.rect(x, y, w, h, fill, stroke, rx=16, sw=2)
+    tx = x + (92 if icon else w / 2)
+    anchor = "start" if icon else "middle"
+    if icon:
+        icon(x + 48, y + h / 2)
+    s.text(tx, y + h / 2 - (6 if sub else -6), title, 19, col, anchor, "bold")
+    for i, line in enumerate(sub.split("\n") if sub else []):
+        s.text(tx, y + h / 2 + 18 + 17 * i, line, 13.5, subcol, anchor)
+
+
+def pill(s, x, y, label, sty, icon=None):
+    fill, stroke, col, _ = sty
+    w = 7.6 * len(label) + (58 if icon else 30)
+    s.rect(x - w / 2, y - 17, w, 34, "#ffffff", stroke, rx=17, sw=2)
+    if icon:
+        icon(x - w / 2 + 22, y)
+    s.text(x - w / 2 + (40 if icon else 15), y + 5, label, 14, col, "start", "bold")
+
+
+def chips(s, x, y, items, sty):
+    fill, stroke, col, _ = sty
+    for it in items:
+        w = 7.3 * len(it) + 22
+        s.rect(x, y, w, 28, fill, "none", rx=14, sw=0)
+        s.text(x + w / 2, y + 19, it, 13, col, weight="bold")
+        x += w + 8
+
+
+c = Svg(1240, 600, "Two ways to control a Phase B door: Matter over Thread, and Wi-Fi with the integration")
+c.rect(0, 0, 1240, 600, "#ffffff", rx=0)
+# lane labels
+c.text(40, 44, "EVERYDAY", 12.5, TH[1], "start", "bold", 'letter-spacing="1.5"')
+c.text(40, 64, "Matter over Thread", 22, TH[2], "start", "bold")
+c.text(40, 330, "EVERYTHING", 12.5, WF[1], "start", "bold", 'letter-spacing="1.5"')
+c.text(40, 350, "Wi-Fi: local API + Home Assistant integration", 22, WF[2], "start", "bold")
+
+# the board, on the right
+bx, by, bw, bh = 890, 30, 320, 540
+c.rect(bx, by, bw, bh, "#f0fdfa", OURS[1], rx=20, sw=2, extra='stroke-dasharray="6 5"')
+c.text(bx + 18, by + 28, "our control board", 13, OURS[2], "start", "bold")
+card(c, bx + 24, 110, bw - 48, 104, OURS, "ESP32-H2", "Thread radio", lambda x, y: icon_chip(c, x, y, 34, OURS[1]))
+card(c, bx + 24, 380, bw - 48, 118, OURS, "ESP32-C5", "door logic · motor\nWi-Fi radio", lambda x, y: icon_chip(c, x, y, 34, OURS[1]))
+arrow(c, bx + bw / 2, 222, bx + bw / 2, 372, OURS[1], 3)
+c.text(bx + bw / 2 + 12, 302, "same rules on", 12.5, OURS[3], "start")
+c.text(bx + bw / 2 + 12, 318, "both paths:", 12.5, OURS[3], "start")
+c.text(bx + bw / 2 + 12, 334, "open is never refused", 12.5, OURS[3], "start", "bold")
+
+# Thread lane
+card(c, 40, 100, 300, 124, TH, "Matter controller", "Home Assistant (tested)\nApple, Google Home (in principle)",
+     lambda x, y: icon_phone(c, x, y, 46, TH[1]))
+card(c, 450, 110, 290, 104, TH, "Border router", "Thread ↔ your network\ne.g. Apple TV, HomePod, Nest",
+     lambda x, y: icon_mesh(c, x, y, 22, TH[1]))
+arrow(c, 346, 162, 444, 162, TH[1], 3)
+arrow(c, 746, 162, bx + 18, 162, TH[1], 3)
+pill(c, 395, 162, "Matter", TH)
+pill(c, 818, 162, "Thread", TH, lambda x, y: icon_mesh(c, x, y, 9, TH[1]))
+chips(c, 40, 244, ["open", "close", "stop", "position, or unknown", "dog in the doorway"], TH)
+
+# Wi-Fi lane
+card(c, 40, 388, 300, 124, WF, "Home Assistant", "+ the wayzn integration\nover the local HTTP API",
+     lambda x, y: icon_house(c, x, y + 4, 46, WF[1]))
+arrow(c, 346, 450, bx + 18, 450, WF[1], 3)
+pill(c, 615, 450, "Wi-Fi · local API", WF, lambda x, y: icon_wifi(c, x, y + 7, 15, WF[1]))
+chips(c, 40, 532, ["settings", "calibration", "detector levels", "fault detail", "diagnostics", "logs"], WF)
+c.save("control-paths.svg")
