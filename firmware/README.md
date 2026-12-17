@@ -42,5 +42,5 @@ host-buildable headers on purpose. What Phase A delegates to the STM32 (the moto
 stall and force limits) Phase B has to do itself; see
 [docs/CONTROL-BOARD.md](../docs/CONTROL-BOARD.md).
 
-Both read Wi-Fi and passwords from `tools/uart-sniffer/secrets.ini` (gitignored; copy the
+Both read Wi-Fi and passwords from `secrets.ini` at the top of the repo (gitignored; copy the
 `.example`), and both update over Wi-Fi after the first flash.

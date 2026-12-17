@@ -12,7 +12,8 @@ __pycache__/
 .pio/
 tools/uart-sniffer/platformio-device-monitor-*.log
 
-# Local secrets (Wi-Fi / OTA passwords)
+# Local secrets (Wi-Fi, OTA password, API token). The second line is where the file used to live.
+/secrets.ini
 tools/uart-sniffer/secrets.ini
 
 # Phone photos keep GPS and device metadata: never commit originals (strip first)

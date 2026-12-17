@@ -120,7 +120,7 @@ flowchart TB
   line as RFC 5424 syslog over UDP ([firmware/brain/README.md](../firmware/brain/README.md)).
 
 Secrets (Wi-Fi, OTA, API token, syslog host) live only in a gitignored `secrets.ini`
-(template: [tools/uart-sniffer/secrets.ini.example](../tools/uart-sniffer/secrets.ini.example)).
+(template: [secrets.ini.example](../secrets.ini.example), at the top of the repo).
 
 ## Wiring the ESP32
 

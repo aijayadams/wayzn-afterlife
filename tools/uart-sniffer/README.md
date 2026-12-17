@@ -95,7 +95,7 @@ commands can be sent during a capture: `echo '> version' >> FILE`.
 Same as `esp32dev-host` (STM transmit, `arm`/`disarm`, safe list), without I2C sniffing,
 plus Wi-Fi, a telnet console and OTA updates. See `src/net.h`.
 
-1. `cp secrets.ini.example secrets.ini` and fill in the Wi-Fi and an OTA password
+1. At the top of the repo, `cp secrets.ini.example secrets.ini` and fill in the Wi-Fi and an OTA password
    (secrets.ini is gitignored).
 2. First flash over USB: `pio run -e esp32dev-net -t upload`
 3. After that, over Wi-Fi: `pio run -e esp32dev-net-ota -t upload` (hostname `wayzn-esp.local`).

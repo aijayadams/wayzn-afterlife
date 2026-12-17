@@ -15,14 +15,14 @@
 CMD is any shell command that sends one command to the device through your controller, e.g. a Home Assistant
 service call. Keep it out of this repo: it names your own hosts and tokens.
 
-The C5's console token comes from tools/uart-sniffer/secrets.ini (api_token); --host defaults to the C5's
+The C5's console token comes from secrets.ini at the top of the repo (api_token); --host defaults to the C5's
 mDNS name. Pairing codes are Matter's test values (passcode 20202021, discriminator 3840) until the firmware
 gets its own.
 """
 import argparse, configparser, os, re, socket, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SECRETS = os.path.join(HERE, '..', 'uart-sniffer', 'secrets.ini')
+SECRETS = os.path.join(HERE, '..', '..', 'secrets.ini')
 TEST_QR, TEST_MANUAL = 'MT:Y.K9042C00KA0648G00', '3497-011-2332'
 
 # Pairing milestones: (label, pattern). Logged once each, in the order they happen.

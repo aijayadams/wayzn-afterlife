@@ -21,7 +21,7 @@
 #include "esp32-hal-periman.h"
 
 #ifndef WIFI_SSID
-#error "WIFI_SSID not set: copy tools/uart-sniffer/secrets.ini.example to secrets.ini"
+#error "WIFI_SSID not set: copy secrets.ini.example to secrets.ini (top of the repo)"
 #endif
 
 namespace pin {  // hardware/control-board/design.py (U1)

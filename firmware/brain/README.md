@@ -29,7 +29,7 @@ its shell and reads the Grid-EYE. Principles: AGENTS.md. STM details: docs/STM-F
   detector) and `presence.h`, the original detector, kept for historical replays only (not built
   into the firmware).
 
-Build: `pio run -e brain -t upload` (USB) or `pio run -e brain-ota -t upload` (Wi-Fi), with `tools/uart-sniffer/secrets.ini` filled in from
+Build: `pio run -e brain -t upload` (USB) or `pio run -e brain-ota -t upload` (Wi-Fi), with `secrets.ini` (top of the repo) filled in from
 `secrets.ini.example` (Wi-Fi, OTA password, API token, optional syslog host).
 
 Behaviour:

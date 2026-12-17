@@ -51,10 +51,10 @@ into the firmware from a file that git ignores:
 ```
 git clone https://github.com/aijayadams/wayzn-afterlife
 cd wayzn-afterlife
-cp tools/uart-sniffer/secrets.ini.example tools/uart-sniffer/secrets.ini
+cp secrets.ini.example secrets.ini
 ```
 
-Edit `tools/uart-sniffer/secrets.ini`: your Wi-Fi name and password, an update password and a long random
+Edit `secrets.ini`: your Wi-Fi name and password, an update password and a long random
 API token.
 
 **2. Build and flash over USB,** before the ESP32 is wired to the door:

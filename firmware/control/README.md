@@ -9,4 +9,4 @@ the motor driver held off. The commands, every check and its result are in
 [docs/CONTROL-BOARD-BRINGUP.md](../../docs/CONTROL-BOARD-BRINGUP.md).
 
 Build: `pio run -e control`; over Wi-Fi: `pio run -e control-ota -t upload`. Wi-Fi and passwords
-come from `tools/uart-sniffer/secrets.ini` (gitignored; copy the `.example`).
+come from `secrets.ini` at the top of the repo (gitignored; copy the `.example`).

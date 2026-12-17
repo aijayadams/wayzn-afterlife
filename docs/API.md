@@ -2,7 +2,7 @@
 
 Served by the door's ESP32 (`firmware/brain/src/api.h`) on port 80, LAN only, plain HTTP.
 mDNS service `_wayzn-brain._tcp`, host `wayzn-esp.local`. Every request needs
-`Authorization: Bearer <api_token>` (from `tools/uart-sniffer/secrets.ini`, gitignored);
+`Authorization: Bearer <api_token>` (from `secrets.ini` at the top of the repo, gitignored);
 otherwise `401`.
 
 ## From a web page

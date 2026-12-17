@@ -62,7 +62,7 @@ The door is in service with dogs using it. These rules apply to every session th
   `c++ -std=c++17 -O2 -I src test/detector_test.cpp -o /tmp/detector_test && /tmp/detector_test` (the
   detector against the committed camera-labelled captures) and
   `c++ -std=c++17 -O2 -I src test/host_test.cpp -o /tmp/host_test && /tmp/host_test [capture.log ...]`.
-- **Build and flash** (from `firmware/brain`, `tools/uart-sniffer/secrets.ini` filled in from the example):
+- **Build and flash** (from `firmware/brain`, `secrets.ini` at the top of the repo, filled in from `secrets.ini.example`):
   `pio run -e brain` builds; `pio run -e brain-ota -t upload --upload-port <door-address>` flashes over
   Wi-Fi (the default port is `wayzn-esp.local`).
 - **Console:** `nc <door-address> 23`, first line `auth <api_token>`, then `?` for the commands:

@@ -34,7 +34,7 @@
 #endif
 
 #ifndef WIFI_SSID
-#error "WIFI_SSID not set: copy secrets.ini.example to secrets.ini"
+#error "WIFI_SSID not set: copy secrets.ini.example to secrets.ini (top of the repo)"
 #endif
 #ifndef HOSTNAME
 #define HOSTNAME "wayzn-esp"
