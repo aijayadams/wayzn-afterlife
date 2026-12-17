@@ -5,6 +5,20 @@ mDNS service `_wayzn-brain._tcp`, host `wayzn-esp.local`. Every request needs
 `Authorization: Bearer <api_token>` (from `tools/uart-sniffer/secrets.ini`, gitignored);
 otherwise `401`.
 
+## From a web page
+
+**[aijayadams.github.io/wayzn-afterlife/door](https://aijayadams.github.io/wayzn-afterlife/door/)** is a control page
+for the door: open, close, stop, auto open, the sensors, the settings and a recalibrate button. It is one HTML
+file ([tools/door-app](../tools/door-app/index.html)) that talks to this API from your browser. The door's
+address and token are kept in that browser and sent only to the door. Add `?demo` to try it on a simulated door.
+
+- The firmware answers a browser's cross-origin check: every reply carries `Access-Control-Allow-Origin: *`,
+  and an `OPTIONS` request to any path gets `204` saying that `GET` and `POST` with the `Authorization` and
+  `Content-Type` headers are allowed. The token is still required for everything else.
+- The page is served over HTTPS and the door speaks plain HTTP. Chrome and Edge (142 or later) allow that for
+  a device on your own network, after asking for the "local network" permission. Safari and Firefox block
+  it; there, save the page and open the saved copy.
+
 In Home Assistant, the [`wayzn`](https://github.com/aijayadams/wayzn) integration's local mode turns this
 API into a door with its controls, sensors and settings:
 

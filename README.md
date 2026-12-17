@@ -81,6 +81,9 @@ curl -H "Authorization: Bearer <your api token>" http://wayzn-esp.local/api/stat
 *Local (wayzn-brain on the door)* and give it the door's address and the API token. Travel, open width,
 hold time and the detector's thresholds are settings there ([what each one does](docs/API.md)).
 
+No Home Assistant? The [door control page](https://aijayadams.github.io/wayzn-afterlife/door/) does the same
+from a browser on your network ([how](docs/API.md#from-a-web-page)).
+
 **Later updates go over Wi-Fi,** with the door still:
 
 ```

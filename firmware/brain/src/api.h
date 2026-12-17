@@ -92,8 +92,14 @@ static void release() {
 }
 
 // HTTP side (net task) -------------------------------------------------------
+// A web page served from somewhere else (docs/API.md, "From a web page") may call the API: the browser asks
+// first (an OPTIONS "preflight", which carries no token) and then wants this header on every reply. The token
+// is still what lets a request in.
+static void cors() { web->sendHeader("Access-Control-Allow-Origin", "*"); }
+
 static bool authorized() {
   static const String want = String("Bearer ") + API_TOKEN;
+  cors();
   if (web->header("Authorization") == want) return true;
   n_denied++;
   web->send(401, "application/json", "{\"ok\":false,\"reason\":\"unauthorized\"}");
@@ -193,7 +199,18 @@ static void begin() {
     else if (b.indexOf("\"on\":false") >= 0) handleCmd(CMD_AUTO, false);
     else if (authorized()) web->send(400, "application/json", "{\"ok\":false,\"reason\":\"body must be {\\\"on\\\":true|false}\"}");
   });
-  web->onNotFound([] { web->send(404, "application/json", "{\"ok\":false,\"reason\":\"not found\"}"); });
+  web->onNotFound([] {
+    cors();
+    if (web->method() == HTTP_OPTIONS) {  // a browser's preflight: say what a page may send, nothing else
+      web->sendHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+      web->sendHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+      web->sendHeader("Access-Control-Allow-Private-Network", "true");
+      web->sendHeader("Access-Control-Max-Age", "600");
+      web->send(204);
+      return;
+    }
+    web->send(404, "application/json", "{\"ok\":false,\"reason\":\"not found\"}");
+  });
   web->begin();
   MDNS.addService("wayzn-brain", "tcp", 80);
 }
