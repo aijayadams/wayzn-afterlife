@@ -10,9 +10,11 @@ its control board decides when it moves. The rest of the door needs no cloud: th
 controller and the thermal sensor that sees the dog. This project replaces the cloud module, so the door
 answers on your own network instead:
 
-- **Wi-Fi:** a local HTTP [API](docs/API.md), and a Home Assistant
-  [integration](https://github.com/aijayadams/wayzn) built on it. Works today (Phase A).
-- **Thread:** Matter, for any Matter controller. On the bench (Phase B).
+- **Wi-Fi:** the door answers simple web requests on your home network (a local [API](docs/API.md)).
+  An [integration](https://github.com/aijayadams/wayzn) for Home Assistant, the open-source smart-home
+  hub, is built on it. Works today (Phase A).
+- **Thread:** a low-power radio network for smart-home devices. Over it the door speaks Matter, the
+  standard that Apple Home, Google Home and Home Assistant all understand. On the bench (Phase B).
 
 Questions and build help: [Discord](https://discord.gg/PcHCGrkvbK). Bugs:
 [issues](https://github.com/aijayadams/wayzn-afterlife/issues).
@@ -27,7 +29,7 @@ Questions and build help: [Discord](https://discord.gg/PcHCGrkvbK). Bugs:
 | | Phase A | Phase B |
 |---|---|---|
 | **What changes** | An ESP32 dev board is wired to Wayzn's control board and takes over from the cloud module | Wayzn's control board is replaced by an open one of the same size and connectors |
-| **Who runs the motor** | Wayzn's motor controller (STM32), with its firmware and force limit untouched | The new board's ESP32-C5, through a driver that caps the current at 1.1 A in hardware |
+| **Who runs the motor** | Wayzn's own motor controller chip, with its firmware and force limit untouched | The new board's ESP32-C5, through a driver that caps the current at 1.1 A in hardware |
 | **Wayzn parts it needs** | A working Wayzn control board | Only the door itself: motor, encoder, thermal sensor, case |
 | **Controlled by** | Home Assistant, or anything that speaks the local HTTP [API](docs/API.md), over Wi-Fi | The same, plus Matter over Thread for everyday open and close |
 | **To build one** | An ESP32 dev board, seven wires and a jumper | A PCB to order and assemble |
@@ -42,9 +44,14 @@ know its state, and anything unexpected leaves it open, so a dog is never locked
 
 ## Getting started with Phase A
 
-You need a classic ESP32 dev board (DevKitC, WROOM-32: PlatformIO's `esp32dev`), a soldering iron, thin
-wire and [PlatformIO](https://platformio.org/install/cli). The door's case is a friction fit and opens
-without tools. Allow an evening.
+You need:
+
+- an ESP32 dev board, the classic kind sold as "DevKitC" or "WROOM-32" (a few dollars)
+- a soldering iron and thin wire, and some practice soldering to small pads
+- a computer with [PlatformIO](https://platformio.org/install/cli), the free tool that builds the firmware
+  and loads it onto the ESP32
+
+The door's case is a friction fit and opens without tools. Allow an evening.
 
 **1. Get the code and fill in your settings.** Wi-Fi, the update password and the API token are built
 into the firmware from a file that git ignores:
