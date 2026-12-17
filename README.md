@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/images/logo.png" width="140" alt="Wayzn Afterlife logo: a sliding dog door with a gold paw print and a halo above it"></p>
+<p align="center"><img src="docs/images/logo.svg#gh-light-mode-only" height="150" alt="Wayzn Afterlife logo: a sliding dog door with a gold paw print and a halo above it"><img src="docs/images/logo-dark.svg#gh-dark-mode-only" height="150" alt="Wayzn Afterlife logo: a sliding dog door with a gold paw print and a halo above it"></p>
 
 # wayzn-afterlife
 
