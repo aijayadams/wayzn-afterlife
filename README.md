@@ -43,7 +43,8 @@ You need:
 - a computer with [PlatformIO](https://platformio.org/install/cli), the free tool that builds the firmware
   and loads it onto the ESP32
 
-The door's case is a friction fit and opens without tools. Allow an evening.
+Opening the case varies from door to door. Some are a friction fit and come apart by hand; others are
+glued and take patience and a prying tool. Allow an evening, more if yours is glued.
 
 **1. Get the code and fill in your settings.** Wi-Fi, the update password and the API token are built
 into the firmware from a file that git ignores:
