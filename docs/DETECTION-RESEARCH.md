@@ -13,10 +13,8 @@ Tags: **verified** = measured on the dataset below; **inferred** = interpretatio
 
 ## In short
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="presence-dark.svg">
-  <img src="presence.svg" alt="An 8x8 thermal view with a dog shows up as a few warm pixels. &quot;Presence&quot; opens the door; the more sensitive &quot;occupied&quot; level means the door never closes on anything in the doorway.">
-</picture>
+<img src="presence.svg#gh-light-mode-only" alt="An 8x8 thermal view with a dog shows up as a few warm pixels. &quot;Presence&quot; opens the door; the more sensitive &quot;occupied&quot; level means the door never closes on anything in the doorway.">
+<img src="presence-dark.svg#gh-dark-mode-only" alt="An 8x8 thermal view with a dog shows up as a few warm pixels. &quot;Presence&quot; opens the door; the more sensitive &quot;occupied&quot; level means the door never closes on anything in the doorway.">
 
 - **Every pixel learns its own background and noise,** so a dog shows up even when it warms one pixel at
   the edge of the view.
@@ -28,10 +26,8 @@ Tags: **verified** = measured on the dataset below; **inferred** = interpretatio
   changed for 90 s now counts for nothing, unless it ever reached the level of a body
   ([section 7](#7-residue-warmth-a-dog-leaves-behind-verified-on-21-labelled-captures)).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="left-behind-heat-dark.svg">
-  <img src="left-behind-heat.svg" alt="Two charts of one pixel's warmth over time. Left, the dog has gone: a faint warm patch stays just above the occupied level, unchanged for 90 s, then is let go and counts for nothing; when a dog steps back onto the spot the warmth jumps above the body level and it is occupied at once. Right, a dog lying perfectly still: its warmth reached the body level, so it is never let go however still it lies.">
-</picture>
+<img src="left-behind-heat.svg#gh-light-mode-only" alt="Two charts of one pixel's warmth over time. Left, the dog has gone: a faint warm patch stays just above the occupied level, unchanged for 90 s, then is let go and counts for nothing; when a dog steps back onto the spot the warmth jumps above the body level and it is occupied at once. Right, a dog lying perfectly still: its warmth reached the body level, so it is never let go however still it lies.">
+<img src="left-behind-heat-dark.svg#gh-dark-mode-only" alt="Two charts of one pixel's warmth over time. Left, the dog has gone: a faint warm patch stays just above the occupied level, unchanged for 90 s, then is let go and counts for nothing; when a dog steps back onto the spot the warmth jumps above the body level and it is occupied at once. Right, a dog lying perfectly still: its warmth reached the body level, so it is never let go however still it lies.">
 
 ## Dataset
 

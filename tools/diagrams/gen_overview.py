@@ -62,7 +62,7 @@ class Svg:
                  f'font-weight="{weight}" {extra}>{esc(s)}</text>')
 
     def save(self, name, keep=()):
-        """Write name and its dark twin, name-dark.svg (the README picks one by colour scheme). The dark one is
+        """Write name and its dark twin, name-dark.svg (the docs show the one that matches the GitHub theme). The dark one is
         the same drawing with every colour's lightness flipped; colours in `keep` stay (a drawn circuit board)."""
         self.add("</svg>")
         light = "\n".join(self.o)

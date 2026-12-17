@@ -3,7 +3,7 @@ photos/2026-11-20_bench_stm-imp-connectors.jpeg (coordinates in that photo's 140
 pitch is 35 px, so 1 px ~ 0.073 mm), with the ESP32 connections.
 
 Usage: python3 tools/wiring/gen_wiring.py docs/wiring.svg
-Also writes docs/wiring-dark.svg, the same drawing on a dark page (the docs pick one by colour scheme): the
+Also writes docs/wiring-dark.svg, the same drawing on a dark page (the docs show the one that matches the reader's GitHub theme): the
 board and wires keep their colours, the page and the text around them change."""
 import subprocess
 import sys
