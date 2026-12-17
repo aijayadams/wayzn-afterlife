@@ -137,6 +137,3 @@ To build the firmware: [firmware/README.md](firmware/README.md). To build the bo
 | `hardware/carrier/` | A | A plug-in PCB for the Phase A ESP32. Parked, since the wiring works |
 | `tools/` | A, B | Probing tools (UART and I2C sniffers, SWD dump, power test, Ghidra scripts) and the diagram generators |
 | `captures/`, `photos/` | | Raw logs the docs cite; board photos and scans |
-
-Wayzn's own STM32 firmware isn't published here. [tools/swd-dump](tools/swd-dump/) reads your board's
-copy if you want one.
