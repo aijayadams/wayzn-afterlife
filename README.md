@@ -1,6 +1,11 @@
+<p align="center"><img src="docs/images/logo.png" width="140" alt="Wayzn Afterlife logo: a sliding dog door with a gold paw print and a halo above it"></p>
+
 # wayzn-afterlife
 
 **Your Wayzn dog door doesn't have to die with the cloud, and it can come back better.**
+
+> **Questions, build help, or just want to talk doors?** Join us on **[Discord](https://discord.gg/PcHCGrkvbK)**.
+> [Issues](https://github.com/aijayadams/wayzn-afterlife/issues) are for bugs.
 
 Wayzn is shutting its service down in March 2027. The door itself is a good machine: a
 strong motor, a careful motor controller and a thermal sensor that sees your dog. Only its
@@ -141,6 +146,10 @@ your board's copy if you want one.
 
 ## Join in
 
-Own a Wayzn door? [Open an issue](https://github.com/aijayadams/wayzn-afterlife/issues)
-with questions, your board's revision, photos or ideas. Every door that keeps running is a
-win.
+Own a Wayzn door? Come and talk about it on **[Discord](https://discord.gg/PcHCGrkvbK)**: questions,
+build help, photos and ideas.
+
+[Issues](https://github.com/aijayadams/wayzn-afterlife/issues) are for bugs in the
+firmware or the board design: what you saw, and how to make it happen again.
+
+**[Join the Discord](https://discord.gg/PcHCGrkvbK)** and say hi. Every door that keeps running is a win.
