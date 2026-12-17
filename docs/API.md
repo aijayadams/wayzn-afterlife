@@ -5,6 +5,11 @@ mDNS service `_wayzn-brain._tcp`, host `wayzn-esp.local`. Every request needs
 `Authorization: Bearer <api_token>` (from `tools/uart-sniffer/secrets.ini`, gitignored);
 otherwise `401`.
 
+In Home Assistant, the [`wayzn`](https://github.com/aijayadams/wayzn) integration's local mode turns this
+API into a door with its controls, sensors and settings:
+
+<p align="center"><img src="images/ha-controls.png" width="380" alt="The door in Home Assistant. Controls: open and close, auto open, clear fault. Sensors: fault, obstruction, presence. Configuration: auto close, expected travel, hold open time, obstruction detection, occupied threshold, open position in inches, presence threshold. Diagnostic: last move effort, travel"></p>
+
 | Request | Reply | Notes |
 |---|---|---|
 | `GET /api/status` | `200` JSON, below | |

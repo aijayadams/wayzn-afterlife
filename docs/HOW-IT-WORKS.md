@@ -124,7 +124,10 @@ Secrets (Wi-Fi, OTA, API token, syslog host) live only in a gitignored `secrets.
 
 ## Wiring the ESP32
 
-![Wiring the ESP32 to the Wayzn board](wiring.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="wiring-dark.svg">
+  <img src="wiring.svg" alt="Wiring the ESP32 to the Wayzn board">
+</picture>
 
 | ESP32 | Board | Why |
 |---|---|---|

@@ -203,27 +203,35 @@
 <text x="380" y="353" font-size="14" fill="#0f172a" font-weight="normal" text-anchor="end">top-right pad to bottom-left pad,</text>
 <text x="380" y="371" font-size="14" fill="#0f172a" font-weight="normal" text-anchor="end">holds the imp in reset</text>
 <text x="-20" y="930" font-size="20" font-weight="bold" fill="#0f172a">Connections</text>
+<line x1="-15" y1="957" x2="25" y2="957" stroke="#f8fafc" stroke-width="9" stroke-linecap="round"/>
 <line x1="-15" y1="957" x2="25" y2="957" stroke="#e11d48" stroke-width="6" stroke-linecap="round"/>
 <text x="40" y="962" font-size="15" fill="#0f172a" text-anchor="start" font-weight="bold">jumper</text>
 <text x="140" y="962" font-size="15" fill="#1e293b" text-anchor="start" font-weight="normal">IMP_RST (SW1): top-right pad to bottom-left pad, on the board — holds the imp004m in reset so it never drives the bus</text>
+<line x1="-15" y1="985" x2="25" y2="985" stroke="#f8fafc" stroke-width="9" stroke-linecap="round"/>
 <line x1="-15" y1="985" x2="25" y2="985" stroke="#f97316" stroke-width="6" stroke-linecap="round"/>
 <text x="40" y="990" font-size="15" fill="#0f172a" text-anchor="start" font-weight="bold">GPIO27</text>
 <text x="140" y="990" font-size="15" fill="#1e293b" text-anchor="start" font-weight="normal">SW300 top-right pad = STM32 NRST</text>
+<line x1="-15" y1="1013" x2="25" y2="1013" stroke="#f8fafc" stroke-width="9" stroke-linecap="round"/>
 <line x1="-15" y1="1013" x2="25" y2="1013" stroke="#eab308" stroke-width="6" stroke-linecap="round"/>
 <text x="40" y="1018" font-size="15" fill="#0f172a" text-anchor="start" font-weight="bold">GPIO22</text>
 <text x="140" y="1018" font-size="15" fill="#1e293b" text-anchor="start" font-weight="normal">TP2 = I2C SDA (DATA)</text>
+<line x1="-15" y1="1041" x2="25" y2="1041" stroke="#f8fafc" stroke-width="9" stroke-linecap="round"/>
 <line x1="-15" y1="1041" x2="25" y2="1041" stroke="#a855f7" stroke-width="6" stroke-linecap="round"/>
 <text x="40" y="1046" font-size="15" fill="#0f172a" text-anchor="start" font-weight="bold">GPIO21</text>
 <text x="140" y="1046" font-size="15" fill="#1e293b" text-anchor="start" font-weight="normal">TP1 = I2C SCL</text>
+<line x1="-15" y1="1069" x2="25" y2="1069" stroke="#f8fafc" stroke-width="9" stroke-linecap="round"/>
 <line x1="-15" y1="1069" x2="25" y2="1069" stroke="#dc2626" stroke-width="6" stroke-linecap="round"/>
 <text x="40" y="1074" font-size="15" fill="#0f172a" text-anchor="start" font-weight="bold">3V3</text>
 <text x="140" y="1074" font-size="15" fill="#1e293b" text-anchor="start" font-weight="normal">header 3V3 powers the ESP32</text>
+<line x1="-15" y1="1097" x2="25" y2="1097" stroke="#f8fafc" stroke-width="9" stroke-linecap="round"/>
 <line x1="-15" y1="1097" x2="25" y2="1097" stroke="#16a34a" stroke-width="6" stroke-linecap="round"/>
 <text x="40" y="1102" font-size="15" fill="#0f172a" text-anchor="start" font-weight="bold">GPIO26</text>
 <text x="140" y="1102" font-size="15" fill="#1e293b" text-anchor="start" font-weight="normal">header TX = STM32 TX, into the ESP32 (its UART RX)</text>
+<line x1="-15" y1="1125" x2="25" y2="1125" stroke="#f8fafc" stroke-width="9" stroke-linecap="round"/>
 <line x1="-15" y1="1125" x2="25" y2="1125" stroke="#2563eb" stroke-width="6" stroke-linecap="round"/>
 <text x="40" y="1130" font-size="15" fill="#0f172a" text-anchor="start" font-weight="bold">GPIO25</text>
 <text x="140" y="1130" font-size="15" fill="#1e293b" text-anchor="start" font-weight="normal">header RX = STM32 RX, driven by the ESP32 (its UART TX)</text>
+<line x1="-15" y1="1153" x2="25" y2="1153" stroke="#f8fafc" stroke-width="9" stroke-linecap="round"/>
 <line x1="-15" y1="1153" x2="25" y2="1153" stroke="#111827" stroke-width="6" stroke-linecap="round"/>
 <text x="40" y="1158" font-size="15" fill="#0f172a" text-anchor="start" font-weight="bold">GND</text>
 <text x="140" y="1158" font-size="15" fill="#1e293b" text-anchor="start" font-weight="normal">header GND</text>

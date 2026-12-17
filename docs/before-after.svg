@@ -56,8 +56,15 @@
 <text x="745.0" y="151" font-size="16" fill="#134e4a" text-anchor="middle" font-weight="bold" >Your home automation</text>
 <text x="745.0" y="170" font-size="12.5" fill="#115e59" text-anchor="middle" font-weight="normal" >e.g. Home Assistant, local API</text>
 <line x1="745.0" y1="182" x2="745.0" y2="304" stroke="#94a3b8" stroke-width="2" stroke-dasharray="3 5" stroke-linecap="round"/>
-<text x="759.0" y="251.0" font-size="12.5" fill="#64748b" text-anchor="start" font-weight="normal" font-style="italic">no cloud: local Wi-Fi</text>
+<text x="759.0" y="251.0" font-size="12.5" fill="#64748b" text-anchor="start" font-weight="normal" font-style="italic"> </text>
 <polygon points="740.0,303 750.0,303 745.0,311" fill="#94a3b8"/>
+<rect x="697.0" y="222.0" width="96.0" height="34" rx="17" fill="#ffffff" stroke="#0284c7" stroke-width="2" />
+<path d="M 715.5 242.5 A 5.0 5.0 0 0 1 722.5 242.5" fill="none" stroke="#0284c7" stroke-width="2.5" stroke-linecap="round"/>
+<path d="M 711.9 238.9 A 10.0 10.0 0 0 1 726.1 238.9" fill="none" stroke="#0284c7" stroke-width="2.5" stroke-linecap="round"/>
+<path d="M 708.4 235.4 A 15.0 15.0 0 0 1 729.6 235.4" fill="none" stroke="#0284c7" stroke-width="2.5" stroke-linecap="round"/>
+<circle cx="719.0" cy="246.0" r="2.5" fill="#0284c7"/>
+<text x="737.0" y="244.0" font-size="14" fill="#0c4a6e" text-anchor="start" font-weight="bold" >Wi-Fi</text>
+<text x="805.0" y="243.0" font-size="12.5" fill="#64748b" text-anchor="start" font-weight="normal" font-style="italic">local, no cloud</text>
 <rect x="615.0" y="312" width="260" height="54" rx="10" fill="#ccfbf1" stroke="#0f766e" stroke-width="2" />
 <text x="745.0" y="335" font-size="16" fill="#134e4a" text-anchor="middle" font-weight="bold" >ESP32 brain</text>
 <text x="745.0" y="354" font-size="12.5" fill="#115e59" text-anchor="middle" font-weight="normal" >replaces the imp</text>
@@ -84,9 +91,37 @@
 <text x="1115.0" y="151" font-size="16" fill="#134e4a" text-anchor="middle" font-weight="bold" >Your home automation</text>
 <text x="1115.0" y="170" font-size="12.5" fill="#115e59" text-anchor="middle" font-weight="normal" >Matter, or Home Assistant + API</text>
 <line x1="1115.0" y1="182" x2="1115.0" y2="304" stroke="#94a3b8" stroke-width="2" stroke-dasharray="3 5" stroke-linecap="round"/>
-<text x="1129.0" y="243.0" font-size="12.5" fill="#64748b" text-anchor="start" font-weight="normal" font-style="italic">no cloud: Thread</text>
-<text x="1129.0" y="259.0" font-size="12.5" fill="#64748b" text-anchor="start" font-weight="normal" font-style="italic">or local Wi-Fi</text>
+<text x="1129.0" y="251.0" font-size="12.5" fill="#64748b" text-anchor="start" font-weight="normal" font-style="italic"> </text>
 <polygon points="1110.0,303 1120.0,303 1115.0,311" fill="#94a3b8"/>
+<rect x="1008.2" y="222.0" width="103.6" height="34" rx="17" fill="#ffffff" stroke="#4f46e5" stroke-width="2" />
+<line x1="1030.2" y1="230.0" x2="1038.0" y2="234.5" stroke="#4f46e5" stroke-width="2" opacity=".55"/>
+<line x1="1030.2" y1="239.0" x2="1030.2" y2="230.0" stroke="#4f46e5" stroke-width="2" opacity=".55"/>
+<line x1="1038.0" y1="234.5" x2="1038.0" y2="243.5" stroke="#4f46e5" stroke-width="2" opacity=".55"/>
+<line x1="1030.2" y1="239.0" x2="1038.0" y2="234.5" stroke="#4f46e5" stroke-width="2" opacity=".55"/>
+<line x1="1038.0" y1="243.5" x2="1030.2" y2="248.0" stroke="#4f46e5" stroke-width="2" opacity=".55"/>
+<line x1="1030.2" y1="239.0" x2="1038.0" y2="243.5" stroke="#4f46e5" stroke-width="2" opacity=".55"/>
+<line x1="1030.2" y1="248.0" x2="1022.4" y2="243.5" stroke="#4f46e5" stroke-width="2" opacity=".55"/>
+<line x1="1030.2" y1="239.0" x2="1030.2" y2="248.0" stroke="#4f46e5" stroke-width="2" opacity=".55"/>
+<line x1="1022.4" y1="243.5" x2="1022.4" y2="234.5" stroke="#4f46e5" stroke-width="2" opacity=".55"/>
+<line x1="1030.2" y1="239.0" x2="1022.4" y2="243.5" stroke="#4f46e5" stroke-width="2" opacity=".55"/>
+<line x1="1022.4" y1="234.5" x2="1030.2" y2="230.0" stroke="#4f46e5" stroke-width="2" opacity=".55"/>
+<line x1="1030.2" y1="239.0" x2="1022.4" y2="234.5" stroke="#4f46e5" stroke-width="2" opacity=".55"/>
+<circle cx="1030.2" cy="230.0" r="2.1" fill="#ffffff" stroke="#4f46e5" stroke-width="2.2"/>
+<circle cx="1038.0" cy="234.5" r="2.1" fill="#ffffff" stroke="#4f46e5" stroke-width="2.2"/>
+<circle cx="1038.0" cy="243.5" r="2.1" fill="#ffffff" stroke="#4f46e5" stroke-width="2.2"/>
+<circle cx="1030.2" cy="248.0" r="2.1" fill="#ffffff" stroke="#4f46e5" stroke-width="2.2"/>
+<circle cx="1022.4" cy="243.5" r="2.1" fill="#ffffff" stroke="#4f46e5" stroke-width="2.2"/>
+<circle cx="1022.4" cy="234.5" r="2.1" fill="#ffffff" stroke="#4f46e5" stroke-width="2.2"/>
+<circle cx="1030.2" cy="239.0" r="2.6" fill="#4f46e5"/>
+<text x="1048.2" y="244.0" font-size="14" fill="#312e81" text-anchor="start" font-weight="bold" >Thread</text>
+<rect x="1122.0" y="222.0" width="96.0" height="34" rx="17" fill="#ffffff" stroke="#0284c7" stroke-width="2" />
+<path d="M 1140.5 242.5 A 5.0 5.0 0 0 1 1147.5 242.5" fill="none" stroke="#0284c7" stroke-width="2.5" stroke-linecap="round"/>
+<path d="M 1136.9 238.9 A 10.0 10.0 0 0 1 1151.1 238.9" fill="none" stroke="#0284c7" stroke-width="2.5" stroke-linecap="round"/>
+<path d="M 1133.4 235.4 A 15.0 15.0 0 0 1 1154.6 235.4" fill="none" stroke="#0284c7" stroke-width="2.5" stroke-linecap="round"/>
+<circle cx="1144.0" cy="246.0" r="2.5" fill="#0284c7"/>
+<text x="1162.0" y="244.0" font-size="14" fill="#0c4a6e" text-anchor="start" font-weight="bold" >Wi-Fi</text>
+<text x="1227.0" y="235.0" font-size="12.5" fill="#64748b" text-anchor="start" font-weight="normal" font-style="italic">local,</text>
+<text x="1227.0" y="251.0" font-size="12.5" fill="#64748b" text-anchor="start" font-weight="normal" font-style="italic">no cloud</text>
 <rect x="985.0" y="312" width="260" height="54" rx="10" fill="#ccfbf1" stroke="#0f766e" stroke-width="2" />
 <text x="1115.0" y="335" font-size="16" fill="#134e4a" text-anchor="middle" font-weight="bold" >ESP32-C5</text>
 <text x="1115.0" y="354" font-size="12.5" fill="#115e59" text-anchor="middle" font-weight="normal" >+ H2 radio for Thread</text>

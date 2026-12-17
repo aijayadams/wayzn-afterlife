@@ -11,6 +11,28 @@ the detector's regression test. Reference implementations and the replay tool ar
 
 Tags: **verified** = measured on the dataset below; **inferred** = interpretation.
 
+## In short
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="presence-dark.svg">
+  <img src="presence.svg" alt="An 8x8 thermal view with a dog shows up as a few warm pixels. &quot;Presence&quot; opens the door; the more sensitive &quot;occupied&quot; level means the door never closes on anything in the doorway.">
+</picture>
+
+- **Every pixel learns its own background and noise,** so a dog shows up even when it warms one pixel at
+  the edge of the view.
+- **Two levels:** *presence* opens the door; *occupied* is more sensitive and stops or reverses a close. A
+  false "occupied" only keeps the door open a little longer, so its setting can be made more sensitive,
+  never less.
+- **Warmth left behind:** a dog lying by the door leaves a warm patch on the floor that looks just like a
+  dog holding still, and it kept the door open for minutes after the dog had gone. Faint warmth that hasn't
+  changed for 90 s now counts for nothing, unless it ever reached the level of a body
+  ([section 7](#7-residue-warmth-a-dog-leaves-behind-verified-on-21-labelled-captures)).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="left-behind-heat-dark.svg">
+  <img src="left-behind-heat.svg" alt="Two charts of one pixel's warmth over time. Left, the dog has gone: a faint warm patch stays just above the occupied level, unchanged for 90 s, then is let go and counts for nothing; when a dog steps back onto the spot the warmth jumps above the body level and it is occupied at once. Right, a dog lying perfectly still: its warmth reached the body level, so it is never let go however still it lies.">
+</picture>
+
 ## Dataset
 
 One in-door Grid-EYE recording at 10 Hz, made with `tools/uart-sniffer/capture.py` from the

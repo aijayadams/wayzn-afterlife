@@ -1,15 +1,43 @@
-"""Generate the README diagrams: docs/before-after.svg (original -> Phase A -> Phase B), docs/presence.svg,
+"""Generate the diagrams, each with a dark twin (name-dark.svg): docs/before-after.svg (original -> Phase A -> Phase B), docs/presence.svg,
 docs/left-behind-heat.svg (the residue rule), docs/bringup-status.svg (Phase B board, block by block) and
 docs/control-paths.svg (Phase B: Matter over Thread and Wi-Fi with the integration).
 
 Usage: python3 tools/diagrams/gen_overview.py docs/
 """
+import colorsys
 import math
 import os
+import re
 import sys
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "."
 FONT = 'font-family="Helvetica, Arial, sans-serif"'
+
+
+DARK_BG = "#0d1117"  # GitHub's dark page
+
+
+def dark(col):
+    """A colour for the dark twin: same hue, lightness flipped, pale fills less saturated. White is the page."""
+    if col.lower() == "#ffffff":
+        return DARK_BG
+    r, g, b = (int(col[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    h, l, s = colorsys.rgb_to_hls(r, g, b)
+    if l > 0.8:
+        s *= 0.55
+    nl = 0.13 + 0.77 * (1 - l)
+    r, g, b = colorsys.hls_to_rgb(h, nl, s)
+    # Lines and text (not the pale fills) must stand out on the dark page: blues and indigos need more lightness.
+    while l <= 0.8 and nl < 0.95 and (_lum(r, g, b) + 0.05) / (_lum(13 / 255, 17 / 255, 23 / 255) + 0.05) < 5.5:
+        nl += 0.02
+        r, g, b = colorsys.hls_to_rgb(h, nl, s)
+    return "#%02x%02x%02x" % (round(r * 255), round(g * 255), round(b * 255))
+
+
+def _lum(r, g, b):
+    """WCAG relative luminance of an sRGB colour (components 0..1)."""
+    f = lambda c: c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
 
 
 def esc(s):
@@ -33,10 +61,16 @@ class Svg:
         self.add(f'<text x="{x}" y="{y}" font-size="{size}" fill="{fill}" text-anchor="{anchor}" '
                  f'font-weight="{weight}" {extra}>{esc(s)}</text>')
 
-    def save(self, name):
+    def save(self, name, keep=()):
+        """Write name and its dark twin, name-dark.svg (the README picks one by colour scheme). The dark one is
+        the same drawing with every colour's lightness flipped; colours in `keep` stay (a drawn circuit board)."""
         self.add("</svg>")
+        light = "\n".join(self.o)
         with open(os.path.join(OUT, name), "w") as f:
-            f.write("\n".join(self.o))
+            f.write(light)
+        keep = {k.lower() for k in keep}
+        with open(os.path.join(OUT, name.replace(".svg", "-dark.svg")), "w") as f:
+            f.write(re.sub(r"#[0-9a-fA-F]{6}\b", lambda m: m[0] if m[0].lower() in keep else dark(m[0]), light))
 
 
 
@@ -54,6 +88,44 @@ def arrow(svg, x1, y1, x2, y2, col, w=4, dash=None):
 
 
 
+
+
+# Icons are drawn here, not the Matter/Thread/Wi-Fi logos: those are certification marks, and this board isn't
+# certified.
+TH = ("#eef2ff", "#4f46e5", "#312e81", "#4338ca")   # Thread / Matter lane
+WF = ("#e0f2fe", "#0284c7", "#0c4a6e", "#0369a1")   # Wi-Fi lane
+
+
+def icon_wifi(s, x, y, r, col):
+    """Wi-Fi fan: a dot and three arcs opening upwards, centred on (x, y) at the dot."""
+    for k in (1, 2, 3):
+        rr = r * k / 3
+        a = math.radians(45)
+        s.add(f'<path d="M {x - rr * math.sin(a):.1f} {y - rr * math.cos(a):.1f} A {rr:.1f} {rr:.1f} 0 0 1 '
+              f'{x + rr * math.sin(a):.1f} {y - rr * math.cos(a):.1f}" fill="none" stroke="{col}" '
+              f'stroke-width="{max(2.5, r / 9):.1f}" stroke-linecap="round"/>')
+    s.add(f'<circle cx="{x}" cy="{y}" r="{max(2.5, r / 9):.1f}" fill="{col}"/>')
+
+
+def icon_mesh(s, x, y, r, col):
+    """A mesh: six nodes on a hexagon around a centre node, all linked."""
+    pts = [(x + r * math.cos(math.radians(60 * i - 90)), y + r * math.sin(math.radians(60 * i - 90))) for i in range(6)]
+    for i, (px, py) in enumerate(pts):
+        qx, qy = pts[(i + 1) % 6]
+        s.add(f'<line x1="{px:.1f}" y1="{py:.1f}" x2="{qx:.1f}" y2="{qy:.1f}" stroke="{col}" stroke-width="2" opacity=".55"/>')
+        s.add(f'<line x1="{x}" y1="{y}" x2="{px:.1f}" y2="{py:.1f}" stroke="{col}" stroke-width="2" opacity=".55"/>')
+    for px, py in pts:
+        s.add(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="{r / 4.2:.1f}" fill="#ffffff" stroke="{col}" stroke-width="2.2"/>')
+    s.add(f'<circle cx="{x}" cy="{y}" r="{r / 3.4:.1f}" fill="{col}"/>')
+
+
+def pill(s, x, y, label, sty, icon=None):
+    fill, stroke, col, _ = sty
+    w = 7.6 * len(label) + (58 if icon else 30)
+    s.rect(x - w / 2, y - 17, w, 34, "#ffffff", stroke, rx=17, sw=2)
+    if icon:
+        icon(x - w / 2 + 22, y)
+    s.text(x - w / 2 + (40 if icon else 15), y + 5, label, 14, col, "start", "bold")
 
 
 # --------------------------------------------------------------------------------------- original -> A -> B
@@ -129,12 +201,20 @@ for k, (title, status, scol) in enumerate(cols):
         link(cx, Y["cloud"] + BH, Y["brain"])
         block(cx, Y["brain"], "wayzn", "imp module", "the cloud-connected brain")
     else:
+        # no cloud: the door's local interfaces sit where the cloud was
+        py = Y["cloud"] + BH / 2
         if k == 1:
             block(cx, Y["ctl"], "ours", "Your home automation", "e.g. Home Assistant, local API")
-            link(cx, Y["ctl"] + BH, Y["brain"], "no cloud: local Wi-Fi")
+            link(cx, Y["ctl"] + BH, Y["brain"], " ")
+            pill(v, cx, py, "Wi-Fi", WF, lambda x, y: icon_wifi(v, x, y + 7, 15, WF[1]))
+            v.text(cx + 60, py + 4, "local, no cloud", 12.5, "#64748b", "start", extra='font-style="italic"')
         else:
             block(cx, Y["ctl"], "ours", "Your home automation", "Matter, or Home Assistant + API")
-            link(cx, Y["ctl"] + BH, Y["brain"], "no cloud: Thread\nor local Wi-Fi")
+            link(cx, Y["ctl"] + BH, Y["brain"], " ")
+            pill(v, cx - 55, py, "Thread", TH, lambda x, y: icon_mesh(v, x, y, 9, TH[1]))
+            pill(v, cx + 55, py, "Wi-Fi", WF, lambda x, y: icon_wifi(v, x, y + 7, 15, WF[1]))
+            v.text(cx + 112, py - 4, "local,", 12.5, "#64748b", "start", extra='font-style="italic"')
+            v.text(cx + 112, py + 12, "no cloud", 12.5, "#64748b", "start", extra='font-style="italic"')
         block(cx, Y["brain"], "ours", "ESP32 brain" if k == 1 else "ESP32-C5",
               "replaces the imp" if k == 1 else "+ H2 radio for Thread")
     if k < 2:
@@ -328,39 +408,12 @@ for (fill, stroke, col), lab in ((OK, "working on the bench"), (NEXT, "not teste
     b.rect(lx, 288, 22, 22, fill, stroke, rx=5, sw=2)
     b.text(lx + 30, 305, lab, 14, "#334155", "start")
     lx += 240
-b.save("bringup-status.svg")
+b.save("bringup-status.svg", keep=("#0f5132", "#0b3d26") + OK + NEXT)
 print("ok")
 
 # --------------------------------------------------------------------------------------- control paths (Phase B)
 # Two lanes, one per radio: Matter over Thread (everyday control) and Wi-Fi + the integration (everything).
-# Icons are drawn here, not the Matter/Thread/Wi-Fi logos: those are certification marks, and this board isn't
-# certified.
-TH = ("#eef2ff", "#4f46e5", "#312e81", "#4338ca")   # Thread / Matter lane
-WF = ("#e0f2fe", "#0284c7", "#0c4a6e", "#0369a1")   # Wi-Fi lane
 OURS = STYLE["ours"]
-
-
-def icon_wifi(s, x, y, r, col):
-    """Wi-Fi fan: a dot and three arcs opening upwards, centred on (x, y) at the dot."""
-    for k in (1, 2, 3):
-        rr = r * k / 3
-        a = math.radians(45)
-        s.add(f'<path d="M {x - rr * math.sin(a):.1f} {y - rr * math.cos(a):.1f} A {rr:.1f} {rr:.1f} 0 0 1 '
-              f'{x + rr * math.sin(a):.1f} {y - rr * math.cos(a):.1f}" fill="none" stroke="{col}" '
-              f'stroke-width="{max(2.5, r / 9):.1f}" stroke-linecap="round"/>')
-    s.add(f'<circle cx="{x}" cy="{y}" r="{max(2.5, r / 9):.1f}" fill="{col}"/>')
-
-
-def icon_mesh(s, x, y, r, col):
-    """A mesh: six nodes on a hexagon around a centre node, all linked."""
-    pts = [(x + r * math.cos(math.radians(60 * i - 90)), y + r * math.sin(math.radians(60 * i - 90))) for i in range(6)]
-    for i, (px, py) in enumerate(pts):
-        qx, qy = pts[(i + 1) % 6]
-        s.add(f'<line x1="{px:.1f}" y1="{py:.1f}" x2="{qx:.1f}" y2="{qy:.1f}" stroke="{col}" stroke-width="2" opacity=".55"/>')
-        s.add(f'<line x1="{x}" y1="{y}" x2="{px:.1f}" y2="{py:.1f}" stroke="{col}" stroke-width="2" opacity=".55"/>')
-    for px, py in pts:
-        s.add(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="{r / 4.2:.1f}" fill="#ffffff" stroke="{col}" stroke-width="2.2"/>')
-    s.add(f'<circle cx="{x}" cy="{y}" r="{r / 3.4:.1f}" fill="{col}"/>')
 
 
 def icon_phone(s, x, y, h, col):
@@ -399,15 +452,6 @@ def card(s, x, y, w, h, sty, title, sub, icon=None):
     s.text(tx, y + h / 2 - (6 if sub else -6), title, 19, col, anchor, "bold")
     for i, line in enumerate(sub.split("\n") if sub else []):
         s.text(tx, y + h / 2 + 18 + 17 * i, line, 13.5, subcol, anchor)
-
-
-def pill(s, x, y, label, sty, icon=None):
-    fill, stroke, col, _ = sty
-    w = 7.6 * len(label) + (58 if icon else 30)
-    s.rect(x - w / 2, y - 17, w, 34, "#ffffff", stroke, rx=17, sw=2)
-    if icon:
-        icon(x - w / 2 + 22, y)
-    s.text(x - w / 2 + (40 if icon else 15), y + 5, label, 14, col, "start", "bold")
 
 
 def chips(s, x, y, items, sty):

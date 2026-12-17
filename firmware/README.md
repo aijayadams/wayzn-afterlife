@@ -9,7 +9,7 @@ Two separate firmwares, one for each phase. The names are short, so to be explic
   board's ESP32-C5, which replaces Wayzn's whole board and will drive the motor itself.
   Today it's bring-up firmware. It will offer the same local API as Phase A over Wi-Fi,
   and Matter over Thread through the board's ESP32-H2 for everyday open and close
-  ([why both](../README.md#two-ways-to-control-it)).
+  ([why both](../docs/CONTROL-BOARD.md#control-paths-matter-over-thread-and-the-local-api)).
 
 They run on different boards and don't share a build. Phase B's board also has an ESP32-H2 (the
 Thread radio), with its own test firmware:

@@ -9,6 +9,11 @@ its datasheet), **inferred** (educated guess).
 
 ## Status
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="bringup-status-dark.svg">
+  <img src="bringup-status.svg" alt="The control board drawn as blocks, roughly where they sit. Working on the bench: 12 V input, motor output and motor driver (driving a 1 kΩ test load both ways, reading its current), 3.3 V supply, status LED, ESP32-C5 (Wi-Fi, OTA updates), ESP32-H2 (Thread and Matter test), programming header and buttons, accelerometer. Not tested yet: door button (press test), thermal sensor and encoder connectors (need their boards).">
+</picture>
+
 Board v1, unit 1, hand-assembled (stencil, hotplate, iron for the through-hole parts). Bench only: 12 V
 from a bench supply, **motor unplugged**, no daughterboards (encoder, Grid-EYE) connected.
 
