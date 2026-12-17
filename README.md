@@ -34,12 +34,6 @@ Questions and build help: [Discord](https://discord.gg/PcHCGrkvbK). Bugs:
 | **Firmware** | [`firmware/brain`](firmware/brain/) | [`firmware/control`](firmware/control/), and [`firmware/h2-door`](firmware/h2-door/) for the Thread radio |
 | **Status** | Runs a real door every day | First board on the bench. It has not driven a motor yet |
 
-If you have a door to keep working, build Phase A. Phase B is for when Wayzn boards start to fail, and it
-isn't ready for a door.
-
-Both phases follow the same rules ([AGENTS.md](AGENTS.md)): the door reports "unknown" when it doesn't
-know its state, and anything unexpected leaves it open, so a dog is never locked out.
-
 ## Getting started with Phase A
 
 You need:
