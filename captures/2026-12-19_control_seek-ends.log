@@ -1,0 +1,98 @@
+# Control board in the door, panel off the drive, console output of the seek runs, 2026-12-19. First column: seconds since each run was armed.
+## run 1: seek a 30 7000
+   0.0 ok, wayzn-control
+   0.0 seek ready: a 30%, at most 7000 counts. Press and release the door button to start; press again to stop
+ 160.6 button: pressed
+ 162.9 button: released after 2301 ms
+ 163.9     1.0 s  moved   284  (284/s)  smoothed 235 mA
+ 164.9     2.0 s  moved   629  (345/s)  smoothed 230 mA
+ 165.9     3.0 s  moved   976  (347/s)  smoothed 240 mA
+ 166.9     4.0 s  moved  1324  (348/s)  smoothed 236 mA
+ 167.9     5.0 s  moved  1673  (349/s)  smoothed 232 mA
+ 168.9     6.0 s  moved  2022  (349/s)  smoothed 235 mA
+ 169.9     7.0 s  moved  2368  (346/s)  smoothed 238 mA
+ 170.9     8.0 s  moved  2719  (351/s)  smoothed 238 mA
+ 171.9     9.0 s  moved  3068  (349/s)  smoothed 237 mA
+ 172.9    10.0 s  moved  3416  (348/s)  smoothed 237 mA
+ 173.9    11.0 s  moved  3766  (350/s)  smoothed 237 mA
+ 174.9    12.0 s  moved  4119  (353/s)  smoothed 232 mA
+ 175.9    13.0 s  moved  4471  (352/s)  smoothed 239 mA
+ 176.9    14.0 s  moved  4824  (353/s)  smoothed 236 mA
+ 177.9    15.0 s  moved  5180  (356/s)  smoothed 231 mA
+ 178.9    16.0 s  moved  5539  (359/s)  smoothed 230 mA
+ 179.9    17.0 s  moved  5897  (358/s)  smoothed 225 mA
+ 180.9    18.0 s  moved  6256  (359/s)  smoothed 229 mA
+ 181.9    19.0 s  moved  6613  (357/s)  smoothed 232 mA
+ 182.9    20.0 s  moved  6971  (358/s)  smoothed 227 mA
+ 183.3 seek done: a 30%, 20.1 s, stop: distance; moved +7000 counts, +3 after the stop, count now 7003
+ 183.3   current: average 233 mA, smoothed at the stop 230 mA, fast peak 477 mA; VM 11.57 V; nFAULT high (ok); driver asleep
+## run 2: seek a 30 1500 (open end)
+   0.0 ok, wayzn-control
+   0.1 seek ready: a 30%, at most 1500 counts. Press and release the door button to start; press again to stop
+  19.6 button: pressed
+  20.6 button: released after 972 ms
+  21.6     1.0 s  moved   297  (297/s)  smoothed 241 mA
+  22.6     2.0 s  moved   652  (355/s)  smoothed 234 mA
+  23.6     3.0 s  moved  1006  (354/s)  smoothed 240 mA
+  24.4 seek done: a 30%, 3.5 s, stop: encoder not advancing; moved +1118 counts, +0 after the stop, count now 8121
+  24.4   current: average 222 mA, smoothed at the stop 7 mA, fast peak 457 mA; VM 11.63 V; nFAULT high (ok); driver asleep
+## run 3: seek b 30 7000 (encoder zeroed at the open end first; stopped by the button)
+   0.0 ok, wayzn-control
+   0.1 seek ready: b 30%, at most 7000 counts. Press and release the door button to start; press again to stop
+  61.0 button: pressed
+  61.3 button: released after 273 ms
+  62.3     1.0 s  moved   255  (255/s)  smoothed 231 mA
+  63.3     2.0 s  moved   594  (339/s)  smoothed 229 mA
+  64.3     3.0 s  moved   938  (344/s)  smoothed 225 mA
+  65.3     4.0 s  moved  1284  (346/s)  smoothed 227 mA
+  66.5 seek done: b 30%, 5.0 s, stop: button; moved -1621 counts, -4 after the stop, count now -1625
+  66.6   current: average 228 mA, smoothed at the stop 227 mA, fast peak 467 mA; VM 11.56 V; nFAULT high (ok); driver asleep
+  66.7 button: released after 5757 ms
+## run 4: seek b 30 7000
+   0.0 ok, wayzn-control
+   0.1 seek ready: b 30%, at most 7000 counts. Press and release the door button to start; press again to stop
+  22.3 button: pressed
+  23.0 button: released after 566 ms
+  23.9     1.0 s  moved   284  (284/s)  smoothed 229 mA
+  24.9     2.0 s  moved   631  (347/s)  smoothed 232 mA
+  25.9     3.0 s  moved   978  (347/s)  smoothed 226 mA
+  26.9     4.0 s  moved  1315  (337/s)  smoothed 225 mA
+  27.9     5.0 s  moved  1659  (344/s)  smoothed 219 mA
+  28.9     6.0 s  moved  2006  (347/s)  smoothed 225 mA
+  29.9     7.0 s  moved  2355  (349/s)  smoothed 220 mA
+  30.9     8.0 s  moved  2704  (349/s)  smoothed 227 mA
+  31.9     9.0 s  moved  3053  (349/s)  smoothed 223 mA
+  32.9    10.0 s  moved  3404  (351/s)  smoothed 227 mA
+  34.0    11.0 s  moved  3753  (349/s)  smoothed 220 mA
+  34.9    12.0 s  moved  4106  (353/s)  smoothed 222 mA
+  35.9    13.0 s  moved  4460  (354/s)  smoothed 219 mA
+  36.9    14.0 s  moved  4815  (355/s)  smoothed 221 mA
+  37.9    15.0 s  moved  5167  (352/s)  smoothed 223 mA
+  38.9    16.0 s  moved  5518  (351/s)  smoothed 223 mA
+  39.9    17.0 s  moved  5872  (354/s)  smoothed 222 mA
+  40.9    18.0 s  moved  6224  (352/s)  smoothed 223 mA
+  41.9    19.0 s  moved  6576  (352/s)  smoothed 220 mA
+  42.9    20.0 s  moved  6930  (354/s)  smoothed 219 mA
+  43.4 seek done: b 30%, 20.2 s, stop: distance; moved -7000 counts, -3 after the stop, count now -8628
+  43.4   current: average 223 mA, smoothed at the stop 220 mA, fast peak 647 mA; VM 11.56 V; nFAULT high (ok); driver asleep
+## run 5: seek b 30 7000 (extended end)
+   0.0 ok, wayzn-control
+   0.1 seek ready: b 30%, at most 7000 counts. Press and release the door button to start; press again to stop
+  73.1 button: pressed
+  73.4 button: released after 225 ms
+  74.4     1.0 s  moved   292  (292/s)  smoothed 229 mA
+  75.3     2.0 s  moved   641  (349/s)  smoothed 226 mA
+  76.3     3.0 s  moved   993  (352/s)  smoothed 222 mA
+  77.3     4.0 s  moved  1347  (354/s)  smoothed 224 mA
+  78.3     5.0 s  moved  1701  (354/s)  smoothed 225 mA
+  79.3     6.0 s  moved  2057  (356/s)  smoothed 219 mA
+  80.3     7.0 s  moved  2412  (355/s)  smoothed 221 mA
+  81.3     8.0 s  moved  2761  (349/s)  smoothed 216 mA
+  82.3     9.0 s  moved  3114  (353/s)  smoothed 224 mA
+  83.3    10.0 s  moved  3469  (355/s)  smoothed 225 mA
+  84.4    11.0 s  moved  3823  (354/s)  smoothed 221 mA
+  85.4    12.0 s  moved  4177  (354/s)  smoothed 219 mA
+  86.3    13.0 s  moved  4531  (354/s)  smoothed 220 mA
+  87.4    14.0 s  moved  4885  (354/s)  smoothed 234 mA
+  87.9 seek done: b 30%, 14.3 s, stop: encoder not advancing; moved -4929 counts, +0 after the stop, count now -13557
+  87.9   current: average 219 mA, smoothed at the stop 10 mA, fast peak 540 mA; VM 11.60 V; nFAULT high (ok); driver asleep

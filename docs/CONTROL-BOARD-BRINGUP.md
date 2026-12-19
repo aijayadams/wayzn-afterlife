@@ -9,11 +9,16 @@ its datasheet), **inferred** (educated guess).
 
 ## Status
 
-<img src="bringup-status.svg#gh-light-mode-only" alt="The control board drawn as blocks, roughly where they sit. Working on the bench: 12 V input, motor output and motor driver (driving a 1 kΩ test load both ways, reading its current), 3.3 V supply, status LED, ESP32-C5 (Wi-Fi, OTA updates), ESP32-H2 (Thread and Matter test), programming header and buttons, accelerometer. Not tested yet: door button (press test), thermal sensor and encoder connectors (need their boards).">
-<img src="bringup-status-dark.svg#gh-dark-mode-only" alt="The control board drawn as blocks, roughly where they sit. Working on the bench: 12 V input, motor output and motor driver (driving a 1 kΩ test load both ways, reading its current), 3.3 V supply, status LED, ESP32-C5 (Wi-Fi, OTA updates), ESP32-H2 (Thread and Matter test), programming header and buttons, accelerometer. Not tested yet: door button (press test), thermal sensor and encoder connectors (need their boards).">
+**🎉 2026-12-19: first full end-to-end run on real door hardware.** The board's own motor driver, encoder input,
+thermal sensor input and button all work in the door, and the travel it measured is within 0.3 % of Wayzn's. The
+hardware design is proven in its essentials; still open are a blocked move, the 1.10 A cap and the panel itself.
 
-Board v1, unit 1, hand-assembled (stencil, hotplate, iron for the through-hole parts). Bench only: 12 V
-from a bench supply, **motor unplugged**, no daughterboards (encoder, Grid-EYE) connected.
+<img src="bringup-status.svg#gh-light-mode-only" alt="The control board drawn as blocks, roughly where they sit, all marked working: 12 V input, motor output and motor driver (running the door's motor both ways, reading its current), 3.3 V supply, status LED, door button, ESP32-C5 (Wi-Fi, OTA updates), ESP32-H2 (Thread and Matter test), programming header and buttons, accelerometer, thermal sensor and encoder. The motor has only run with the panel off the drive.">
+<img src="bringup-status-dark.svg#gh-dark-mode-only" alt="The control board drawn as blocks, roughly where they sit, all marked working: 12 V input, motor output and motor driver (running the door's motor both ways, reading its current), 3.3 V supply, status LED, door button, ESP32-C5 (Wi-Fi, OTA updates), ESP32-H2 (Thread and Matter test), programming header and buttons, accelerometer, thermal sensor and encoder. The motor has only run with the panel off the drive.">
+
+Board v1, unit 1, hand-assembled (stencil, hotplate, iron for the through-hole parts). Since
+2026-12-19 it is mounted in the door with the motor, encoder and Grid-EYE connected, but **the panel is off the
+drive**. It can't run a door yet: there is no door logic in its firmware, and a blocked move is untested.
 
 | Block | Status | Result | Tag |
 |---|---|---|---|
@@ -26,12 +31,13 @@ from a bench supply, **motor unplugged**, no daughterboards (encoder, Grid-EYE) 
 | ESP32-H2 (U2) | ✅ | ESP32-H2FH4S rev v1.2, 32 MHz crystal, 4 MB flash (0xc8/0x4016). Reset, download mode and UART from the C5; flashed over Wi-Fi through the C5. Joins Thread and pairs into Home Assistant as a Matter test light, which the C5 mirrors on the status LED ([below](#thread-and-matter-a-test-light)) | verified |
 | Accelerometer (U3, LIS2DH12) | ✅ | Answers at 0x19, WHO_AM_I 0x33, ~1 g on Z with the board flat | verified |
 | I2C bus | ✅ | Both lines idle high (4.7k pull-ups); only U3 on the bus without the Grid-EYE | verified |
-| Door button (SW3) | ⬜ | Reads released; pressed state not yet checked | |
+| Door button (SW3) | ✅ | Presses and releases read; starts and stops a motor run | verified |
 | Motor driver (U5, DRV8876) idle | ✅ | nFAULT high, nSLEEP/EN/PH held low from boot, IPROPI 0 mV | verified |
 | Motor driver driving a test load (J6) | ✅ | 1 kΩ across J6: wakes with nFAULT high, drives both ways, IPROPI reads 8–10 mA against 11.5 mA expected; the firmware limit cuts the drive ([below](#motor-driver-into-a-1-kω-test-load)) | verified |
-| Grid-EYE connector (J2) | ⬜ | Needs the sensor board | |
-| Encoder (J5, PCNT) | ⬜ | Needs the encoder board; then count by turning the drive by hand | |
-| Motor drive, current cap | ⬜ | Plan step 2: belt or drive disengaged, low supply current limit | |
+| Grid-EYE connector (J2) | ✅ | Sensor answers at 0x69; 64 pixels at 17.75–19.75 °C facing a room, its own thermistor 22.25 °C. Response to a warm hand not checked | verified |
+| Encoder (J5, PCNT) | ✅ | Counts up opening, down closing; full travel 13,557 counts ([below](#the-real-motor-both-ends-of-the-drive)) | verified |
+| Motor (J6), panel off | ✅ | Runs both ways at 20–40 % duty; ~350 counts/s and ~220 mA at 30 % ([below](#the-real-motor-both-ends-of-the-drive)) | verified |
+| Stopping on a blocked move, 1.10 A hardware cap | ⬜ | Both ends of the drive cut their own current, so neither tests this | |
 
 ## Photos
 
@@ -79,12 +85,16 @@ on the board.
   | `status` | Firmware, Wi-Fi, PSRAM, 12 V, button, motor current, driver fault and control lines |
   | `led <r> <g> <b>` / `led auto` | The status LED |
   | `i2c scan`, `acc` | The I2C bus, the accelerometer's ID and one X/Y/Z reading |
+  | `ge`, `ge mon on\|off` | One Grid-EYE frame in °C, or a summary line a second |
+  | `enc`, `enc zero`, `enc mon on\|off` | The encoder count since boot (not a door position) and the A/B levels |
   | `h2 reset`, `h2 boot` | Resets the H2 (normally or into download mode) and prints 1.5 s of its UART |
   | `h2 pins`, `h2 probe` | Line levels; `probe` shows whether the H2 is driving its TX line at all |
   | `h2 bridge on` | TCP port 3334 to the H2's UART for 10 minutes: `esptool --chip esp32h2 --port socket://wayzn-control.local:3334 --before no-reset ...` |
   | `h2 log [n]`, `h2 mon on\|off` | The H2's last log lines (the C5 keeps 64), or every new line as it arrives |
   | `h2 send <line>` | Types one line into the H2's console, e.g. `h2 send matter esp ot_cli state` |
   | `motor arm`, then `motor pulse <a\|b> <ms> [limit mA]` | **A resistor on J6 only, never the motor.** One full-duty pulse, at most 1000 ms, one per `arm` (valid 30 s); stops early on nFAULT or the current limit (default 50 mA, at most 300); prints the current, VM and nFAULT |
+  | `motor arm`, then `motor jog <a\|b> <duty %> <ms> [max counts] [limit mA]` | **Panel off the drive.** One short ramped move (`a` opens, `b` closes), at most 60 %, 1 s and 1500 counts; stops on time, distance, current, nFAULT, low 12 V or an encoder that isn't advancing |
+  | `seek <a\|b> <duty %> <max counts>` | **Panel off the drive.** A longer run, at most 40 % and 7000 counts. The door button starts it and stops it; so does losing the console (it must hear something every 1.5 s) |
 
   Otherwise the firmware holds the motor driver asleep with EN and PH low.
 
@@ -138,7 +148,33 @@ readings; then everything goes low again.
   the bottom of the ADC's range, where the ESP32's calibration is weakest, and the idle reading clips at 0 mV
   so any offset is hidden (inferred). A real motor draws 400–750 mA (1.2–2.3 V on IPROPI), well inside the
   accurate range; check the scale there against a meter before trusting the limits.
-- Not tested yet: the motor itself, PWM below full duty, the 1.10 A hardware cap.
+- Not tested here: the 1.10 A hardware cap. The motor and PWM came next.
+
+### The real motor: both ends of the drive
+
+Board 1 in the door on 2026-12-19, with the panel off the drive (raw log:
+[captures/2026-12-19_control_seek-ends.log](../captures/2026-12-19_control_seek-ends.log)). PWM is 20 kHz on EN.
+
+| At 30 % duty | Count, from the open end | At the stop |
+|---|---|---|
+| Open end (retracted) | 0 | Encoder stopped advancing, current down to 7 mA |
+| Closed end (extended) | -13,557 | Encoder stopped advancing, current down to 10 mA |
+
+- **Full travel is 13,557 counts (verified),** against Wayzn's 13,588 with the panel on. So the closed door may sit
+  very near the drive's own extended end (inferred; to check with the panel).
+- **Direction `a` (PH low, J6 OUT_A high) opens and counts up; `b` closes and counts down (verified).** Wayzn's
+  STM32 counts the other way.
+- **At both ends the current falls to almost nothing instead of rising (verified).** Wayzn's controller saw the
+  same at the open end (idle 27 mA in `captures/2026-11-21_P1_bench-open-close.log`). The drive probably has a
+  switch at each end that cuts the motor, with the way back left open (inferred). A loose motor wire looks the
+  same, so firmware may only call it an end when the position agrees.
+- **No-load baseline (verified):** about 350 counts/s and 220–235 mA at 30 %, about 500 counts/s and 250 mA at 40 %.
+  It coasts 6 counts at most after a stop.
+- **Current needs averaging (verified):** single readings swing from about 100 to 480 mA at a steady speed; a 50 ms
+  average holds within about 10 mA.
+- **Stops seen working (verified):** distance, time, a current limit (set to 100 mA, cut after 43 ms), the encoder
+  not advancing, and the door button.
+- Not tested yet: a blocked move, the 1.10 A cap, anything with the panel on.
 
 ### Thread and Matter: a test light
 

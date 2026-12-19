@@ -12,6 +12,17 @@ Newest first. One entry per session: what was done, what was learned, links.
 - A close with the position unknown runs the calibration instead. That path is host-tested but has not
   yet happened on the door.
 
+## 2026-12-19: the board runs the door's motor 🎉
+
+- **Control board in the door, panel off the drive: Grid-EYE, encoder, button and the real motor all work
+  (verified).** New console commands `ge`, `enc`, `motor jog` and `seek` (the button starts and stops a run). Both ends
+  of the drive found at 30 % duty: 13,557 counts apart (Wayzn: 13,588). At both ends the motor current falls to
+  about 10 mA, so the drive probably cuts it with end switches (inferred). Direction `a` opens and counts up. Details:
+  [bring-up, the real motor](CONTROL-BOARD-BRINGUP.md#the-real-motor-both-ends-of-the-drive).
+- **Decision: the firmware remembers its limits.** The measured travel is kept in flash. After a restart the position
+  is unknown until the drive touches one end; it doesn't measure both again.
+- Not done: a blocked move, speed control, anything with the panel on.
+
 ## 2026-12-15 (evening)
 
 - **Control board: first drive of the DRV8876,** into a 1 kΩ resistor on J6 (no motor). New guarded console

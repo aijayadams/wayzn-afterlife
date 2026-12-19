@@ -32,7 +32,7 @@ Questions and build help: [Discord](https://discord.gg/PcHCGrkvbK). Bugs:
 | **Controlled by** | Home Assistant, or anything that speaks the local HTTP [API](docs/API.md), over Wi-Fi | The same, plus Matter over Thread for everyday open and close |
 | **To build one** | An ESP32 dev board, seven wires and a jumper | A PCB to order and assemble |
 | **Firmware** | [`firmware/brain`](firmware/brain/) | [`firmware/control`](firmware/control/), and [`firmware/h2-door`](firmware/h2-door/) for the Thread radio |
-| **Status** | Runs a real door every day | First board on the bench. It has not driven a motor yet |
+| **Status** | Runs a real door every day | First board in a door, running the motor with the panel off. No door logic yet |
 
 ## Getting started with Phase A
 
@@ -99,9 +99,14 @@ What the firmware does in each situation, the console and the tests to run befor
 
 <p align="center"><img src="docs/images/bringup/07-board-1-assembled.jpg" width="380" alt="The first control board, assembled: the ESP32-C5 and ESP32-H2 modules in the middle, the power and motor-driver section at one end, the sensor connectors and the BOOT/RESET buttons at the other"></p>
 
-The first board is hand-built and is being tested one block at a time. Working so far: power, both radio
-modules, Wi-Fi updates, and the motor driver into a test load. Not done: the sensor connectors, a real
-motor and the motor-control firmware. Every check and its result is on the
+**🎉 December 19, 2026: the board works!** Our own hand-soldered board, mounted in a real door, ran Wayzn's motor from
+one end of its travel to the other, with no Wayzn electronics driving it. It measured 13,557 encoder counts end to
+end; Wayzn's own figure is 13,588. Every main block of the design has now worked on real door hardware. 🐾
+
+What's left is mostly firmware. The board is mounted in a door, with the
+panel taken off the drive. Working so far: power, both radio modules, Wi-Fi updates, the thermal sensor, and the
+motor, run slowly from one end of its travel to the other. Not done: stopping when something is in the way,
+and the firmware that makes it a door. Every check and its result is on the
 [bring-up page](docs/CONTROL-BOARD-BRINGUP.md); the design is in [CONTROL-BOARD.md](docs/CONTROL-BOARD.md).
 
 The board has two radios, so a Phase B door will answer two ways at once

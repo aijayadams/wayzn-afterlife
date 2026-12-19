@@ -379,21 +379,21 @@ h.save("left-behind-heat.svg")
 OK, NEXT = ("#dcfce7", "#16a34a", "#14532d"), ("#fef3c7", "#d97706", "#78350f")
 BLOCKS = [  # x, y, w, h (board drawing units), name, detail, status
     (20, 30, 150, 70, "12 V in", "J7, polarity + TVS", OK),
-    (20, 110, 150, 70, "Motor out", "J6: 1 kΩ test load", OK),
+    (20, 110, 150, 70, "Motor out", "J6: runs the real motor", OK),
     (180, 30, 150, 70, "3.3 V supply", "TPS54202 buck", OK),
     (180, 110, 150, 70, "Motor driver", "drives, reads current", OK),
     (340, 30, 120, 70, "Status LED", "WS2812B", OK),
-    (340, 110, 120, 70, "Door button", "SW3: press test", NEXT),
+    (340, 110, 120, 70, "Door button", "SW3: starts and stops", OK),
     (470, 30, 210, 150, "ESP32-C5", "Wi-Fi 6 · OTA updates", OK),
     (690, 30, 180, 150, "ESP32-H2", "Thread + Matter test", OK),
     (880, 30, 110, 70, "Programming", "J1 · BOOT · RESET", OK),
     (880, 110, 110, 70, "Accel.", "LIS2DH12", OK),
-    (1000, 30, 150, 70, "Thermal sensor", "J2: needs the sensor board", NEXT),
-    (1000, 110, 150, 70, "Encoder", "J5: needs the encoder", NEXT),
+    (1000, 30, 150, 70, "Thermal sensor", "J2: 8x8 frames read", OK),
+    (1000, 110, 150, 70, "Encoder", "J5: counts both ways", OK),
 ]
 b = Svg(1200, 325, "Phase B control board: bring-up status")
 b.rect(0, 0, 1200, 325, "#ffffff", rx=0)
-b.text(600, 36, "Phase B control board: what works so far", 24, "#0f172a", weight="bold")
+b.text(600, 36, "Phase B control board: hardware blocks tested", 24, "#0f172a", weight="bold")
 ox, oy = 15, 60
 b.rect(ox, oy, 1170, 210, "#0f5132", "#0b3d26", rx=16, sw=3)
 for hx, hy in ((ox + 18, oy + 18), (ox + 1152, oy + 18), (ox + 18, oy + 192), (ox + 1152, oy + 192)):
@@ -404,7 +404,7 @@ for x, y, w, ht, name, detail, (fill, stroke, col) in BLOCKS:
     b.text(ox + x + w / 2, cy - 4, name, 15 if ht < 100 else 20, col, weight="bold")
     b.text(ox + x + w / 2, cy + (16 if ht < 100 else 22), detail, 11 if ht < 100 else 13, col)
 lx = 400
-for (fill, stroke, col), lab in ((OK, "working on the bench"), (NEXT, "not tested yet"),):
+for (fill, stroke, col), lab in ((OK, "working"), (NEXT, "not tested yet"),):
     b.rect(lx, 288, 22, 22, fill, stroke, rx=5, sw=2)
     b.text(lx + 30, 305, lab, 14, "#334155", "start")
     lx += 240

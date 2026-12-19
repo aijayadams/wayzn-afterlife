@@ -1,7 +1,8 @@
 // Control board bring-up firmware (ESP32-C5 on hardware/control-board).
 //
 // - Motor stays off: the DRV8876's nSLEEP, EN and PH are driven low before anything else (they also have
-//   10k pull-downs). Nothing in this firmware drives them high.
+//   10k pull-downs). Only the console's guarded test moves (motor pulse,
+//   motor jog, seek) wake it.
 // - Joins Wi-Fi (secrets.ini), hostname wayzn-control, mDNS; ArduinoOTA (password OTA_PASS, port 3232).
 // - Console on TCP 23 and UART0 (J1, 115200): first line "auth <api_token>" on TCP; "?" lists commands.
 // - H2 (Thread radio): reset, download mode and a raw TCP bridge to its UART0 (C5 GPIO13 RX / GPIO14 TX) for
@@ -17,7 +18,9 @@
 #include <ESPmDNS.h>
 #include <WiFi.h>
 #include <Wire.h>
+#include <driver/pulse_cnt.h>
 #include <hal/usb_serial_jtag_ll.h>
+#include <esp_timer.h>
 #include "esp32-hal-periman.h"
 
 #ifndef WIFI_SSID
@@ -397,6 +400,322 @@ static void acc_read() {
       x, y, z, g);
 }
 
+// ---------------------------------------------------------------- Grid-EYE (AMG8833, J2): read only, never configured
+// Thermistor: 12-bit sign and magnitude, 0.0625 C. Pixels: 12-bit two's complement, 0.25 C, low byte first.
+static bool ge_mon = false;
+static bool ge_frame(float *amb, float px[64]) {
+  uint8_t lo, hi, d[128];
+  if (!i2c_reg_read(0x69, 0x0E, &lo, 1) || !i2c_reg_read(0x69, 0x0F, &hi, 1)) return false;
+  if (!i2c_reg_read(0x69, 0x80, d, sizeof d)) return false;
+  *amb = ((hi & 7) << 8 | lo) * 0.0625f * (hi & 8 ? -1 : 1);
+  for (int i = 0; i < 64; i++) px[i] = ((int16_t)((d[2 * i] | d[2 * i + 1] << 8) << 4) >> 4) * 0.25f;
+  return true;
+}
+static void ge_show(bool grid) {
+  float amb, px[64], sum = 0;
+  if (!ge_frame(&amb, px)) {
+    say("ge: no answer at 0x69, or the read failed\n");
+    return;
+  }
+  int lo = 0, hi = 0;
+  for (int i = 0; i < 64; i++) {
+    sum += px[i];
+    if (px[i] < px[lo]) lo = i;
+    if (px[i] > px[hi]) hi = i;
+  }
+  say("ge: sensor %.2f C  pixels min %.2f  mean %.2f  max %.2f C (pixel %d: row %d col %d)\n", amb, px[lo], sum / 64,
+      px[hi], hi, hi / 8, hi % 8);
+  for (int i = 0; grid && i < 64; i += 8)
+    say("  %6.2f %6.2f %6.2f %6.2f %6.2f %6.2f %6.2f %6.2f\n", px[i], px[i + 1], px[i + 2], px[i + 3], px[i + 4],
+        px[i + 5], px[i + 6], px[i + 7]);
+}
+
+// ---------------------------------------------------------------- encoder (J5): PCNT, full quadrature (x4)
+// Counts since boot or "enc zero", not a door position. Direction "a" (PH low, J6 OUT_A high) opens and counts up;
+// "b" closes and counts down (verified on the door 2026-12-19). Wayzn's STM32 counts the other way: open is negative.
+static pcnt_unit_handle_t enc_unit = nullptr;
+static bool enc_mon = false;
+static bool enc_begin() {
+  pcnt_unit_config_t uc = {};
+  uc.low_limit = -30000, uc.high_limit = 30000;
+  uc.flags.accum_count = 1;  // carries over the 16-bit limits, through the two watch points below
+  pcnt_unit_handle_t u = nullptr;
+  if (pcnt_new_unit(&uc, &u) != ESP_OK) return false;
+  pcnt_glitch_filter_config_t fc = {};
+  fc.max_glitch_ns = 1000;
+  pcnt_chan_config_t a = {}, b = {};
+  a.edge_gpio_num = pin::ENC_A, a.level_gpio_num = pin::ENC_B;
+  b.edge_gpio_num = pin::ENC_B, b.level_gpio_num = pin::ENC_A;
+  pcnt_channel_handle_t ca, cb;
+  const auto UP = PCNT_CHANNEL_EDGE_ACTION_INCREASE, DOWN = PCNT_CHANNEL_EDGE_ACTION_DECREASE;
+  const auto KEEP = PCNT_CHANNEL_LEVEL_ACTION_KEEP, INV = PCNT_CHANNEL_LEVEL_ACTION_INVERSE;
+  bool ok = pcnt_unit_set_glitch_filter(u, &fc) == ESP_OK && pcnt_new_channel(u, &a, &ca) == ESP_OK &&
+            pcnt_new_channel(u, &b, &cb) == ESP_OK && pcnt_channel_set_edge_action(ca, DOWN, UP) == ESP_OK &&
+            pcnt_channel_set_level_action(ca, KEEP, INV) == ESP_OK &&
+            pcnt_channel_set_edge_action(cb, UP, DOWN) == ESP_OK &&
+            pcnt_channel_set_level_action(cb, KEEP, INV) == ESP_OK &&
+            pcnt_unit_add_watch_point(u, uc.low_limit) == ESP_OK &&
+            pcnt_unit_add_watch_point(u, uc.high_limit) == ESP_OK && pcnt_unit_enable(u) == ESP_OK &&
+            pcnt_unit_clear_count(u) == ESP_OK && pcnt_unit_start(u) == ESP_OK;
+  if (ok) enc_unit = u;
+  return ok;
+}
+static int enc_count() {
+  int c = 0;
+  if (enc_unit) pcnt_unit_get_count(enc_unit, &c);
+  return c;
+}
+static void enc_show() {
+  if (!enc_unit) {
+    say("enc: the counter did not start\n");
+    return;
+  }
+  say("enc: count %d  A %d  B %d\n", enc_count(), digitalRead(pin::ENC_A), digitalRead(pin::ENC_B));
+}
+
+// ---------------------------------------------------------------- motor jog (real motor, drive disengaged from the panel)
+// One short, ramped, low-duty move, watched by the encoder. Needs "motor arm" first, one move per arm. Stops on
+// time, distance, current over the limit for 10 ms, nFAULT, low 12 V, or an encoder that isn't advancing. A
+// separate timer puts the driver to sleep if this loop ever hangs; the DRV8876's 1.10 A cap is behind that.
+static void jog_failsafe(void *) { gpio_set_level((gpio_num_t)pin::DRV_NSLEEP, 0); }
+
+static void motor_jog(char dir, int duty_pct, int ms, int max_counts, int limit_ma) {
+  if (!motor_armed_until || (int32_t)(millis() - motor_armed_until) > 0) {
+    say("jog: not armed (motor arm, then jog within 30 s)\n");
+    return;
+  }
+  motor_armed_until = 0;
+  if (ota_active) { say("jog: refused, OTA in progress\n"); return; }
+  if (!enc_unit) { say("jog: refused, no encoder counter\n"); return; }
+  float vm0 = vm_volts();
+  if (vm0 < 9.0f) { say("jog: refused, VM %.2f V (< 9 V)\n", vm0); return; }
+  if (!digitalRead(pin::DRV_NFAULT)) { say("jog: refused, nFAULT low before waking\n"); return; }
+
+  static esp_timer_handle_t guard = nullptr;
+  if (!guard) {
+    esp_timer_create_args_t ta = {};
+    ta.callback = jog_failsafe, ta.name = "jog";
+    if (esp_timer_create(&ta, &guard) != ESP_OK) { say("jog: refused, no failsafe timer\n"); return; }
+  }
+  constexpr uint32_t RAMP_MS = 120, STALL_MS = 120, BRAKE_MS = 100;
+  constexpr int STALL_COUNTS = 5, FULL = 1023;
+  struct Pt { uint16_t t, lo, avg, hi, smooth; int16_t n; uint8_t duty; };
+  static Pt tr[48];
+  int ntr = 0;
+
+  uint32_t base_mv = iprop_mv_avg(64);
+  int c0 = enc_count();
+  digitalWrite(pin::DRV_PH, dir == 'b' ? HIGH : LOW);
+  if (!ledcAttach(pin::DRV_EN, 20000, 10)) { motor_off(); say("jog: refused, no PWM\n"); return; }
+  ledcWrite(pin::DRV_EN, 0);
+  if (esp_timer_start_once(guard, (ms + 250) * 1000ULL) != ESP_OK) {
+    motor_off();
+    say("jog: refused, failsafe timer did not start\n");
+    return;
+  }
+  digitalWrite(pin::DRV_NSLEEP, HIGH);
+  delay(2);
+  const char *why = "time";
+  uint32_t t0 = millis(), over_since = 0, prog_t = t0, next_tr = 0, peak = 0;
+  int prog_c = c0;
+  uint32_t s_n = 0, s_sum = 0, s_lo = UINT32_MAX, s_hi = 0, loops = 0;  // this trace slice
+  float smooth = 0;                                                     // ~50 ms low-pass
+  uint32_t us_prev = micros();
+  float vm_min = vm0;
+  for (;;) {
+    uint32_t now = millis(), t = now - t0;
+    if (t >= (uint32_t)ms) break;
+    if (!digitalRead(pin::DRV_NFAULT)) { why = "nFAULT"; break; }
+    int pct = t < RAMP_MS ? duty_pct * (int)t / (int)RAMP_MS : duty_pct;
+    ledcWrite(pin::DRV_EN, FULL * pct / 100);
+    int32_t ma = ((int32_t)iprop_mv_avg(16) - (int32_t)base_mv) / 3;  // 3.0 V/A; many 50 us PWM cycles
+    if (ma < 0) ma = 0;
+    peak = max(peak, (uint32_t)ma);
+    uint32_t us = micros();
+    float dt = (us - us_prev) / 1000.0f;
+    us_prev = us;
+    smooth += (ma - smooth) * dt / (50.0f + dt);
+    loops++, s_n++, s_sum += ma, s_lo = min(s_lo, (uint32_t)ma), s_hi = max(s_hi, (uint32_t)ma);
+    if (ma <= limit_ma) over_since = 0;
+    else if (!over_since) over_since = now;
+    else if (now - over_since >= 10) { why = "current over the limit"; break; }
+    int c = enc_count();
+    if (abs(c - c0) >= max_counts) { why = "distance"; break; }
+    if (abs(c - prog_c) >= STALL_COUNTS) prog_c = c, prog_t = now;
+    if (t > RAMP_MS + STALL_MS && now - prog_t > STALL_MS) { why = "encoder not advancing"; break; }
+    float vm = vm_volts();
+    vm_min = min(vm_min, vm);
+    if (vm < 9.0f) { why = "12 V low"; break; }
+    if (t >= next_tr && ntr < 48) {
+      tr[ntr++] = {(uint16_t)t, (uint16_t)s_lo, (uint16_t)(s_sum / s_n), (uint16_t)s_hi, (uint16_t)smooth,
+                   (int16_t)(c - c0), (uint8_t)pct};
+      s_n = s_sum = s_hi = 0, s_lo = UINT32_MAX;
+      next_tr = t + 25;
+    }
+    delayMicroseconds(200);
+  }
+  uint32_t took = millis() - t0;
+  ledcWrite(pin::DRV_EN, 0);  // EN low while awake = brake
+  int c1 = enc_count();
+  delay(BRAKE_MS);
+  bool fault = !digitalRead(pin::DRV_NFAULT);
+  motor_off();  // asleep first, then EN and PH back to plain low outputs
+  esp_timer_stop(guard);
+  delay(200);
+  int c2 = enc_count();
+  for (int i = 0; i < ntr; i++)
+    say("  %4u ms  duty %3u%%  count %+5d  mA min/avg/max %3u/%3u/%3u  smoothed %3u\n", tr[i].t, tr[i].duty, tr[i].n, tr[i].lo,
+        tr[i].avg, tr[i].hi, tr[i].smooth);
+  say("  %lu current readings, one per %.2f ms\n", (unsigned long)loops, loops ? (float)took / loops : 0.0f);
+  say("jog %c %d%%: %lu ms, stop: %s; moved %+d counts, %+d more after the stop; peak %lu mA (limit %d); "
+      "VM %.2f V, lowest %.2f V; nFAULT %s; driver asleep\n",
+      dir, duty_pct, (unsigned long)took, why, c1 - c0, c2 - c1, (unsigned long)peak, limit_ma, vm0, vm_min,
+      fault ? "LOW" : "high (ok)");
+}
+
+// ---------------------------------------------------------------- seek: a slow run to an end stop (panel off the drive)
+// "seek <a|b> <duty %> <max counts>" only gets ready: a press and release of the door button starts it (within
+// 5 minutes), and a press during the run stops it. The console must keep sending (an empty line will do): 1.5 s of
+// silence stops the run, and so does the character x. Also stops when the encoder stops advancing, on smoothed
+// current, fast current, nFAULT, low 12 V, distance and time. The failsafe timer sleeps the driver if the loop hangs.
+static char seek_dir = 0;  // 0 = nothing waiting for the button
+static int seek_duty = 0, seek_max = 0;
+static uint32_t seek_until = 0;
+static volatile bool seek_guard_fired = false;
+static void seek_failsafe(void *) {
+  gpio_set_level((gpio_num_t)pin::DRV_NSLEEP, 0);
+  seek_guard_fired = true;
+}
+
+static void seek_run() {
+  const char dir = seek_dir;
+  seek_dir = 0;
+  constexpr uint32_t RAMP_MS = 200, SETTLE_MS = 500, STALL_MS = 150, SILENT_MS = 1500, MAX_MS = 45000;
+  constexpr int STALL_COUNTS = 5, LIMIT_SMOOTH = 400, LIMIT_FAST = 700, FULL = 1023;
+  if (ota_active || !enc_unit || !client_auth || !client.connected()) { say("seek done: refused (OTA, encoder or console)\n"); return; }
+  float vm = vm_volts();
+  if (vm < 9.0f || !digitalRead(pin::DRV_NFAULT)) { say("seek done: refused, VM %.2f V or nFAULT low\n", vm); return; }
+  static esp_timer_handle_t guard = nullptr;
+  if (!guard) {
+    esp_timer_create_args_t ta = {};
+    ta.callback = seek_failsafe, ta.name = "seek";
+    if (esp_timer_create(&ta, &guard) != ESP_OK) { say("seek done: refused, no failsafe timer\n"); return; }
+  }
+  uint32_t base_mv = iprop_mv_avg(64);
+  const int sign = dir == 'a' ? 1 : -1, c0 = enc_count();
+  digitalWrite(pin::DRV_PH, dir == 'b' ? HIGH : LOW);
+  if (!ledcAttach(pin::DRV_EN, 20000, 10)) { motor_off(); say("seek done: refused, no PWM\n"); return; }
+  ledcWrite(pin::DRV_EN, 0);
+  seek_guard_fired = false;
+  if (esp_timer_start_once(guard, 400000) != ESP_OK) { motor_off(); say("seek done: refused, failsafe timer\n"); return; }
+  digitalWrite(pin::DRV_NSLEEP, HIGH);
+  delay(2);
+
+  const char *why = "time";
+  uint32_t t0 = millis(), rx_t = t0, prog_t = t0, fast_since = 0, btn_since = 0, next_say = 1000, us_prev = micros();
+  int prog = 0, said = 0;
+  float smooth = 0, run_sum = 0;
+  uint32_t run_n = 0, peak = 0;
+  for (;;) {
+    uint32_t now = millis(), t = now - t0;
+    if (t >= MAX_MS) break;
+    if (seek_guard_fired) { why = "failsafe timer"; break; }
+    esp_timer_restart(guard, 400000);
+    if (!digitalRead(pin::DRV_NFAULT)) { why = "nFAULT"; break; }
+    if (digitalRead(pin::BTN)) btn_since = 0;
+    else if (!btn_since) btn_since = now;
+    else if (now - btn_since >= 5) { why = "button"; break; }
+    bool x = false;
+    while (client.available()) {
+      rx_t = now;
+      if (client.read() == 'x') x = true;
+    }
+    if (x) { why = "console"; break; }
+    if (now - rx_t > SILENT_MS || !client.connected()) { why = "console lost"; break; }
+    if ((vm = vm_volts()) < 9.0f) { why = "12 V low"; break; }
+
+    int pct = t < RAMP_MS ? seek_duty * (int)t / (int)RAMP_MS : seek_duty;
+    ledcWrite(pin::DRV_EN, FULL * pct / 100);
+    int32_t ma = max<int32_t>(0, ((int32_t)iprop_mv_avg(16) - (int32_t)base_mv) / 3);
+    uint32_t us = micros();
+    float dt = (us - us_prev) / 1000.0f;
+    us_prev = us;
+    smooth += (ma - smooth) * dt / (50.0f + dt);
+    peak = max(peak, (uint32_t)ma);
+    if (ma <= LIMIT_FAST) fast_since = 0;
+    else if (!fast_since) fast_since = now;
+    else if (now - fast_since >= 10) { why = "fast current limit"; break; }
+    if (t > SETTLE_MS) {
+      run_sum += ma, run_n++;
+      if (smooth > LIMIT_SMOOTH) { why = "smoothed current limit"; break; }
+    }
+    int moved = (enc_count() - c0) * sign;
+    if (moved >= seek_max) { why = "distance"; break; }
+    if (moved - prog >= STALL_COUNTS) prog = moved, prog_t = now;
+    if (t > SETTLE_MS && now - prog_t > STALL_MS) { why = "encoder not advancing"; break; }
+    if (t >= next_say) {
+      say("  %5.1f s  moved %5d  (%d/s)  smoothed %3.0f mA\n", t / 1000.0f, moved, moved - said, smooth);
+      said = moved, next_say += 1000;
+    }
+    delay(1);
+  }
+  uint32_t took = millis() - t0;
+  ledcWrite(pin::DRV_EN, 0);  // brake
+  digitalWrite(pin::DRV_PH, LOW);
+  int c1 = enc_count();
+  float at_stop = smooth;
+  delay(100);
+  bool fault = !digitalRead(pin::DRV_NFAULT) && !seek_guard_fired;  // nFAULT is not valid while asleep
+  motor_off();
+  esp_timer_stop(guard);
+  delay(200);
+  say("seek done: %c %d%%, %.1f s, stop: %s; moved %+d counts, %+d after the stop, count now %d\n", dir, seek_duty,
+      took / 1000.0f, why, c1 - c0, enc_count() - c1, enc_count());
+  say("  current: average %.0f mA, smoothed at the stop %.0f mA, fast peak %lu mA; VM %.2f V; nFAULT %s; driver asleep\n",
+      run_n ? run_sum / run_n : 0.0f, at_stop, (unsigned long)peak, vm, fault ? "LOW" : "high (ok)");
+}
+
+// Door button edges (30 ms debounce), and the live views: encoder on change, Grid-EYE once a second.
+static void inputs_poll() {
+  static int btn = HIGH, last_enc = 0;
+  static uint32_t btn_same = 0, btn_down = 0, enc_t = 0, ge_t = 0;
+  uint32_t t = millis();
+  int b = digitalRead(pin::BTN);
+  if (b == btn) {
+    btn_same = t;
+  } else if (t - btn_same >= 30) {
+    btn = b, btn_same = t;
+    if (b == LOW) {
+      btn_down = t;
+      say("button: pressed\n");
+    } else {
+      say("button: released after %lu ms\n", (unsigned long)(t - btn_down));
+      if (seek_dir) {
+        seek_run();
+        btn = digitalRead(pin::BTN);  // a press that stopped the run is not a new event
+        btn_same = millis();
+        return;
+      }
+    }
+  }
+  if (seek_dir && ((int32_t)(t - seek_until) >= 0 || !client_auth || !client.connected())) {
+    seek_dir = 0;
+    say("seek done: cancelled, no button press in time or the console went away\n");
+  }
+  if (enc_mon && t - enc_t >= 200) {
+    enc_t = t;
+    int c = enc_count();
+    if (c != last_enc) {
+      say("enc: count %d (%+d)\n", c, c - last_enc);
+      last_enc = c;
+    }
+  }
+  if (ge_mon && t - ge_t >= 1000) {
+    ge_t = t;
+    ge_show(false);
+  }
+}
+
 // ---------------------------------------------------------------- console
 static void status() {
   say("fw %s %s  up %lus  chip %s rev %d  heap %u  psram %u (free %u)\n", __DATE__, __TIME__, millis() / 1000,
@@ -417,11 +736,26 @@ static void command(String line) {
   line.trim();
   if (line.isEmpty()) return;
   if (line == "?" || line == "help") {
-    say("commands: status, i2c scan, acc, led <r> <g> <b> (0-64) | led auto, h2 pins | h2 begin | h2 probe | h2 reset | h2 boot | h2 bridge on|off | h2 log [n] | h2 mon on|off | h2 send <line>, motor arm | motor pulse <a|b> <ms> [limit mA] (resistor load only), reboot\n");
+    say("commands: status, i2c scan, acc, ge | ge mon on|off, enc | enc zero | enc mon on|off, led <r> <g> <b> (0-64) | led auto\n");
+    say("  h2 pins | h2 begin | h2 probe | h2 reset | h2 boot | h2 bridge on|off | h2 log [n] | h2 mon on|off | h2 send <line>\n");
+    say("  motor arm | motor pulse <a|b> <ms> [limit mA] (resistor load only) | motor jog <a|b> <duty %%> <ms> [max counts] [limit mA] (drive disengaged) | seek <a|b> <duty %%> <max counts> | seek cancel, reboot\n");
   } else if (line == "i2c scan") {
     i2c_scan();
   } else if (line == "acc") {
     acc_read();
+  } else if (line == "ge") {
+    ge_show(true);
+  } else if (line == "ge mon on" || line == "ge mon off") {
+    ge_mon = line == "ge mon on";
+    say("ge mon %s\n", ge_mon ? "on: one summary line a second" : "off");
+  } else if (line == "enc") {
+    enc_show();
+  } else if (line == "enc zero") {
+    if (enc_unit) pcnt_unit_clear_count(enc_unit);
+    enc_show();
+  } else if (line == "enc mon on" || line == "enc mon off") {
+    enc_mon = line == "enc mon on";
+    say("enc mon %s\n", enc_mon ? "on: the count is shown when it changes" : "off");
   } else if (line == "h2 pins") {
     // Levels as the C5 sees them. H2 TX idles high when the H2 is powered and running its ROM or firmware.
     say("usb pad: %s now (was %s at boot)\n", usb_serial_jtag_ll_phy_is_pad_enabled() ? "ON" : "off",
@@ -511,7 +845,30 @@ static void command(String line) {
     }
   } else if (line == "motor arm") {
     motor_armed_until = millis() + 30000;
-    say("motor: armed for one pulse within 30 s. Only a resistor on J6!\n");
+    say("motor: armed for one move within 30 s. pulse: only a resistor on J6! jog: drive disengaged from the panel\n");
+  } else if (line == "seek cancel") {
+    seek_dir = 0;
+    say("seek done: cancelled\n");
+  } else if (line.startsWith("seek")) {
+    char d = 0;
+    int duty = 0, counts = 0;
+    if (sscanf(line.c_str(), "seek %c %d %d", &d, &duty, &counts) != 3 || (d != 'a' && d != 'b') || duty < 1 ||
+        counts < 1) {
+      say("seek <a|b> <duty 1-40 %%> <max counts 1-7000>, then press the door button to start\n");
+    } else {
+      seek_duty = min(duty, 40), seek_max = min(counts, 7000), seek_until = millis() + 300000, seek_dir = d;
+      say("seek ready: %c %d%%, at most %d counts. Press and release the door button to start; press again to stop\n",
+          seek_dir, seek_duty, seek_max);
+    }
+  } else if (line.startsWith("motor jog")) {
+    char d = 0;
+    int duty = 0, ms = 0, counts = 400, limit = 500;
+    if (sscanf(line.c_str(), "motor jog %c %d %d %d %d", &d, &duty, &ms, &counts, &limit) < 3 ||
+        (d != 'a' && d != 'b') || duty < 1 || ms < 1) {
+      say("motor jog <a|b> <duty 1-60 %%> <ms 1-1000> [max counts, default 400, max 1500] [limit mA, default 500, max 800]\n");
+    } else {
+      motor_jog(d, min(duty, 60), min(ms, 1000), constrain(counts, 10, 1500), constrain(limit, 50, 800));
+    }
   } else if (line.startsWith("motor pulse")) {
     char d = 0;
     int ms = 0, limit = 50;
@@ -643,6 +1000,9 @@ void setup() {
   analogReadMilliVolts(pin::VM_ADC);  // configures the pin as an ADC channel (11 dB, full range)
   analogReadMilliVolts(pin::IPROPI_ADC);
   Wire.begin(pin::I2C_SDA, pin::I2C_SCL, 100000);
+  pinMode(pin::ENC_A, INPUT);  // 10k pull-ups on the board
+  pinMode(pin::ENC_B, INPUT);
+  enc_begin();
 
   Serial.begin(115200);
   delay(100);
@@ -657,5 +1017,6 @@ void loop() {
   led_refresh();
   poll_console();
   h2_poll();
+  inputs_poll();
   delay(2);
 }
