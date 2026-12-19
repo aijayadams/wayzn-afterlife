@@ -33,11 +33,15 @@ Newest first. One entry per session: what was done, what was learned, links.
   limit, the arm stopped within about 0.7 s and backed off 799 counts.
 - **Panel on: full closes and opens at 400 and 800 counts/s (verified).** Closing takes 290-390 mA at 400 and 330-425 at
   800; opening 425-510 and 490-570. So one fixed limit fits neither: `learn` records the normal current along the
-  travel, and a move that draws more than a set margin above it counts as blocked (host-tested, not yet on the door).
+  travel, and a move that draws more than a set margin above it counts as blocked.
 - **Closed is springy, not a hard stop (verified):** pressing to 480 / 600 / 650 / 700 mA ends at 13,270 / 13,360 / 13,388
   / 13,424 counts, each touched twice within 5. At 700 the latch still needs a slight push; accepted for now, to
   revisit once the housing is mounted properly.
-- Not done: a blocked move with the panel on.
+- **A pillow in the doorway stops the closing panel gently at both speeds (verified, one run each).** Margin 120 mA over
+  the learned normal. At 400 counts/s it stopped at 468 mA (normal there 348), about 4.6 cm into the pillow; at 800, 453 mA
+  (normal 332), about 3.6 cm. It backed off once and stayed. The owner called the slow one "super super soft". No false
+  stops in four full free runs at 600 and 800. Raw: captures/2026-12-19_control_panel-pillow.log.
+- Not done: door logic (thermal sensor, auto-open, button, API), a blocked opening, how the learned normal drifts over days.
 
 ## 2026-12-15 (evening)
 

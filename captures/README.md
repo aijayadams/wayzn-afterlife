@@ -23,6 +23,7 @@ anything notable. Redact Firebase nonces, wKeys and session tokens before commit
 | 2026-11-21_P1_net-console.log | P1 (ESP32 → STM, over Wi-Fi) | Telnet console of env esp32dev-net. 13:45–13:46: first net build (every byte its own frame, fixed); OTA updates 13:47, 13:49, 13:51; `version`/`quad`/`vsense` 13:48:32. STM idle in F at −6143 until the power cycle at ~14:18. 14:09–14:34: I2C master tests (floating SCL from a loose TP1 wire, resolders, then scan 0F 69, KXTJ3 and Grid-EYE reads) | Logged with `capture.py --port socket://wayzn-esp.local:23` |
 | 2026-12-19_control_seek-ends.log | Control board console | In the door, panel off the drive: five `seek` runs at 30 %, finding the open end (run 2) and the extended end (run 5) | Positive counts open. The encoder was zeroed at the open end before run 3 |
 | 2026-12-19_control_speed-control.log | Control board console | In the door, panel off the drive: `measure 500`, `home b` after a restart, `go 50 800` | First moves with speed control |
+| 2026-12-19_control_panel-pillow.log | Control board console | In the door, panel on: `learn`, four free runs, then a pillow at 400 and 800 counts/s | `blocked` during `press home` is the panel meeting the frame |
 
 **Before adding a capture here:** `captures/` is gitignored so raw logs never get committed by accident. Scrub a
 log first (the LAN IP, Wi-Fi name and any hostnames, plus Firebase nonces, keys and tokens), then add it with
