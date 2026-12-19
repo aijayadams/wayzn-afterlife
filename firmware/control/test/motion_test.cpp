@@ -1,0 +1,72 @@
+// Host test: c++ -std=c++17 -O2 -Wall -I src test/motion_test.cpp -o /tmp/motion_test && /tmp/motion_test
+#include "motion.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <initializer_list>
+
+// A simulated drive, fitted to the real one's no-load runs: speed follows duty with a lag; current is friction plus
+// what it takes to accelerate, or to push. end_at: the end switch opens. wall_at: something solid. drag: extra load.
+struct Sim {
+  double pos = 0, v = 0, ma = 0;
+  double end_at = 1e9, wall_at = 1e9, drag_from = 1e9, drag_ma = 0, gain = 17.5;
+  bool wire_off = false;
+  void step(double duty, double dt) {
+    bool cut = wire_off || pos >= end_at;
+    double vt = duty > 10.5 ? (duty - 10.5) * gain : 0, load = pos >= drag_from ? drag_ma : 0;
+    if (cut) { vt = 0; }
+    vt = fmax(0, vt - load * 1.5);
+    double tau = cut ? 0.01 : 0.05;
+    v += (vt - v) * dt / tau;
+    if (pos >= wall_at) v = 0;
+    pos += v * dt;
+    double emf = v / 17.5;
+    ma = cut ? 0 : fmax(0, 220 + load + (duty - 10.5 - emf) * 12);
+    if (duty <= 0) ma = 0;
+    ma *= 1 + 0.6 * ((rand() % 200) / 100.0 - 1);  // the real readings swing about this much
+  }
+};
+struct Out { Leg s; double pos, t, vmax, dmax; const char *why; };
+static Out run(Sim m, int goal, LegConfig c = {}) {
+  LegControl l(c, goal);
+  Out o{Leg::RUNNING, 0, 0, 0, 0, ""};
+  uint32_t us = 0xFFFFF000u;  // micros() wraps during the run
+  while (o.t < 120) {
+    o.s = l.step(us, (int)floor(m.pos), m.ma);
+    if (o.s != Leg::RUNNING) break;
+    m.step(l.duty, 0.0012);
+    us += 1200, o.t += 0.0012;
+    o.vmax = fmax(o.vmax, m.v), o.dmax = fmax(o.dmax, l.duty);
+  }
+  for (int i = 0; i < 100; i++) m.v *= 0.9, m.pos += m.v * 0.0012;  // brake
+  o.pos = m.pos, o.why = l.why;
+  return o;
+}
+static int bad = 0;
+static void check(const char *name, const Out &o, bool ok) {
+  static const char *n[] = {"RUNNING", "ARRIVED", "END", "BLOCKED"};
+  printf("%-4s %-34s %-8s at %7.1f after %5.2f s, top %4.0f/s, duty max %2.0f %%  (%s)\n", ok ? "ok" : "FAIL", name,
+         n[(int)o.s], o.pos, o.t, o.vmax, o.dmax, o.why);
+  bad += !ok;
+}
+int main() {
+  Out o;
+  for (int g : {100, 1000, 6000, 13500}) {
+    o = run({}, g);
+    check("free move", o, o.s == Leg::ARRIVED && fabs(o.pos - g) < 12 && o.vmax < 1000);
+  }
+  for (double gain : {13.0, 22.0}) {  // stiffer or easier drive than measured
+    Sim m; m.gain = gain;
+    o = run(m, 6000);
+    check("drive off the measured curve", o, o.s == Leg::ARRIVED && fabs(o.pos - 6000) < 15 && o.vmax < 1050);
+  }
+  { Sim m; m.end_at = 5000; o = run(m, 15000); check("end switch", o, o.s == Leg::END && fabs(o.pos - 5000) < 30); }
+  { Sim m; m.end_at = 0; o = run(m, 15000); check("already at the end", o, o.s == Leg::END && o.pos < 5 && o.t < 1); }
+  { Sim m; m.wire_off = true; o = run(m, 150); check("loose motor wire", o, o.s == Leg::END && o.pos < 5 && o.t < 1); }
+  { Sim m; m.wall_at = 3000; o = run(m, 6000); check("solid obstruction", o, o.s == Leg::BLOCKED && o.pos < 3005); }
+  { Sim m; m.wall_at = 0; o = run(m, 6000); check("blocked from the start", o, o.s == Leg::BLOCKED && o.t < 1); }
+  { Sim m; m.drag_from = 3000, m.drag_ma = 350; o = run(m, 9000); check("heavy drag", o, o.s == Leg::BLOCKED && o.pos < 3400); }
+  { Sim m; m.drag_from = 0, m.drag_ma = 80; o = run(m, 6000); check("light drag (a panel) is fine", o, o.s == Leg::ARRIVED); }
+  { LegConfig c; c.speed = 250; Sim m; m.end_at = 200; o = run(m, 400, c); check("slow touch of an end", o, o.s == Leg::END); }
+  printf(bad ? "%d FAILED\n" : "all passed\n", bad);
+  return bad != 0;
+}

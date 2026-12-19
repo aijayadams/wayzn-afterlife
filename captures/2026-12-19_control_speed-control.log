@@ -1,0 +1,169 @@
+# Control board in the door, panel off the drive: first moves with speed control, 2026-12-19. First column: seconds since each run was armed.
+## measure 500 (both ends; travel saved)
+   0.0 ok, wayzn-control
+   0.1 ready: measure both ends at 500 counts/s. Press and release the door button to start; press again to stop
+ 145.1 button: pressed
+ 145.7 button: released after 613 ms
+ 146.2    0.5 s  moved   171  speed  546/ 500  duty 42%  256 mA
+ 146.7    1.0 s  moved   436  speed  513/ 500  duty 40%  252 mA
+ 147.2    1.5 s  moved   692  speed  495/ 500  duty 39%  252 mA
+ 147.7    2.0 s  moved   944  speed  479/ 500  duty 39%  247 mA
+ 148.2    2.5 s  moved  1194  speed  500/ 500  duty 39%  247 mA
+ 148.7    3.0 s  moved  1445  speed  510/ 500  duty 38%  243 mA
+ 149.3    3.5 s  moved  1696  speed  484/ 500  duty 39%  243 mA
+ 149.7    4.0 s  moved  1945  speed  509/ 500  duty 38%  244 mA
+ 150.2    4.5 s  moved  2195  speed  503/ 500  duty 39%  246 mA
+ 150.7    5.0 s  moved  2448  speed  506/ 500  duty 38%  242 mA
+ 151.2    5.5 s  moved  2697  speed  487/ 500  duty 39%  247 mA
+ 151.7    6.0 s  moved  2947  speed  519/ 500  duty 38%  246 mA
+ 152.2    6.5 s  moved  3196  speed  497/ 500  duty 38%  244 mA
+ 152.7    7.0 s  moved  3446  speed  497/ 500  duty 38%  235 mA
+ 153.2    7.5 s  moved  3694  speed  478/ 500  duty 39%  245 mA
+ 153.7    8.0 s  moved  3944  speed  495/ 500  duty 39%  240 mA
+ 154.2    8.5 s  moved  4194  speed  497/ 500  duty 39%  242 mA
+ 154.7    9.0 s  moved  4444  speed  480/ 500  duty 39%  249 mA
+ 155.2    9.5 s  moved  4695  speed  514/ 500  duty 38%  243 mA
+ 155.7   10.0 s  moved  4944  speed  486/ 500  duty 39%  254 mA
+ 156.2   10.5 s  moved  5195  speed  477/ 500  duty 39%  236 mA
+ 156.7   11.0 s  moved  5444  speed  498/ 500  duty 39%  241 mA
+ 157.2   11.5 s  moved  5696  speed  523/ 500  duty 38%  237 mA
+ 157.7   12.0 s  moved  5945  speed  513/ 500  duty 38%  241 mA
+ 158.2   12.5 s  moved  6194  speed  509/ 500  duty 38%  239 mA
+ 158.7   13.0 s  moved  6444  speed  499/ 500  duty 39%  244 mA
+ 159.2   13.5 s  moved  6694  speed  489/ 500  duty 39%  242 mA
+ 159.8   14.0 s  moved  6944  speed  504/ 500  duty 38%  239 mA
+ 160.3   14.5 s  moved  7195  speed  487/ 500  duty 39%  244 mA
+ 160.7   15.0 s  moved  7445  speed  511/ 500  duty 38%  241 mA
+ 161.2   15.5 s  moved  7695  speed  496/ 500  duty 38%  241 mA
+ 161.7   16.0 s  moved  7945  speed  506/ 500  duty 38%  241 mA
+ 162.2   16.5 s  moved  8196  speed  492/ 500  duty 38%  241 mA
+ 162.7   17.0 s  moved  8446  speed  500/ 500  duty 38%  238 mA
+ 163.2   17.5 s  moved  8696  speed  481/ 500  duty 38%  233 mA
+ 163.7   18.0 s  moved  8947  speed  498/ 500  duty 38%  243 mA
+ 164.2   18.5 s  moved  9196  speed  494/ 500  duty 38%  240 mA
+ 164.7   19.0 s  moved  9445  speed  506/ 500  duty 38%  238 mA
+ 165.2   19.5 s  moved  9696  speed  496/ 500  duty 38%  238 mA
+ 165.7   20.0 s  moved  9945  speed  469/ 500  duty 39%  240 mA
+ 166.2   20.5 s  moved 10195  speed  497/ 500  duty 38%  242 mA
+ 166.7   21.0 s  moved 10444  speed  485/ 500  duty 39%  246 mA
+ 167.2   21.5 s  moved 10695  speed  518/ 500  duty 38%  239 mA
+ 167.7   22.0 s  moved 10945  speed  496/ 500  duty 38%  243 mA
+ 168.2   22.5 s  moved 11196  speed  485/ 500  duty 38%  245 mA
+ 168.7   23.0 s  moved 11446  speed  481/ 500  duty 38%  240 mA
+ 169.2   23.5 s  moved 11696  speed  485/ 500  duty 38%  241 mA
+ 169.7   24.0 s  moved 11946  speed  487/ 500  duty 38%  236 mA
+ 170.2   24.5 s  moved 12196  speed  500/ 500  duty 38%  237 mA
+ 170.8   25.0 s  moved 12445  speed  478/ 500  duty 39%  243 mA
+ 171.2   25.5 s  moved 12695  speed  488/ 500  duty 38%  240 mA
+ 171.7   26.0 s  moved 12945  speed  485/ 500  duty 38%  243 mA
+ 172.2   26.5 s  moved 13195  speed  511/ 500  duty 38%  243 mA
+ 172.7   27.0 s  moved 13444  speed  493/ 500  duty 38%  246 mA
+ 173.4 to the end: opened 13560 counts in 27.4 s, stopped, no current; +0 after the stop, 4 mA at the stop, peak 603 mA
+ 173.9    0.5 s  moved   119  speed  346/ 300  duty 29%  216 mA
+ 174.4 back off: closed 197 counts in 0.8 s, arrived; +1 after the stop, 182 mA at the stop, peak 556 mA
+ 175.0    0.5 s  moved   119  speed  291/ 250  duty 24%  206 mA
+ 175.6 touch again: opened 192 counts in 1.0 s, stopped, no current; +0 after the stop, 3 mA at the stop, peak 409 mA
+ 175.6 end found twice: counts 13560 and 13555
+ 176.1    0.5 s  moved   169  speed  512/ 500  duty 42%  255 mA
+ 176.6    1.0 s  moved   427  speed  508/ 500  duty 41%  241 mA
+ 177.1    1.5 s  moved   683  speed  500/ 500  duty 41%  243 mA
+ 177.6    2.0 s  moved   935  speed  485/ 500  duty 41%  244 mA
+ 178.1    2.5 s  moved  1186  speed  500/ 500  duty 40%  242 mA
+ 178.6    3.0 s  moved  1437  speed  501/ 500  duty 40%  231 mA
+ 179.2    3.5 s  moved  1687  speed  507/ 500  duty 40%  241 mA
+ 179.7    4.0 s  moved  1938  speed  496/ 500  duty 40%  235 mA
+ 180.2    4.5 s  moved  2188  speed  512/ 500  duty 39%  240 mA
+ 180.6    5.0 s  moved  2439  speed  482/ 500  duty 40%  236 mA
+ 181.1    5.5 s  moved  2689  speed  486/ 500  duty 40%  234 mA
+ 181.6    6.0 s  moved  2939  speed  474/ 500  duty 40%  230 mA
+ 182.1    6.5 s  moved  3190  speed  502/ 500  duty 39%  234 mA
+ 182.6    7.0 s  moved  3440  speed  510/ 500  duty 39%  230 mA
+ 183.1    7.5 s  moved  3690  speed  512/ 500  duty 39%  228 mA
+ 183.6    8.0 s  moved  3939  speed  516/ 500  duty 39%  234 mA
+ 184.1    8.5 s  moved  4190  speed  499/ 500  duty 39%  231 mA
+ 184.6    9.0 s  moved  4440  speed  496/ 500  duty 39%  233 mA
+ 185.1    9.5 s  moved  4690  speed  478/ 500  duty 40%  236 mA
+ 185.6   10.0 s  moved  4940  speed  500/ 500  duty 39%  223 mA
+ 186.1   10.5 s  moved  5191  speed  520/ 500  duty 39%  224 mA
+ 186.6   11.0 s  moved  5440  speed  504/ 500  duty 39%  232 mA
+ 187.1   11.5 s  moved  5691  speed  513/ 500  duty 39%  227 mA
+ 187.6   12.0 s  moved  5941  speed  501/ 500  duty 39%  236 mA
+ 188.1   12.5 s  moved  6191  speed  499/ 500  duty 39%  230 mA
+ 188.6   13.0 s  moved  6440  speed  477/ 500  duty 40%  230 mA
+ 189.1   13.5 s  moved  6691  speed  483/ 500  duty 39%  231 mA
+ 189.6   14.0 s  moved  6941  speed  497/ 500  duty 39%  234 mA
+ 190.2   14.5 s  moved  7191  speed  501/ 500  duty 39%  229 mA
+ 190.7   15.0 s  moved  7441  speed  501/ 500  duty 39%  238 mA
+ 191.1   15.5 s  moved  7691  speed  498/ 500  duty 39%  229 mA
+ 191.6   16.0 s  moved  7941  speed  501/ 500  duty 39%  229 mA
+ 192.1   16.5 s  moved  8191  speed  486/ 500  duty 39%  232 mA
+ 192.6   17.0 s  moved  8440  speed  519/ 500  duty 39%  236 mA
+ 193.1   17.5 s  moved  8691  speed  512/ 500  duty 39%  232 mA
+ 193.6   18.0 s  moved  8940  speed  516/ 500  duty 39%  234 mA
+ 194.1   18.5 s  moved  9191  speed  481/ 500  duty 40%  240 mA
+ 194.6   19.0 s  moved  9440  speed  512/ 500  duty 39%  233 mA
+ 195.1   19.5 s  moved  9691  speed  489/ 500  duty 39%  233 mA
+ 195.6   20.0 s  moved  9941  speed  513/ 500  duty 39%  233 mA
+ 196.1   20.5 s  moved 10191  speed  494/ 500  duty 39%  228 mA
+ 196.6   21.0 s  moved 10442  speed  494/ 500  duty 39%  227 mA
+ 197.1   21.5 s  moved 10691  speed  516/ 500  duty 39%  226 mA
+ 197.6   22.0 s  moved 10941  speed  489/ 500  duty 39%  234 mA
+ 198.1   22.5 s  moved 11191  speed  474/ 500  duty 40%  234 mA
+ 198.6   23.0 s  moved 11439  speed  478/ 500  duty 40%  233 mA
+ 199.1   23.5 s  moved 11688  speed  488/ 500  duty 40%  236 mA
+ 199.6   24.0 s  moved 11939  speed  513/ 500  duty 39%  233 mA
+ 200.1   24.5 s  moved 12189  speed  487/ 500  duty 40%  228 mA
+ 200.6   25.0 s  moved 12439  speed  475/ 500  duty 40%  233 mA
+ 201.2   25.5 s  moved 12690  speed  472/ 500  duty 40%  233 mA
+ 201.7   26.0 s  moved 12939  speed  481/ 500  duty 40%  237 mA
+ 202.1   26.5 s  moved 13190  speed  495/ 500  duty 39%  234 mA
+ 202.6   27.0 s  moved 13439  speed  515/ 500  duty 39%  236 mA
+ 203.3 to the end: closed 13560 counts in 27.4 s, stopped, no current; +0 after the stop, 4 mA at the stop, peak 537 mA
+ 203.8    0.5 s  moved   126  speed  321/ 300  duty 29%  216 mA
+ 204.3 back off: opened 197 counts in 0.7 s, arrived; +1 after the stop, 161 mA at the stop, peak 568 mA
+ 204.8    0.5 s  moved   115  speed  265/ 250  duty 25%  208 mA
+ 205.4    1.0 s  moved   195  speed    1/ 250  duty 35%    3 mA
+ 205.6 touch again: closed 195 counts in 1.0 s, stopped, no current; +0 after the stop, 2 mA at the stop, peak 580 mA
+ 205.6 end found twice: counts -5 and -3
+ 205.6 measure: travel 13558 counts (was 0), saved
+ 205.6 pos: 13558 of 13558 counts from open (100.0 % closed)
+ 205.6 move done
+## home b (after a restart)
+   0.0 ok, wayzn-control
+   0.1 ready: home at the extended end at 500 counts/s. Press and release the door button to start; press again to stop
+  43.0 button: pressed
+  43.2 button: released after 179 ms
+  43.8 to the end: closed 0 counts in 0.4 s, stopped, no current; +0 after the stop, 0 mA at the stop, peak 0 mA
+  44.3    0.5 s  moved   127  speed  336/ 300  duty 28%  222 mA
+  44.8 back off: opened 199 counts in 0.7 s, arrived; +3 after the stop, 162 mA at the stop, peak 573 mA
+  45.3    0.5 s  moved   113  speed  295/ 250  duty 24%  212 mA
+  45.8    1.0 s  moved   199  speed    1/ 250  duty 35%    5 mA
+  46.1 touch again: closed 199 counts in 1.0 s, stopped, no current; +0 after the stop, 4 mA at the stop, peak 597 mA
+  46.1 end found twice: counts 0 and 0
+  46.1 pos: 13558 of 13558 counts from open (100.0 % closed)
+  46.1 move done
+## go 50 800
+   0.0 ok, wayzn-control
+   0.2 ready: go to 50 % closed at 800 counts/s. Press and release the door button to start; press again to stop
+ 143.0 button: pressed
+ 143.5 button: released after 570 ms
+ 144.0    0.5 s  moved   202  speed  779/ 800  duty 61%  353 mA
+ 144.5    1.0 s  moved   623  speed  804/ 800  duty 58%  275 mA
+ 145.1    1.5 s  moved  1031  speed  810/ 800  duty 56%  273 mA
+ 145.6    2.0 s  moved  1436  speed  807/ 800  duty 56%  271 mA
+ 146.0    2.5 s  moved  1838  speed  829/ 800  duty 55%  271 mA
+ 146.5    3.0 s  moved  2237  speed  804/ 800  duty 55%  270 mA
+ 147.0    3.5 s  moved  2637  speed  803/ 800  duty 55%  270 mA
+ 147.5    4.0 s  moved  3036  speed  798/ 800  duty 56%  276 mA
+ 148.0    4.5 s  moved  3436  speed  791/ 800  duty 56%  277 mA
+ 148.5    5.0 s  moved  3837  speed  785/ 800  duty 56%  272 mA
+ 149.0    5.5 s  moved  4238  speed  801/ 800  duty 56%  272 mA
+ 149.5    6.0 s  moved  4638  speed  801/ 800  duty 55%  273 mA
+ 150.0    6.5 s  moved  5037  speed  797/ 800  duty 56%  274 mA
+ 150.5    7.0 s  moved  5438  speed  800/ 800  duty 55%  271 mA
+ 151.0    7.5 s  moved  5837  speed  786/ 800  duty 56%  267 mA
+ 151.5    8.0 s  moved  6238  speed  796/ 800  duty 56%  275 mA
+ 152.1    8.5 s  moved  6634  speed  765/ 681  duty 46%  222 mA
+ 152.6 go: opened 6775 counts in 8.9 s, arrived; +0 after the stop, 164 mA at the stop, peak 566 mA
+ 152.6 pos: 6783 of 13558 counts from open (50.0 % closed)
+ 152.6 move done

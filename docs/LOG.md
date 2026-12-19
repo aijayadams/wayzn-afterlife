@@ -15,13 +15,18 @@ Newest first. One entry per session: what was done, what was learned, links.
 ## 2026-12-19: the board runs the door's motor 🎉
 
 - **Control board in the door, panel off the drive: Grid-EYE, encoder, button and the real motor all work
-  (verified).** New console commands `ge`, `enc`, `motor jog` and `seek` (the button starts and stops a run). Both ends
+  (verified).** New console commands `ge`, `enc`, `motor jog` and `seek` (the button starts and stops a run; replaced the same day, below). Both ends
   of the drive found at 30 % duty: 13,557 counts apart (Wayzn: 13,588). At both ends the motor current falls to
   about 10 mA, so the drive probably cuts it with end switches (inferred). Direction `a` opens and counts up. Details:
   [bring-up, the real motor](CONTROL-BOARD-BRINGUP.md#the-real-motor-both-ends-of-the-drive).
-- **Decision: the firmware remembers its limits.** The measured travel is kept in flash. After a restart the position
-  is unknown until the drive touches one end; it doesn't measure both again.
-- Not done: a blocked move, speed control, anything with the panel on.
+- **Decision: the firmware remembers the door's limits.** Once the panel is on, a full calibration finds where the door
+  is fully open and fully closed, and keeps both in flash. A normal power-up assumes the same door and the same
+  travel, and touches one end only to learn where it is; until then the position is unknown. The full
+  calibration stays available on request. The arm's own travel (13,558 counts) is a check, not the door's limits.
+- **Speed control (verified, panel off):** new `motion.h` with a host test, and `measure`, `home`, `go`, `pos` in place of
+  `seek`. Holds 500 and 800 counts/s, ends repeat within 5 counts, re-zero after a restart in 2.9 s, `go 50` lands 4
+  counts from its target. Details: [bring-up, speed control](CONTROL-BOARD-BRINGUP.md#speed-control-and-remembering-the-travel).
+- Not done: a blocked move on the real motor, anything with the panel on.
 
 ## 2026-12-15 (evening)
 

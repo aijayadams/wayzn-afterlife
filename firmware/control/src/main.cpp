@@ -2,7 +2,7 @@
 //
 // - Motor stays off: the DRV8876's nSLEEP, EN and PH are driven low before anything else (they also have
 //   10k pull-downs). Only the console's guarded test moves (motor pulse,
-//   motor jog, seek) wake it.
+//   motor jog, home, measure, go) wake it.
 // - Joins Wi-Fi (secrets.ini), hostname wayzn-control, mDNS; ArduinoOTA (password OTA_PASS, port 3232).
 // - Console on TCP 23 and UART0 (J1, 115200): first line "auth <api_token>" on TCP; "?" lists commands.
 // - H2 (Thread radio): reset, download mode and a raw TCP bridge to its UART0 (C5 GPIO13 RX / GPIO14 TX) for
@@ -16,12 +16,14 @@
 #include <Arduino.h>
 #include <ArduinoOTA.h>
 #include <ESPmDNS.h>
+#include <Preferences.h>
 #include <WiFi.h>
 #include <Wire.h>
 #include <driver/pulse_cnt.h>
 #include <hal/usb_serial_jtag_ll.h>
 #include <esp_timer.h>
 #include "esp32-hal-periman.h"
+#include "motion.h"
 
 #ifndef WIFI_SSID
 #error "WIFI_SSID not set: copy secrets.ini.example to secrets.ini (top of the repo)"
@@ -573,106 +575,185 @@ static void motor_jog(char dir, int duty_pct, int ms, int max_counts, int limit_
       fault ? "LOW" : "high (ok)");
 }
 
-// ---------------------------------------------------------------- seek: a slow run to an end stop (panel off the drive)
-// "seek <a|b> <duty %> <max counts>" only gets ready: a press and release of the door button starts it (within
-// 5 minutes), and a press during the run stops it. The console must keep sending (an empty line will do): 1.5 s of
-// silence stops the run, and so does the character x. Also stops when the encoder stops advancing, on smoothed
-// current, fast current, nFAULT, low 12 V, distance and time. The failsafe timer sleeps the driver if the loop hangs.
-static char seek_dir = 0;  // 0 = nothing waiting for the button
-static int seek_duty = 0, seek_max = 0;
-static uint32_t seek_until = 0;
-static volatile bool seek_guard_fired = false;
-static void seek_failsafe(void *) {
-  gpio_set_level((gpio_num_t)pin::DRV_NSLEEP, 0);
-  seek_guard_fired = true;
+// ---------------------------------------------------------------- moves: home, measure, go (panel off the drive for now)
+// Position is "x": counts from the open end, 0 = open (retracted), travel = the drive's extended end. The travel is
+// measured once ("measure") and kept in flash; the position is not: after any restart it is unknown until "home"
+// touches one end. Commands only get ready: a press and release of the door button starts them (within 5 minutes)
+// and a press during a move stops it. The console must keep sending (an empty line will do): 1.5 s of silence stops
+// the motor, and so does the character x. A failsafe timer sleeps the driver if the loop hangs. See motion.h.
+enum class Op { NONE, HOME, MEASURE, GO };
+static Op op_wait = Op::NONE;
+static char op_dir = 'a';
+static int op_pct = 0;
+static float op_speed = 800;
+static uint32_t op_until = 0;
+static Preferences prefs;
+static int travel = 0;  // counts between the drive's ends; 0 = not measured
+static bool homed = false;
+static int open_count = 0;  // encoder count at the open end, once homed
+static constexpr int END_NEAR = 40, TRAVEL_MIN = 10000, TRAVEL_MAX = 16000;
+static int pos_x() { return open_count - enc_count(); }
+static void pos_show() {
+  if (homed && travel) say("pos: %d of %d counts from open (%.1f %% closed)\n", pos_x(), travel, pos_x() * 100.0f / travel);
+  else say("pos: unknown (%s); travel %d%s\n", travel ? "home first" : "measure first", travel, travel ? " from flash" : " (not measured)");
 }
 
-static void seek_run() {
-  const char dir = seek_dir;
-  seek_dir = 0;
-  constexpr uint32_t RAMP_MS = 200, SETTLE_MS = 500, STALL_MS = 150, SILENT_MS = 1500, MAX_MS = 45000;
-  constexpr int STALL_COUNTS = 5, LIMIT_SMOOTH = 400, LIMIT_FAST = 700, FULL = 1023;
-  if (ota_active || !enc_unit || !client_auth || !client.connected()) { say("seek done: refused (OTA, encoder or console)\n"); return; }
+static volatile bool leg_guard_fired = false;
+static void leg_failsafe(void *) {
+  gpio_set_level((gpio_num_t)pin::DRV_NSLEEP, 0);
+  leg_guard_fired = true;
+}
+
+struct LegResult { Leg end; bool stopped; int moved; };  // stopped: a safety stop or the user, so do nothing more
+
+static LegResult run_leg(const char *name, char dir, int goal, float speed) {
+  LegResult r = {Leg::RUNNING, true, 0};
   float vm = vm_volts();
-  if (vm < 9.0f || !digitalRead(pin::DRV_NFAULT)) { say("seek done: refused, VM %.2f V or nFAULT low\n", vm); return; }
+  if (ota_active || !enc_unit || !client_auth || !client.connected() || vm < 9.0f || !digitalRead(pin::DRV_NFAULT)) {
+    say("%s: refused (OTA, encoder, console, VM %.2f V or nFAULT)\n", name, vm);
+    return r;
+  }
   static esp_timer_handle_t guard = nullptr;
   if (!guard) {
     esp_timer_create_args_t ta = {};
-    ta.callback = seek_failsafe, ta.name = "seek";
-    if (esp_timer_create(&ta, &guard) != ESP_OK) { say("seek done: refused, no failsafe timer\n"); return; }
+    ta.callback = leg_failsafe, ta.name = "leg";
+    if (esp_timer_create(&ta, &guard) != ESP_OK) { say("%s: refused, no failsafe timer\n", name); return r; }
   }
-  uint32_t base_mv = iprop_mv_avg(64);
+  LegConfig cfg;
+  cfg.speed = speed;
+  LegControl ctl(cfg, goal);
   const int sign = dir == 'a' ? 1 : -1, c0 = enc_count();
+  const uint32_t max_ms = goal * 1500.0f / speed + 4000;
+  uint32_t base_mv = iprop_mv_avg(64);
   digitalWrite(pin::DRV_PH, dir == 'b' ? HIGH : LOW);
-  if (!ledcAttach(pin::DRV_EN, 20000, 10)) { motor_off(); say("seek done: refused, no PWM\n"); return; }
+  if (!ledcAttach(pin::DRV_EN, 20000, 10)) { motor_off(); say("%s: refused, no PWM\n", name); return r; }
   ledcWrite(pin::DRV_EN, 0);
-  seek_guard_fired = false;
-  if (esp_timer_start_once(guard, 400000) != ESP_OK) { motor_off(); say("seek done: refused, failsafe timer\n"); return; }
+  leg_guard_fired = false;
+  if (esp_timer_start_once(guard, 400000) != ESP_OK) { motor_off(); say("%s: refused, failsafe timer\n", name); return r; }
   digitalWrite(pin::DRV_NSLEEP, HIGH);
   delay(2);
 
-  const char *why = "time";
-  uint32_t t0 = millis(), rx_t = t0, prog_t = t0, fast_since = 0, btn_since = 0, next_say = 1000, us_prev = micros();
-  int prog = 0, said = 0;
-  float smooth = 0, run_sum = 0;
-  uint32_t run_n = 0, peak = 0;
-  for (;;) {
+  const char *stop = nullptr;
+  uint32_t t0 = millis(), rx_t = t0, btn_since = 0, next_say = 500;
+  float peak = 0;
+  while (!stop) {
     uint32_t now = millis(), t = now - t0;
-    if (t >= MAX_MS) break;
-    if (seek_guard_fired) { why = "failsafe timer"; break; }
+    if (leg_guard_fired) { stop = "failsafe timer"; break; }
     esp_timer_restart(guard, 400000);
-    if (!digitalRead(pin::DRV_NFAULT)) { why = "nFAULT"; break; }
+    if (t >= max_ms) stop = "too long";
+    if (!digitalRead(pin::DRV_NFAULT)) stop = "nFAULT";
     if (digitalRead(pin::BTN)) btn_since = 0;
     else if (!btn_since) btn_since = now;
-    else if (now - btn_since >= 5) { why = "button"; break; }
-    bool x = false;
+    else if (now - btn_since >= 5) stop = "button";
     while (client.available()) {
       rx_t = now;
-      if (client.read() == 'x') x = true;
+      if (client.read() == 'x') stop = "console";
     }
-    if (x) { why = "console"; break; }
-    if (now - rx_t > SILENT_MS || !client.connected()) { why = "console lost"; break; }
-    if ((vm = vm_volts()) < 9.0f) { why = "12 V low"; break; }
+    if (now - rx_t > 1500 || !client.connected()) stop = "console lost";
+    if ((vm = vm_volts()) < 9.0f) stop = "12 V low";
+    if (stop) break;
 
-    int pct = t < RAMP_MS ? seek_duty * (int)t / (int)RAMP_MS : seek_duty;
-    ledcWrite(pin::DRV_EN, FULL * pct / 100);
-    int32_t ma = max<int32_t>(0, ((int32_t)iprop_mv_avg(16) - (int32_t)base_mv) / 3);
-    uint32_t us = micros();
-    float dt = (us - us_prev) / 1000.0f;
-    us_prev = us;
-    smooth += (ma - smooth) * dt / (50.0f + dt);
-    peak = max(peak, (uint32_t)ma);
-    if (ma <= LIMIT_FAST) fast_since = 0;
-    else if (!fast_since) fast_since = now;
-    else if (now - fast_since >= 10) { why = "fast current limit"; break; }
-    if (t > SETTLE_MS) {
-      run_sum += ma, run_n++;
-      if (smooth > LIMIT_SMOOTH) { why = "smoothed current limit"; break; }
-    }
+    float ma = max<int32_t>(0, ((int32_t)iprop_mv_avg(16) - (int32_t)base_mv) / 3);
     int moved = (enc_count() - c0) * sign;
-    if (moved >= seek_max) { why = "distance"; break; }
-    if (moved - prog >= STALL_COUNTS) prog = moved, prog_t = now;
-    if (t > SETTLE_MS && now - prog_t > STALL_MS) { why = "encoder not advancing"; break; }
+    if (moved < -20) { stop = "moving the wrong way"; break; }
+    r.end = ctl.step(micros(), moved, ma);
+    ledcWrite(pin::DRV_EN, (uint32_t)(1023 * ctl.duty / 100));
+    if (r.end != Leg::RUNNING) break;
+    peak = max(peak, ma);
     if (t >= next_say) {
-      say("  %5.1f s  moved %5d  (%d/s)  smoothed %3.0f mA\n", t / 1000.0f, moved, moved - said, smooth);
-      said = moved, next_say += 1000;
+      say("  %4.1f s  moved %5d  speed %4.0f/%4.0f  duty %2.0f%%  %3.0f mA\n", t / 1000.0f, moved, ctl.speed, ctl.want,
+          ctl.duty, ctl.smooth_ma);
+      next_say += 500;
     }
     delay(1);
   }
   uint32_t took = millis() - t0;
   ledcWrite(pin::DRV_EN, 0);  // brake
-  digitalWrite(pin::DRV_PH, LOW);
   int c1 = enc_count();
-  float at_stop = smooth;
   delay(100);
-  bool fault = !digitalRead(pin::DRV_NFAULT) && !seek_guard_fired;  // nFAULT is not valid while asleep
   motor_off();
   esp_timer_stop(guard);
-  delay(200);
-  say("seek done: %c %d%%, %.1f s, stop: %s; moved %+d counts, %+d after the stop, count now %d\n", dir, seek_duty,
-      took / 1000.0f, why, c1 - c0, enc_count() - c1, enc_count());
-  say("  current: average %.0f mA, smoothed at the stop %.0f mA, fast peak %lu mA; VM %.2f V; nFAULT %s; driver asleep\n",
-      run_n ? run_sum / run_n : 0.0f, at_stop, (unsigned long)peak, vm, fault ? "LOW" : "high (ok)");
+  delay(150);
+  r.stopped = stop != nullptr;
+  r.moved = (enc_count() - c0) * sign;
+  say("%s: %s %d counts in %.1f s, %s%s; %+d after the stop, %.0f mA at the stop, peak %.0f mA\n", name,
+      dir == 'a' ? "opened" : "closed", r.moved, took / 1000.0f, stop ? "STOPPED: " : "", stop ? stop : ctl.why,
+      (enc_count() - c1) * sign, ctl.smooth_ma, peak);
+  return r;
+}
+
+// Finds one end: run to it, back off, touch it again slowly. Backing off also proves the motor is connected: a
+// loose wire looks like an end. True = found; *end_count is the encoder count there.
+static bool touch_end(char dir, float speed, int *end_count) {
+  char away = dir == 'a' ? 'b' : 'a';
+  LegResult r = run_leg("to the end", dir, TRAVEL_MAX + 500, speed);
+  if (r.stopped || r.end != Leg::END) return false;
+  int first = enc_count();
+  r = run_leg("back off", away, 200, 300);
+  if (r.stopped || r.end != Leg::ARRIVED) {
+    say("no movement away from the end: check the motor wire\n");
+    return false;
+  }
+  r = run_leg("touch again", dir, 500, 250);
+  if (r.stopped || r.end != Leg::END) return false;
+  *end_count = enc_count();
+  say("end found twice: counts %d and %d\n", first, *end_count);
+  return abs(*end_count - first) <= END_NEAR;
+}
+
+static bool home_run(char dir, float speed) {
+  if (dir == 'b' && !travel) { say("home b needs the travel: measure first\n"); return false; }
+  homed = false;
+  int end;
+  if (!touch_end(dir, speed, &end)) return false;
+  open_count = dir == 'a' ? end : end + travel;
+  homed = true;
+  return true;
+}
+
+static void measure_run() {
+  if (!home_run('a', op_speed)) return;
+  int end;
+  bool ok = touch_end('b', op_speed, &end);
+  int n = open_count - end;
+  if (!ok || n < TRAVEL_MIN || n > TRAVEL_MAX) {
+    homed = false;
+    say("measure: failed (%d counts; expected %d to %d). The stored travel stays %d\n", ok ? n : 0, TRAVEL_MIN, TRAVEL_MAX, travel);
+    return;
+  }
+  say("measure: travel %d counts (was %d), saved\n", n, travel);
+  travel = n;
+  prefs.putInt("travel", travel);  // flash write: the motor is asleep here
+}
+
+static void go_run() {
+  if (!homed || !travel) { say("go: position unknown, home first\n"); return; }
+  int x = pos_x(), to = constrain(travel * op_pct / 100, END_NEAR, travel - END_NEAR);  // stays off the ends
+  if (abs(to - x) < 10) { say("go: already there\n"); return; }
+  char dir = to > x ? 'b' : 'a';
+  LegResult r = run_leg("go", dir, abs(to - x), op_speed);
+  if (r.end == Leg::END) {
+    homed = false;
+    say("go: the motor cut out away from an end. Position unknown: check the motor wire, then home\n");
+  } else if (r.end == Leg::BLOCKED && dir == 'b' && !r.stopped) {
+    int back = min(800, pos_x() - END_NEAR);  // something in the way of a close: open a little, once, and stay
+    say("go: something in the way\n");
+    if (back > 10) run_leg("back off", 'a', back, 500);
+  }
+}
+
+static void op_run() {
+  Op op = op_wait;
+  op_wait = Op::NONE;
+  if (op == Op::HOME) home_run(op_dir, op_speed);
+  else if (op == Op::MEASURE) measure_run();
+  else if (op == Op::GO) go_run();
+  pos_show();
+  say("move done\n");
+}
+static void op_ready(Op op, const char *what) {
+  op_wait = op, op_until = millis() + 300000;
+  say("ready: %s at %.0f counts/s. Press and release the door button to start; press again to stop\n", what, op_speed);
 }
 
 // Door button edges (30 ms debounce), and the live views: encoder on change, Grid-EYE once a second.
@@ -690,17 +771,17 @@ static void inputs_poll() {
       say("button: pressed\n");
     } else {
       say("button: released after %lu ms\n", (unsigned long)(t - btn_down));
-      if (seek_dir) {
-        seek_run();
+      if (op_wait != Op::NONE) {
+        op_run();
         btn = digitalRead(pin::BTN);  // a press that stopped the run is not a new event
         btn_same = millis();
         return;
       }
     }
   }
-  if (seek_dir && ((int32_t)(t - seek_until) >= 0 || !client_auth || !client.connected())) {
-    seek_dir = 0;
-    say("seek done: cancelled, no button press in time or the console went away\n");
+  if (op_wait != Op::NONE && ((int32_t)(t - op_until) >= 0 || !client_auth || !client.connected())) {
+    op_wait = Op::NONE;
+    say("move done: cancelled, no button press in time or the console went away\n");
   }
   if (enc_mon && t - enc_t >= 200) {
     enc_t = t;
@@ -738,7 +819,8 @@ static void command(String line) {
   if (line == "?" || line == "help") {
     say("commands: status, i2c scan, acc, ge | ge mon on|off, enc | enc zero | enc mon on|off, led <r> <g> <b> (0-64) | led auto\n");
     say("  h2 pins | h2 begin | h2 probe | h2 reset | h2 boot | h2 bridge on|off | h2 log [n] | h2 mon on|off | h2 send <line>\n");
-    say("  motor arm | motor pulse <a|b> <ms> [limit mA] (resistor load only) | motor jog <a|b> <duty %%> <ms> [max counts] [limit mA] (drive disengaged) | seek <a|b> <duty %%> <max counts> | seek cancel, reboot\n");
+    say("  motor arm | motor pulse <a|b> <ms> [limit mA] (resistor load only) | motor jog <a|b> <duty %%> <ms> [max counts] [limit mA] (drive disengaged) \n");
+    say("  pos | home <a|b> [speed] | measure [speed] | go <%% closed> [speed] | cancel (door button starts and stops them), reboot\n");
   } else if (line == "i2c scan") {
     i2c_scan();
   } else if (line == "acc") {
@@ -752,6 +834,7 @@ static void command(String line) {
     enc_show();
   } else if (line == "enc zero") {
     if (enc_unit) pcnt_unit_clear_count(enc_unit);
+    homed = false;
     enc_show();
   } else if (line == "enc mon on" || line == "enc mon off") {
     enc_mon = line == "enc mon on";
@@ -846,19 +929,26 @@ static void command(String line) {
   } else if (line == "motor arm") {
     motor_armed_until = millis() + 30000;
     say("motor: armed for one move within 30 s. pulse: only a resistor on J6! jog: drive disengaged from the panel\n");
-  } else if (line == "seek cancel") {
-    seek_dir = 0;
-    say("seek done: cancelled\n");
-  } else if (line.startsWith("seek")) {
+  } else if (line == "pos") {
+    pos_show();
+  } else if (line == "cancel") {
+    op_wait = Op::NONE;
+    say("move done: cancelled\n");
+  } else if (line.startsWith("home") || line.startsWith("measure") || line.startsWith("go ")) {
+    int speed = 0;
     char d = 0;
-    int duty = 0, counts = 0;
-    if (sscanf(line.c_str(), "seek %c %d %d", &d, &duty, &counts) != 3 || (d != 'a' && d != 'b') || duty < 1 ||
-        counts < 1) {
-      say("seek <a|b> <duty 1-40 %%> <max counts 1-7000>, then press the door button to start\n");
+    if (line.startsWith("go ") && sscanf(line.c_str(), "go %d %d", &op_pct, &speed) >= 1 && op_pct >= 0 && op_pct <= 100) {
+      op_speed = constrain(speed ? speed : 800, 250, 1200);
+      op_ready(Op::GO, (String("go to ") + op_pct + " % closed").c_str());
+    } else if (sscanf(line.c_str(), "home %c %d", &d, &speed) >= 1 && (d == 'a' || d == 'b')) {
+      op_dir = d, op_speed = constrain(speed ? speed : 500, 250, 800);
+      op_ready(Op::HOME, d == 'a' ? "home at the open end" : "home at the extended end");
+    } else if (line.startsWith("measure")) {
+      sscanf(line.c_str(), "measure %d", &speed);
+      op_speed = constrain(speed ? speed : 500, 250, 800);
+      op_ready(Op::MEASURE, "measure both ends");
     } else {
-      seek_duty = min(duty, 40), seek_max = min(counts, 7000), seek_until = millis() + 300000, seek_dir = d;
-      say("seek ready: %c %d%%, at most %d counts. Press and release the door button to start; press again to stop\n",
-          seek_dir, seek_duty, seek_max);
+      say("home <a|b> [speed], measure [speed], go <0-100 %% closed> [speed 250-1200]\n");
     }
   } else if (line.startsWith("motor jog")) {
     char d = 0;
@@ -1003,6 +1093,8 @@ void setup() {
   pinMode(pin::ENC_A, INPUT);  // 10k pull-ups on the board
   pinMode(pin::ENC_B, INPUT);
   enc_begin();
+  prefs.begin("door", false);
+  travel = prefs.getInt("travel", 0);
 
   Serial.begin(115200);
   delay(100);

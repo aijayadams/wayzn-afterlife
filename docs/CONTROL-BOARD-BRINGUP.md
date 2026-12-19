@@ -94,7 +94,9 @@ on the board.
   | `h2 send <line>` | Types one line into the H2's console, e.g. `h2 send matter esp ot_cli state` |
   | `motor arm`, then `motor pulse <a\|b> <ms> [limit mA]` | **A resistor on J6 only, never the motor.** One full-duty pulse, at most 1000 ms, one per `arm` (valid 30 s); stops early on nFAULT or the current limit (default 50 mA, at most 300); prints the current, VM and nFAULT |
   | `motor arm`, then `motor jog <a\|b> <duty %> <ms> [max counts] [limit mA]` | **Panel off the drive.** One short ramped move (`a` opens, `b` closes), at most 60 %, 1 s and 1500 counts; stops on time, distance, current, nFAULT, low 12 V or an encoder that isn't advancing |
-  | `seek <a\|b> <duty %> <max counts>` | **Panel off the drive.** A longer run, at most 40 % and 7000 counts. The door button starts it and stops it; so does losing the console (it must hear something every 1.5 s) |
+  | `measure [speed]` | **Panel off the drive, like the next two.** Finds both ends of the drive and keeps the travel in flash |
+  | `home <a\|b> [speed]`, `pos` | After a restart: touches the open (`a`) or extended (`b`) end twice, and works out the position from the stored travel |
+  | `go <0-100 % closed> [speed]` | Goes to a position, once homed. The door button starts `measure`, `home` and `go`, and stops them; so does losing the console (it must hear something every 1.5 s) |
 
   Otherwise the firmware holds the motor driver asleep with EN and PH low.
 
@@ -175,6 +177,22 @@ Board 1 in the door on 2026-12-19, with the panel off the drive (raw log:
 - **Stops seen working (verified):** distance, time, a current limit (set to 100 mA, cut after 43 ms), the encoder
   not advancing, and the door button.
 - Not tested yet: a blocked move, the 1.10 A cap, anything with the panel on.
+
+### Speed control, and remembering the travel
+
+[`firmware/control/src/motion.h`](../firmware/control/src/motion.h) runs one move at a set speed and decides when to
+stop; it has a host test against a simulated drive. The first runs, on 2026-12-19 with the panel off (raw log:
+[captures/2026-12-19_control_speed-control.log](../captures/2026-12-19_control_speed-control.log)):
+
+- **It holds its speed (verified):** 484-518 counts/s in the samples when asked for 500, about 800 when asked for 800 (56 % duty, 270 mA).
+- **The ends repeat (verified):** each end touched twice, within 5 counts (open) and 2 counts (extended). Travel 13,558
+  counts, against 13,557 from the earlier fixed-power runs.
+- **The travel survives a restart (verified);** the position doesn't, and reads unknown. `home` found it again in 2.9 s,
+  starting from the end. From elsewhere it has to travel there first.
+- **Go to a position (verified):** half way from the extended end, 6,775 counts in 8.9 s, stopping 4 counts short.
+- **A loose motor wire** looks like an end (no current, no movement), so `home` backs off and touches again: with no
+  movement away it refuses (host-tested, not tried on the board).
+- Blocked moves are host-tested only. The door's own open and closed positions need the panel on.
 
 ### Thread and Matter: a test light
 
