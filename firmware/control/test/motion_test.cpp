@@ -8,11 +8,11 @@
 // what it takes to accelerate, or to push. end_at: the end switch opens. wall_at: something solid. drag: extra load.
 struct Sim {
   double pos = 0, v = 0, ma = 0;
-  double end_at = 1e9, wall_at = 1e9, drag_from = 1e9, drag_ma = 0, gain = 17.5;
+  double end_at = 1e9, wall_at = 1e9, drag_from = 1e9, drag_ma = 0, push_from = 1e9, push_ma = 0, gain = 17.5;
   bool wire_off = false;
   void step(double duty, double dt) {
     bool cut = wire_off || pos >= end_at;
-    double vt = duty > 10.5 ? (duty - 10.5) * gain : 0, load = pos >= drag_from ? drag_ma : 0;
+    double vt = duty > 10.5 ? (duty - 10.5) * gain : 0, load = (pos >= drag_from ? drag_ma : 0) + (pos >= push_from ? push_ma : 0);
     if (cut) { vt = 0; }
     vt = fmax(0, vt - load * 1.5);
     double tau = cut ? 0.01 : 0.05;
@@ -25,20 +25,23 @@ struct Sim {
     ma *= 1 + 0.6 * ((rand() % 200) / 100.0 - 1);  // the real readings swing about this much
   }
 };
-struct Out { Leg s; double pos, t, vmax, dmax; const char *why; };
-static Out run(Sim m, int goal, LegConfig c = {}) {
+struct Out { Leg s; double pos, t, vmax, dmax; const char *why; float normal; };
+static Out run(Sim m, int goal, LegConfig c = {}, float normal = 0, float margin = 0) {
   LegControl l(c, goal);
-  Out o{Leg::RUNNING, 0, 0, 0, 0, ""};
+  Out o{Leg::RUNNING, 0, 0, 0, 0, "", 0};
+  double sum = 0;
+  int cnt = 0;
   uint32_t us = 0xFFFFF000u;  // micros() wraps during the run
   while (o.t < 120) {
-    o.s = l.step(us, (int)floor(m.pos), m.ma);
+    o.s = l.step(us, (int)floor(m.pos), m.ma, normal, margin);
     if (o.s != Leg::RUNNING) break;
+    if (o.t > 1) sum += l.smooth_ma, cnt++;
     m.step(l.duty, 0.0012);
     us += 1200, o.t += 0.0012;
     o.vmax = fmax(o.vmax, m.v), o.dmax = fmax(o.dmax, l.duty);
   }
   for (int i = 0; i < 100; i++) m.v *= 0.9, m.pos += m.v * 0.0012;  // brake
-  o.pos = m.pos, o.why = l.why;
+  o.pos = m.pos, o.why = l.why, o.normal = cnt ? sum / cnt : 0;
   return o;
 }
 static int bad = 0;
@@ -66,6 +69,25 @@ int main() {
   { Sim m; m.wall_at = 0; o = run(m, 6000); check("blocked from the start", o, o.s == Leg::BLOCKED && o.t < 1); }
   { Sim m; m.drag_from = 3000, m.drag_ma = 350; o = run(m, 9000); check("heavy drag", o, o.s == Leg::BLOCKED && o.pos < 3400); }
   { Sim m; m.drag_from = 0, m.drag_ma = 80; o = run(m, 6000); check("light drag (a panel) is fine", o, o.s == Leg::ARRIVED); }
+  { LegConfig c; c.limit_ma = 700, c.fast_ma = 1000; Sim m; m.drag_from = 0, m.drag_ma = 180; o = run(m, 6000, c);
+    check("real panel load, 700 mA limit", o, o.s == Leg::ARRIVED); }
+  { LegConfig c; c.limit_ma = 700, c.fast_ma = 1000; Sim m; m.drag_from = 0, m.drag_ma = 180, m.wall_at = 3000; o = run(m, 6000, c);
+    check("panel, solid obstruction, 700 mA", o, o.s == Leg::BLOCKED && o.t < 5); }
+  // The learned normal, learned the way the door does it: the average over a free run.
+  LegConfig p;
+  p.limit_ma = 700, p.fast_ma = 1000;
+  Sim panel;
+  panel.drag_from = 0, panel.drag_ma = 100;
+  float n = run(panel, 13000, p).normal;
+  printf("     simulated panel: normal %.0f mA\n", n);
+  o = run(panel, 13000, p, n, 120);
+  check("learned: free run", o, o.s == Leg::ARRIVED);
+  { Sim m = panel; m.wall_at = 3000; o = run(m, 6000, p, n, 120);
+    check("learned: solid obstruction", o, o.s == Leg::BLOCKED && o.pos > 2990 && o.pos < 3005); }
+  { Sim m = panel; m.push_from = 3000, m.push_ma = 80; o = run(m, 9000, p);
+    check("soft push, fixed limit misses it", o, o.s == Leg::ARRIVED);
+    o = run(m, 9000, p, n, 120);
+    check("learned: soft push", o, o.s == Leg::BLOCKED && o.pos > 2990 && o.pos < 3300); }
   { LegConfig c; c.speed = 250; Sim m; m.end_at = 200; o = run(m, 400, c); check("slow touch of an end", o, o.s == Leg::END); }
   printf(bad ? "%d FAILED\n" : "all passed\n", bad);
   return bad != 0;

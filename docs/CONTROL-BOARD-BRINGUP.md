@@ -17,8 +17,8 @@ hardware design is proven in its essentials; still open are a blocked move, the 
 <img src="bringup-status-dark.svg#gh-dark-mode-only" alt="The control board drawn as blocks, roughly where they sit, all marked working: 12 V input, motor output and motor driver (running the door's motor both ways, reading its current), 3.3 V supply, status LED, door button, ESP32-C5 (Wi-Fi, OTA updates), ESP32-H2 (Thread and Matter test), programming header and buttons, accelerometer, thermal sensor and encoder. The motor has only run with the panel off the drive.">
 
 Board v1, unit 1, hand-assembled (stencil, hotplate, iron for the through-hole parts). Since
-2026-12-19 it is mounted in the door with the motor, encoder and Grid-EYE connected, but **the panel is off the
-drive**. It can't run a door yet: there is no door logic in its firmware, and a blocked move is untested.
+2026-12-19 it is mounted in the door with the motor, encoder and Grid-EYE connected, and since
+that afternoon the panel. It only moves with someone watching: there is no door logic in its firmware yet.
 
 | Block | Status | Result | Tag |
 |---|---|---|---|
@@ -96,6 +96,10 @@ on the board.
   | `motor arm`, then `motor jog <a\|b> <duty %> <ms> [max counts] [limit mA]` | **Panel off the drive.** One short ramped move (`a` opens, `b` closes), at most 60 %, 1 s and 1500 counts; stops on time, distance, current, nFAULT, low 12 V or an encoder that isn't advancing |
   | `measure [speed]` | **Panel off the drive, like the next two.** Finds both ends of the drive and keeps the travel in flash |
   | `home <a\|b> [speed]`, `pos` | After a restart: touches the open (`a`) or extended (`b`) end twice, and works out the position from the stored travel |
+  | `closed [mA]` | **Panel on.** Finds the closed door: touches the frame twice, pressing up to that current, and keeps the position |
+  | `learn`, `margin [open close]`, `prof` | Records the normal current along the travel; how far above it means blocked; the current seen since boot |
+  | `limit [mA]` | The fixed current limit, over everything |
+  | `start` | In place of the button, only with someone watching the door |
   | `go <0-100 % closed> [speed]` | Goes to a position, once homed. The door button starts `measure`, `home` and `go`, and stops them; so does losing the console (it must hear something every 1.5 s) |
 
   Otherwise the firmware holds the motor driver asleep with EN and PH low.
@@ -192,7 +196,7 @@ stop; it has a host test against a simulated drive. The first runs, on 2026-12-1
 - **Go to a position (verified):** half way from the extended end, 6,775 counts in 8.9 s, stopping 4 counts short.
 - **A loose motor wire** looks like an end (no current, no movement), so `home` backs off and touches again: with no
   movement away it refuses (host-tested, not tried on the board).
-- Blocked moves are host-tested only. The door's own open and closed positions need the panel on.
+- A blocked move works on the bare arm, and the door has since run with the panel on: see the [lab log](LOG.md).
 
 ### Thread and Matter: a test light
 

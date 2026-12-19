@@ -24,7 +24,8 @@ class LegControl {
   LegControl(const LegConfig &c, int goal) : cfg(c), goal(goal) {}
 
   // Call about every millisecond. moved: counts so far; ma: motor current. Sets duty (%).
-  Leg step(uint32_t us, int moved, float ma) {
+  // normal_ma: what this stretch usually takes at this speed (0 = not known); margin_ma above it means "blocked".
+  Leg step(uint32_t us, int moved, float ma, float normal_ma = 0, float margin_ma = 0) {
     if (!started) {
       started = true;
       t_us = prog_us = win_us = us;
@@ -49,7 +50,11 @@ class LegControl {
     if (run_s > 0.35f && us - prog_us > 200000)
       return smooth_ma < END_MA ? finish(Leg::END, "stopped, no current") : finish(Leg::BLOCKED, "stopped, still drawing current");
     if (run_s > 0.5f) {
-      if (smooth_ma > cfg.limit_ma) return finish(Leg::BLOCKED, "current over the limit");
+      // Speeding up takes extra current: allow it until 0.25 s after reaching speed.
+      float limit = cfg.limit_ma + (cruise_s < 0.25f ? START_EXTRA_MA : 0);
+      if (smooth_ma > limit) return finish(Leg::BLOCKED, "current over the limit");
+      if (normal_ma > 0 && cruise_s >= 0.25f && smooth_ma > normal_ma + margin_ma)
+        return finish(Leg::BLOCKED, "more current than normal here");
       slow_s = speed < 0.5f * want && smooth_ma >= END_MA ? slow_s + dt : 0;
       if (slow_s >= 0.15f) return finish(Leg::BLOCKED, "much slower than asked");
     }
@@ -57,6 +62,7 @@ class LegControl {
     float brake = sqrtf(2 * cfg.accel * left);  // slow enough to stop in what's left
     float top = fmaxf(cfg.creep, fminf(cfg.speed, brake));
     want = fminf(want + cfg.accel * dt, top);
+    if (want >= top) cruise_s += dt;
     float err = want - speed;
     integral = fmaxf(-20, fminf(20, integral + KI * err * dt));
     duty = fmaxf(0, fminf(cfg.max_duty, 10.5f + want / 17.5f + KP * err + integral));
@@ -68,7 +74,7 @@ class LegControl {
 
  private:
   static constexpr int STOP_SHORT = 4;  // it coasts a few counts at creep speed
-  static constexpr float KP = 0.02f, KI = 0.15f, END_MA = 60;
+  static constexpr float KP = 0.02f, KI = 0.15f, END_MA = 60, START_EXTRA_MA = 150;
   Leg finish(Leg s, const char *w) {
     duty = 0, state = s, why = w;
     return s;
@@ -77,6 +83,6 @@ class LegControl {
   int goal, prog = 0, win_moved = 0;
   bool started = false;
   uint32_t t_us = 0, prog_us = 0, win_us = 0;
-  float run_s = 0, integral = 0, fast_s = 0, slow_s = 0;
+  float run_s = 0, integral = 0, fast_s = 0, slow_s = 0, cruise_s = 0;
   Leg state = Leg::RUNNING;
 };

@@ -26,7 +26,18 @@ Newest first. One entry per session: what was done, what was learned, links.
 - **Speed control (verified, panel off):** new `motion.h` with a host test, and `measure`, `home`, `go`, `pos` in place of
   `seek`. Holds 500 and 800 counts/s, ends repeat within 5 counts, re-zero after a restart in 2.9 s, `go 50` lands 4
   counts from its target. Details: [bring-up, speed control](CONTROL-BOARD-BRINGUP.md#speed-control-and-remembering-the-travel).
-- Not done: a blocked move on the real motor, anything with the panel on.
+- **Planned feature: stow the arm.** The accelerometer tells whether the arm is swung up off the panel. On board 1 it
+  reads about x -1000, y 0, z 0 mg swung up and x -593, y -287, z -776 mg attached (verified; about 54 degrees apart).
+  Swung up: retract the arm and keep it stowed, and don't report a door position, since the arm no longer moves the panel.
+- **First blocked move (verified, panel off):** a soft block at 400 counts/s; the smoothed current passed the 500 mA
+  limit, the arm stopped within about 0.7 s and backed off 799 counts.
+- **Panel on: full closes and opens at 400 and 800 counts/s (verified).** Closing takes 290-390 mA at 400 and 330-425 at
+  800; opening 425-510 and 490-570. So one fixed limit fits neither: `learn` records the normal current along the
+  travel, and a move that draws more than a set margin above it counts as blocked (host-tested, not yet on the door).
+- **Closed is springy, not a hard stop (verified):** pressing to 480 / 600 / 650 / 700 mA ends at 13,270 / 13,360 / 13,388
+  / 13,424 counts, each touched twice within 5. At 700 the latch still needs a slight push; accepted for now, to
+  revisit once the housing is mounted properly.
+- Not done: a blocked move with the panel on.
 
 ## 2026-12-15 (evening)
 

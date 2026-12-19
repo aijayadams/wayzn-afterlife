@@ -581,7 +581,7 @@ static void motor_jog(char dir, int duty_pct, int ms, int max_counts, int limit_
 // touches one end. Commands only get ready: a press and release of the door button starts them (within 5 minutes)
 // and a press during a move stops it. The console must keep sending (an empty line will do): 1.5 s of silence stops
 // the motor, and so does the character x. A failsafe timer sleeps the driver if the loop hangs. See motion.h.
-enum class Op { NONE, HOME, MEASURE, GO };
+enum class Op { NONE, HOME, MEASURE, GO, CLOSED, LEARN };
 static Op op_wait = Op::NONE;
 static char op_dir = 'a';
 static int op_pct = 0;
@@ -590,12 +590,62 @@ static uint32_t op_until = 0;
 static Preferences prefs;
 static int travel = 0;  // counts between the drive's ends; 0 = not measured
 static bool homed = false;
+static int door_closed = 0;  // x where the panel meets the frame (or the arm ends), found with "closed"; 0 = not found
 static int open_count = 0;  // encoder count at the open end, once homed
 static constexpr int END_NEAR = 40, TRAVEL_MIN = 10000, TRAVEL_MAX = 16000;
 static int pos_x() { return open_count - enc_count(); }
 static void pos_show() {
-  if (homed && travel) say("pos: %d of %d counts from open (%.1f %% closed)\n", pos_x(), travel, pos_x() * 100.0f / travel);
+  int full = door_closed ? door_closed : travel;
+  if (homed && travel) say("pos: %d counts from open, %.1f %% closed; %s %d, arm travel %d\n", pos_x(), pos_x() * 100.0f / full,
+                           door_closed ? "door closed at" : "closed not found, using", full, travel);
   else say("pos: unknown (%s); travel %d%s\n", travel ? "home first" : "measure first", travel, travel ? " from flash" : " (not measured)");
+}
+
+// Current limit for "something in the way" (smoothed), set with "limit" and kept in flash. Then the current seen along
+// the travel, per direction: what "normal" looks like. Recorded only (since boot or "prof clear"); not used to stop yet.
+static int limit_ma = 700;
+static constexpr int LIMIT_MIN = 300, LIMIT_MAX = 900, PROF_N = 32;
+struct ProfSlot { float sum; uint32_t n; uint16_t top; };
+static int press_ma = 600;  // how firmly the panel is pressed home at the closed end, set by "closed <mA>"
+static ProfSlot prof[2][PROF_N];  // [0] opening, [1] closing
+static void prof_add(char dir, int x, float smooth) {
+  if (!homed || !travel) return;
+  ProfSlot &p = prof[dir == 'b'][constrain(x * PROF_N / travel, 0, PROF_N - 1)];
+  p.sum += smooth, p.n++, p.top = max(p.top, (uint16_t)smooth);
+}
+static void prof_show() {
+  say("current along the travel, smoothed mA (average/highest)\n  %% closed    opening    closing\n");
+  for (int i = 0; i < PROF_N; i++) {
+    const ProfSlot &o = prof[0][i], &c = prof[1][i];
+    if (!o.n && !c.n) continue;
+    say("  %5.1f      %3.0f/%3u    %3.0f/%3u\n", i * 100.0f / PROF_N, o.n ? o.sum / o.n : 0.0f, o.top, c.n ? c.sum / c.n : 0.0f,
+        c.top);
+  }
+}
+
+// The learned normal: average current per slot, direction and speed (400 and 800), from "learn", kept in flash. A move
+// that draws margin_ma more than normal for its place, direction and speed is blocked.
+struct Learned { uint32_t magic; uint16_t ma[2][2][PROF_N]; };  // [speed][direction][slot]; 0 = not seen
+static constexpr uint32_t LEARNED_MAGIC = 0x4C524E31;
+static Learned learned = {};
+static int margin_ma[2] = {180, 120};  // opening, closing
+static void learn_take(int speed_i) {
+  for (int d = 0; d < 2; d++)
+    for (int i = 0; i < PROF_N; i++) learned.ma[speed_i][d][i] = prof[d][i].n ? prof[d][i].sum / prof[d][i].n : 0;
+}
+static float normal_ma(char dir, int x, float speed) {
+  if (learned.magic != LEARNED_MAGIC || !homed || !travel) return 0;
+  const int d = dir == 'b';
+  float f = constrain(x * (float)PROF_N / travel - 0.5f, 0.0f, PROF_N - 1.0f), v[2];
+  int i = f, j = min(i + 1, PROF_N - 1);
+  for (int k = 0; k < 2; k++) {
+    float a = learned.ma[k][d][i], b = learned.ma[k][d][j];
+    if (!a) a = b;
+    if (!b) b = a;
+    if (!a) return 0;
+    v[k] = a + (b - a) * (f - i);
+  }
+  return v[0] + (v[1] - v[0]) * constrain((speed - 400) / 400, 0.0f, 2.0f);
 }
 
 static volatile bool leg_guard_fired = false;
@@ -606,7 +656,8 @@ static void leg_failsafe(void *) {
 
 struct LegResult { Leg end; bool stopped; int moved; };  // stopped: a safety stop or the user, so do nothing more
 
-static LegResult run_leg(const char *name, char dir, int goal, float speed) {
+static LegResult run_leg(const char *name, char dir, int goal, float speed, int limit = 0, bool use_learned = false) {
+  if (!limit) limit = limit_ma;
   LegResult r = {Leg::RUNNING, true, 0};
   float vm = vm_volts();
   if (ota_active || !enc_unit || !client_auth || !client.connected() || vm < 9.0f || !digitalRead(pin::DRV_NFAULT)) {
@@ -621,6 +672,8 @@ static LegResult run_leg(const char *name, char dir, int goal, float speed) {
   }
   LegConfig cfg;
   cfg.speed = speed;
+  cfg.limit_ma = limit;
+  cfg.fast_ma = max(850, limit + 300);  // single readings swing far above the average
   LegControl ctl(cfg, goal);
   const int sign = dir == 'a' ? 1 : -1, c0 = enc_count();
   const uint32_t max_ms = goal * 1500.0f / speed + 4000;
@@ -656,10 +709,13 @@ static LegResult run_leg(const char *name, char dir, int goal, float speed) {
     float ma = max<int32_t>(0, ((int32_t)iprop_mv_avg(16) - (int32_t)base_mv) / 3);
     int moved = (enc_count() - c0) * sign;
     if (moved < -20) { stop = "moving the wrong way"; break; }
-    r.end = ctl.step(micros(), moved, ma);
+    float normal = use_learned ? normal_ma(dir, pos_x(), ctl.want) : 0;
+    r.end = ctl.step(micros(), moved, ma, normal, margin_ma[dir == 'b']);
+    if (r.end == Leg::BLOCKED) say("  blocked at %d counts from open: %.0f mA, normal here %.0f\n", pos_x(), ctl.smooth_ma, normal);
     ledcWrite(pin::DRV_EN, (uint32_t)(1023 * ctl.duty / 100));
     if (r.end != Leg::RUNNING) break;
     peak = max(peak, ma);
+    if (t > 600) prof_add(dir, pos_x(), ctl.smooth_ma);  // not the start-up surge
     if (t >= next_say) {
       say("  %4.1f s  moved %5d  speed %4.0f/%4.0f  duty %2.0f%%  %3.0f mA\n", t / 1000.0f, moved, ctl.speed, ctl.want,
           ctl.duty, ctl.smooth_ma);
@@ -722,17 +778,32 @@ static void measure_run() {
     return;
   }
   say("measure: travel %d counts (was %d), saved\n", n, travel);
+  if (abs(n - travel) > END_NEAR) door_closed = 0, prefs.remove("closed");  // a different drive or door: find it again
   travel = n;
   prefs.putInt("travel", travel);  // flash write: the motor is asleep here
 }
 
 static void go_run() {
   if (!homed || !travel) { say("go: position unknown, home first\n"); return; }
-  int x = pos_x(), to = constrain(travel * op_pct / 100, END_NEAR, travel - END_NEAR);  // stays off the ends
-  if (abs(to - x) < 10) { say("go: already there\n"); return; }
+  int x = pos_x(), to = constrain((door_closed ? door_closed : travel) * op_pct / 100, END_NEAR,
+                                    door_closed ? door_closed : travel - END_NEAR);
+  const bool shut = door_closed && op_pct == 100;
+  constexpr int PRESS_FROM = 150;  // a full close stops short of the frame, then presses home slowly
+  if (shut && x < door_closed - PRESS_FROM) to = door_closed - PRESS_FROM;
+  if (!shut && abs(to - x) < 10) { say("go: already there\n"); return; }
   char dir = to > x ? 'b' : 'a';
-  LegResult r = run_leg("go", dir, abs(to - x), op_speed);
-  if (r.end == Leg::END) {
+  LegResult r = {Leg::ARRIVED, false, 0};
+  if (!shut || x < to) r = run_leg("go", dir, abs(to - x), op_speed, 0, true);
+  if (shut && !r.stopped && r.end == Leg::ARRIVED && pos_x() >= door_closed - PRESS_FROM - END_NEAR) {
+    dir = 'b';
+    r = run_leg("press home", 'b', max(20, door_closed - pos_x() + 80), 200, press_ma);
+    if (!r.stopped && pos_x() >= door_closed - END_NEAR) {
+      say("go: closed, %+d counts from where the frame was found%s\n", pos_x() - door_closed,
+          r.end == Leg::ARRIVED ? ", but nothing stopped it there: find it again (closed)" : "");
+      return;
+    }
+  }
+  if (r.end == Leg::END && pos_x() > END_NEAR && pos_x() < travel - END_NEAR) {
     homed = false;
     say("go: the motor cut out away from an end. Position unknown: check the motor wire, then home\n");
   } else if (r.end == Leg::BLOCKED && dir == 'b' && !r.stopped) {
@@ -742,18 +813,76 @@ static void go_run() {
   }
 }
 
+// Finds the closed door: slowly, with a gentle limit, until the panel meets the frame or the arm runs out. Twice, and
+// both must agree and be near the arm's end, or something else was in the way and nothing is saved.
+static void closed_run() {
+  constexpr int GENTLE_MA = 480;  // on the way; press_ma for the touches
+  if (!travel) { say("closed: measure the arm's travel first\n"); return; }
+  if (!homed && !home_run('a', 400)) { say("closed: no zero at the open end\n"); return; }
+  const int near = travel * 85 / 100;
+  LegResult r;
+  if (pos_x() < near) {
+    r = run_leg("approach", 'b', near - pos_x(), 400, GENTLE_MA);
+    if (r.stopped || r.end != Leg::ARRIVED) { say("closed: not found, something in the way\n"); return; }
+  }
+  int at[2];
+  for (int i = 0; i < 2; i++) {
+    if (i) {
+      r = run_leg("back off", 'a', 300, 300);
+      if (r.stopped || r.end != Leg::ARRIVED) { say("closed: not saved, could not back off\n"); return; }
+    }
+    r = run_leg("touch", 'b', travel - pos_x() + 500, 200, press_ma);
+    if (r.stopped || (r.end != Leg::END && r.end != Leg::BLOCKED)) { say("closed: not saved\n"); return; }
+    at[i] = pos_x();
+  }
+  say("closed: touched at %d and %d, the second time %s\n", at[0], at[1],
+      r.end == Leg::END ? "the arm ran out of travel" : "against something solid");
+  if (abs(at[0] - at[1]) > END_NEAR || at[1] < near) { say("closed: not saved, the two disagree or it's too far from the end\n"); return; }
+  door_closed = at[1];
+  prefs.putInt("closed", door_closed);
+  prefs.putInt("press_ma", press_ma);
+  say("closed: door closed at %d, saved\n", door_closed);
+}
+
+// Learns the normal current: one full open and close at each speed, with nothing in the way. Any stop: nothing saved.
+static void learn_run() {
+  if (!door_closed) { say("learn: find the closed door first\n"); return; }
+  if (!homed && !home_run('a', 400)) return;
+  const int shut = door_closed - 150;
+  Learned keep = learned;
+  for (int k = 0; k < 2; k++) {
+    float v = k ? 800 : 400;
+    LegResult r = {Leg::ARRIVED, false, 0};
+    if (pos_x() > END_NEAR + 20) r = run_leg("learn: to open", 'a', pos_x() - END_NEAR, v);
+    memset(prof, 0, sizeof prof);
+    if (!r.stopped && r.end == Leg::ARRIVED) r = run_leg("learn: close", 'b', shut - pos_x(), v);
+    if (!r.stopped && r.end == Leg::ARRIVED) r = run_leg("learn: open", 'a', pos_x() - END_NEAR, v);
+    if (r.stopped || r.end != Leg::ARRIVED) {
+      learned = keep;
+      say("learn: stopped, nothing saved\n");
+      return;
+    }
+    learn_take(k);
+  }
+  learned.magic = LEARNED_MAGIC;
+  prefs.putBytes("learned", &learned, sizeof learned);
+  say("learn: saved\n");
+}
+
 static void op_run() {
   Op op = op_wait;
   op_wait = Op::NONE;
   if (op == Op::HOME) home_run(op_dir, op_speed);
   else if (op == Op::MEASURE) measure_run();
   else if (op == Op::GO) go_run();
+  else if (op == Op::CLOSED) closed_run();
+  else if (op == Op::LEARN) learn_run();
   pos_show();
   say("move done\n");
 }
 static void op_ready(Op op, const char *what) {
   op_wait = op, op_until = millis() + 300000;
-  say("ready: %s at %.0f counts/s. Press and release the door button to start; press again to stop\n", what, op_speed);
+  say("ready: %s at %.0f counts/s. Press and release the door button (or \"start\") to start; press to stop\n", what, op_speed);
 }
 
 // Door button edges (30 ms debounce), and the live views: encoder on change, Grid-EYE once a second.
@@ -820,7 +949,7 @@ static void command(String line) {
     say("commands: status, i2c scan, acc, ge | ge mon on|off, enc | enc zero | enc mon on|off, led <r> <g> <b> (0-64) | led auto\n");
     say("  h2 pins | h2 begin | h2 probe | h2 reset | h2 boot | h2 bridge on|off | h2 log [n] | h2 mon on|off | h2 send <line>\n");
     say("  motor arm | motor pulse <a|b> <ms> [limit mA] (resistor load only) | motor jog <a|b> <duty %%> <ms> [max counts] [limit mA] (drive disengaged) \n");
-    say("  pos | home <a|b> [speed] | measure [speed] | go <%% closed> [speed] | cancel (door button starts and stops them), reboot\n");
+    say("  pos | home <a|b> [speed] | measure [speed] | go <%% closed> [speed] | closed [mA] | learn | margin [open close] | start | cancel | limit [mA] | prof | prof clear (door button starts and stops moves), reboot\n");
   } else if (line == "i2c scan") {
     i2c_scan();
   } else if (line == "acc") {
@@ -929,8 +1058,40 @@ static void command(String line) {
   } else if (line == "motor arm") {
     motor_armed_until = millis() + 30000;
     say("motor: armed for one move within 30 s. pulse: only a resistor on J6! jog: drive disengaged from the panel\n");
+  } else if (line == "prof") {
+    prof_show();
+  } else if (line == "prof clear") {
+    memset(prof, 0, sizeof prof);
+    say("prof: cleared\n");
+  } else if (line.startsWith("limit")) {
+    int v = 0;
+    if (sscanf(line.c_str(), "limit %d", &v) == 1) {
+      limit_ma = constrain(v, LIMIT_MIN, LIMIT_MAX);
+      prefs.putInt("limit_ma", limit_ma);
+    }
+    say("limit: %d mA smoothed (%d to %d)\n", limit_ma, LIMIT_MIN, LIMIT_MAX);
   } else if (line == "pos") {
     pos_show();
+  } else if (line == "learn") {
+    op_speed = 800;
+    op_ready(Op::LEARN, "learn the normal current, two full closes and opens, up to");
+  } else if (line.startsWith("margin")) {
+    int o = 0, c = 0;
+    if (sscanf(line.c_str(), "margin %d %d", &o, &c) == 2) {
+      margin_ma[0] = constrain(o, 50, 400), margin_ma[1] = constrain(c, 50, 400);
+      prefs.putInt("margin_a", margin_ma[0]), prefs.putInt("margin_b", margin_ma[1]);
+    }
+    say("margin above normal: opening %d mA, closing %d mA; %s\n", margin_ma[0], margin_ma[1],
+        learned.magic == LEARNED_MAGIC ? "normal is learned" : "normal is NOT learned, only the fixed limit applies");
+  } else if (line.startsWith("closed")) {
+    int v = 0;
+    if (sscanf(line.c_str(), "closed %d", &v) == 1) press_ma = constrain(v, LIMIT_MIN, 800);
+    op_speed = 200;
+    op_ready(Op::CLOSED, (String("find the closed door, pressing up to ") + press_ma + " mA,").c_str());
+  } else if (line == "start") {  // in place of the button, only with someone watching the door
+    if (op_wait == Op::NONE) say("start: nothing is ready\nmove done\n");
+    else if (!digitalRead(pin::BTN)) say("start: the button is held\nmove done\n");
+    else op_run();
   } else if (line == "cancel") {
     op_wait = Op::NONE;
     say("move done: cancelled\n");
@@ -1095,6 +1256,11 @@ void setup() {
   enc_begin();
   prefs.begin("door", false);
   travel = prefs.getInt("travel", 0);
+  door_closed = prefs.getInt("closed", 0);
+  if (prefs.getBytesLength("learned") == sizeof learned) prefs.getBytes("learned", &learned, sizeof learned);
+  margin_ma[0] = prefs.getInt("margin_a", margin_ma[0]), margin_ma[1] = prefs.getInt("margin_b", margin_ma[1]);
+  press_ma = constrain(prefs.getInt("press_ma", press_ma), LIMIT_MIN, 800);
+  limit_ma = constrain(prefs.getInt("limit_ma", limit_ma), LIMIT_MIN, LIMIT_MAX);
 
   Serial.begin(115200);
   delay(100);
