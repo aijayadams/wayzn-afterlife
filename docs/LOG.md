@@ -45,7 +45,7 @@ Newest first. One entry per session: what was done, what was learned, links.
 - **First door logic, in `firmware/control` only.** The doorway sensor (exact copies of Phase A's detector, which pass
   Phase A's camera-labelled recordings), power-up homing at the open end, and the button. Verified on the door, board in
   its case: it finds the open end by itself when its position is unknown, and keeps its position over a software
-  restart. Reopening for heat is host-tested only.
+  restart. Reopening for heat (verified): 3.4 s into a close it saw +0.96 C, stopped and opened fully. Raw: captures/2026-12-19_control_door-logic.log.
 - **Arriving at the open end can look like an obstruction (verified, once):** a 1,050 mA peak while the average current
   was already falling. `home` now pushes once more, slowly, before it believes that; not seen again yet, so untested.
 - **A stiffer door is not an obstruction (verified).** Mounted in its case, the door drew about 60 mA more closing and 50
@@ -54,7 +54,8 @@ Newest first. One entry per session: what was done, what was learned, links.
   last 15 mm, where the panel meets its seal), 150 opening. The overall limit went from 700 to 850 mA; closing without
   a learned normal keeps 700. Replaying today's recordings, both pillows still stop it and a door 80 mA stiffer again
   runs free (host-tested). On the door: one full close from the door logic at 800, highest rise 54 mA, no false stop.
-  Not tried since the change: a real pillow. Something leaning on the panel from the very start of a move counts as
+  Then a real pillow at 800: stopped by a 91 mA rise (536 mA, learned normal 442), about 2 cm after the current began
+  to climb, and opened fully. Something leaning on the panel from the very start of a move counts as
   stiffness, up to 150 mA.
 - **Closing waits for a clear doorway (verified):** it held for 67 s on a warm patch, then closed 3 s after that cleared.
 - Wi-Fi power saving is off: ping went from 251 ms average (1,115 worst) to 41 (125). A 4.5 s silence before that

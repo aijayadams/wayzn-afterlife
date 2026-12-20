@@ -1,0 +1,297 @@
+# Control board in the door, 2026-12-19 evening: door logic. 1) first button close, stopped by the old rule; 2) full close and open with the rise rule; 3) button, warmth and pillow; 4) pillow again
+## button1
+17:22:28 ok, wayzn-control
+17:22:28 door: on, open; doorway clear
+17:24:00 button: pressed
+17:24:00 button: released after 103 ms
+17:24:00 door: will close once the doorway has been clear for 3 s
+17:24:03 door: closing
+17:24:03    0.5 s  moved   177  speed  656/ 800  duty 67%  577 mA
+17:24:04    1.0 s  moved   569  speed  786/ 800  duty 66%  520 mA
+17:24:04   blocked at 572 counts from open: 536 mA, normal here 409
+17:24:04 go: closed 584 counts in 1.0 s, more current than normal here; +11 after the stop, 536 mA at the stop, peak 875 mA
+17:24:04 door: something in the way: opening again
+17:24:04 door: on, partly open; doorway clear; a move is waiting
+17:24:04 door: opening
+17:24:05    0.5 s  moved   177  speed  704/ 800  duty 66%  639 mA
+17:24:05    1.0 s  moved   511  speed  407/ 325  duty 33%  401 mA
+17:24:06 go: opened 540 counts in 1.1 s, arrived; +0 after the stop, 375 mA at the stop, peak 889 mA
+17:24:06 door: on, open; doorway clear
+17:24:20 doorway: occupied (warmest pixel +0.81 C at row 4 col 0, score 0.46, still-warm patches ignored 0, relearned 0)
+17:24:25 doorway: clear (warmest pixel +0.14 C at row 7 col 1, score 0.00, still-warm patches ignored 0, relearned 0)
+connection closed
+## d3
+17:31:01 ok, wayzn-control
+17:31:01 door: on, open; doorway occupied; a move is waiting
+17:31:01 doorway: occupied (warmest pixel +0.35 C at row 0 col 0, score 0.00, still-warm patches ignored 0, relearned 0)
+17:31:01 ge: sensor 20.62 C  pixels min 15.75  mean 16.78  max 18.00 C (pixel 48: row 6 col 0)
+17:31:01    16.75  16.75  17.00  17.00  17.00  17.50  17.00  16.75
+17:31:01    17.25  16.75  17.00  16.75  16.75  16.25  17.00  16.50
+17:31:01    16.25  16.50  16.50  17.00  16.75  17.25  16.25  16.75
+17:31:01    15.75  16.50  16.75  16.00  17.25  16.75  16.50  16.50
+17:31:01    16.50  16.50  16.50  16.50  17.25  16.75  17.25  16.75
+17:31:01    16.50  16.50  17.00  16.00  16.50  17.00  16.75  17.00
+17:31:01    18.00  17.25  17.25  16.50  16.50  16.75  16.75  16.75
+17:31:01    17.50  17.50  16.75  17.00  16.50  16.25  16.25  17.75
+17:31:16 doorway: clear (warmest pixel +0.18 C at row 7 col 1, score 0.00, still-warm patches ignored 1, relearned 0)
+17:31:19 door: closing
+17:31:19    0.5 s  moved   181  speed  682/ 800  duty 66%  544 mA
+17:31:20    1.0 s  moved   576  speed  798/ 800  duty 65%  482 mA
+17:31:21    1.5 s  moved   974  speed  801/ 800  duty 65%  484 mA
+17:31:21    2.0 s  moved  1376  speed  797/ 800  duty 65%  462 mA
+17:31:21    2.5 s  moved  1776  speed  807/ 800  duty 65%  472 mA
+17:31:22    3.0 s  moved  2177  speed  802/ 800  duty 64%  465 mA
+17:31:23    3.5 s  moved  2579  speed  804/ 800  duty 64%  451 mA
+17:31:23    4.0 s  moved  2981  speed  791/ 800  duty 64%  471 mA
+17:31:24    4.5 s  moved  3381  speed  801/ 800  duty 64%  453 mA
+17:31:24    5.0 s  moved  3781  speed  791/ 800  duty 64%  459 mA
+17:31:25    5.5 s  moved  4181  speed  801/ 800  duty 64%  442 mA
+17:31:25    6.0 s  moved  4582  speed  796/ 800  duty 64%  430 mA
+17:31:26    6.5 s  moved  4984  speed  803/ 800  duty 63%  448 mA
+17:31:26    7.0 s  moved  5385  speed  798/ 800  duty 63%  442 mA
+17:31:26    7.5 s  moved  5786  speed  799/ 800  duty 63%  411 mA
+17:31:27    8.0 s  moved  6186  speed  776/ 800  duty 64%  437 mA
+17:31:27    8.5 s  moved  6587  speed  796/ 800  duty 63%  410 mA
+17:31:28    9.0 s  moved  6988  speed  791/ 800  duty 63%  425 mA
+17:31:28    9.5 s  moved  7389  speed  800/ 800  duty 63%  418 mA
+17:31:29   10.0 s  moved  7790  speed  783/ 800  duty 63%  404 mA
+17:31:30   10.5 s  moved  8191  speed  800/ 800  duty 63%  413 mA
+17:31:30   11.0 s  moved  8590  speed  821/ 800  duty 62%  400 mA
+17:31:30   11.5 s  moved  8989  speed  799/ 800  duty 63%  415 mA
+17:31:31   12.0 s  moved  9389  speed  801/ 800  duty 63%  408 mA
+17:31:31   12.5 s  moved  9789  speed  791/ 800  duty 63%  415 mA
+17:31:32   13.0 s  moved 10189  speed  806/ 800  duty 63%  425 mA
+17:31:33   13.5 s  moved 10588  speed  801/ 800  duty 63%  425 mA
+17:31:33   14.0 s  moved 10987  speed  799/ 800  duty 63%  440 mA
+17:31:34   14.5 s  moved 11386  speed  800/ 800  duty 63%  445 mA
+17:31:34   15.0 s  moved 11786  speed  807/ 800  duty 63%  421 mA
+17:31:35   15.5 s  moved 12185  speed  791/ 800  duty 63%  452 mA
+17:31:35   16.0 s  moved 12583  speed  796/ 800  duty 64%  463 mA
+17:31:36   16.5 s  moved 12983  speed  807/ 800  duty 64%  438 mA
+17:31:36 go: closed 13226 counts in 17.0 s, arrived; +0 after the stop, 391 mA at the stop, peak 887 mA
+17:31:36   against the learned normal: baseline -12 mA, highest rise above it 54 mA
+17:31:37    0.5 s  moved    71  speed  162/ 200  duty 26%  489 mA
+17:31:37    1.0 s  moved   155  speed  187/ 200  duty 28%  640 mA
+17:31:37   blocked at 13432 counts from open: 701 mA; learned normal here 0, this move's baseline +0
+17:31:38 press home: closed 162 counts in 1.1 s, current over the limit; +0 after the stop, 701 mA at the stop, peak 916 mA
+17:31:38 go: closed, +8 counts from where the frame was found
+17:31:38 door: on, closed; doorway clear
+## d4
+17:32:11 ok, wayzn-control
+17:32:11 door: opening
+17:32:11 door: opening
+17:32:11    0.5 s  moved   179  speed  689/ 800  duty 66%  653 mA
+17:32:12    1.0 s  moved   579  speed  787/ 800  duty 64%  581 mA
+17:32:12    1.5 s  moved   979  speed  803/ 800  duty 64%  549 mA
+17:32:13    2.0 s  moved  1381  speed  804/ 800  duty 64%  542 mA
+17:32:13    2.5 s  moved  1783  speed  804/ 800  duty 64%  535 mA
+17:32:14    3.0 s  moved  2183  speed  818/ 800  duty 63%  548 mA
+17:32:14    3.5 s  moved  2583  speed  806/ 800  duty 63%  544 mA
+17:32:15    4.0 s  moved  2984  speed  802/ 800  duty 63%  545 mA
+17:32:16    4.5 s  moved  3385  speed  802/ 800  duty 63%  534 mA
+17:32:16    5.0 s  moved  3785  speed  781/ 800  duty 64%  549 mA
+17:32:16    5.5 s  moved  4185  speed  804/ 800  duty 63%  537 mA
+17:32:17    6.0 s  moved  4584  speed  806/ 800  duty 63%  535 mA
+17:32:18    6.5 s  moved  4984  speed  808/ 800  duty 63%  551 mA
+17:32:18    7.0 s  moved  5386  speed  791/ 800  duty 63%  537 mA
+17:32:19    7.5 s  moved  5786  speed  806/ 800  duty 63%  545 mA
+17:32:19    8.0 s  moved  6187  speed  800/ 800  duty 63%  533 mA
+17:32:20    8.5 s  moved  6584  speed  803/ 800  duty 63%  562 mA
+17:32:20    9.0 s  moved  6983  speed  800/ 800  duty 64%  574 mA
+17:32:21    9.5 s  moved  7383  speed  814/ 800  duty 63%  565 mA
+17:32:21   10.0 s  moved  7781  speed  785/ 800  duty 64%  578 mA
+17:32:22   10.5 s  moved  8182  speed  791/ 800  duty 64%  563 mA
+17:32:22   11.0 s  moved  8582  speed  806/ 800  duty 64%  567 mA
+17:32:23   11.5 s  moved  8981  speed  791/ 800  duty 64%  577 mA
+17:32:23   12.0 s  moved  9380  speed  804/ 800  duty 64%  564 mA
+17:32:23   12.5 s  moved  9780  speed  802/ 800  duty 64%  573 mA
+17:32:24   13.0 s  moved 10179  speed  795/ 800  duty 64%  584 mA
+17:32:24   13.5 s  moved 10579  speed  796/ 800  duty 64%  594 mA
+17:32:25   14.0 s  moved 10978  speed  802/ 800  duty 64%  607 mA
+17:32:25   14.5 s  moved 11377  speed  797/ 800  duty 65%  589 mA
+17:32:26   15.0 s  moved 11776  speed  799/ 800  duty 65%  610 mA
+17:32:27   15.5 s  moved 12175  speed  796/ 800  duty 65%  608 mA
+17:32:27   16.0 s  moved 12574  speed  799/ 800  duty 65%  626 mA
+17:32:28   16.5 s  moved 12974  speed  799/ 800  duty 65%  628 mA
+17:32:28   17.0 s  moved 13334  speed  477/ 431  duty 41%  494 mA
+17:32:29 go: opened 13388 counts in 17.2 s, arrived; +0 after the stop, 432 mA at the stop, peak 913 mA
+17:32:29   against the learned normal: baseline -10 mA, highest rise above it 82 mA
+17:32:29 door: on, open; doorway clear
+## button2
+17:32:38 ok, wayzn-control
+17:32:38 door: on, open; doorway clear
+17:33:10 button: pressed
+17:33:10 button: released after 80 ms
+17:33:10 door: will close once the doorway has been clear for 3 s
+17:33:12 door: closing
+17:33:13    0.5 s  moved   183  speed  698/ 800  duty 65%  551 mA
+17:33:13    1.0 s  moved   578  speed  786/ 800  duty 65%  471 mA
+17:33:14    1.5 s  moved   977  speed  781/ 800  duty 65%  474 mA
+17:33:14    2.0 s  moved  1378  speed  803/ 800  duty 64%  474 mA
+17:33:15    2.5 s  moved  1778  speed  829/ 800  duty 64%  453 mA
+17:33:15    3.0 s  moved  2180  speed  813/ 800  duty 64%  460 mA
+17:33:16    3.5 s  moved  2581  speed  806/ 800  duty 64%  467 mA
+17:33:16    4.0 s  moved  2981  speed  806/ 800  duty 64%  454 mA
+17:33:17    4.5 s  moved  3382  speed  801/ 800  duty 64%  460 mA
+17:33:17    5.0 s  moved  3783  speed  804/ 800  duty 63%  452 mA
+17:33:18    5.5 s  moved  4183  speed  809/ 800  duty 63%  445 mA
+17:33:18    6.0 s  moved  4585  speed  800/ 800  duty 64%  442 mA
+17:33:19    6.5 s  moved  4985  speed  807/ 800  duty 63%  438 mA
+17:33:19    7.0 s  moved  5386  speed  806/ 800  duty 63%  437 mA
+17:33:20    7.5 s  moved  5788  speed  810/ 800  duty 63%  425 mA
+17:33:20    8.0 s  moved  6188  speed  784/ 800  duty 63%  433 mA
+17:33:21    8.5 s  moved  6588  speed  828/ 800  duty 62%  417 mA
+17:33:21    9.0 s  moved  6989  speed  817/ 800  duty 62%  425 mA
+17:33:22    9.5 s  moved  7389  speed  796/ 800  duty 63%  417 mA
+17:33:22   10.0 s  moved  7791  speed  801/ 800  duty 62%  404 mA
+17:33:23   10.5 s  moved  8192  speed  801/ 800  duty 62%  407 mA
+17:33:23   11.0 s  moved  8592  speed  782/ 800  duty 63%  398 mA
+17:33:24   11.5 s  moved  8990  speed  795/ 800  duty 63%  415 mA
+17:33:24   12.0 s  moved  9390  speed  798/ 800  duty 63%  423 mA
+17:33:25   12.5 s  moved  9790  speed  802/ 800  duty 62%  411 mA
+17:33:25   13.0 s  moved 10190  speed  800/ 800  duty 63%  422 mA
+17:33:26   13.5 s  moved 10589  speed  805/ 800  duty 63%  421 mA
+17:33:26   14.0 s  moved 10988  speed  805/ 800  duty 63%  432 mA
+17:33:27   14.5 s  moved 11387  speed  796/ 800  duty 63%  432 mA
+17:33:27   15.0 s  moved 11787  speed  806/ 800  duty 63%  431 mA
+17:33:28   15.5 s  moved 12185  speed  779/ 800  duty 64%  445 mA
+17:33:28   16.0 s  moved 12581  speed  800/ 800  duty 64%  455 mA
+17:33:29   16.5 s  moved 12981  speed  803/ 800  duty 64%  452 mA
+17:33:29 go: closed 13226 counts in 17.0 s, arrived; +0 after the stop, 396 mA at the stop, peak 915 mA
+17:33:29   against the learned normal: baseline -17 mA, highest rise above it 67 mA
+17:33:30    0.5 s  moved    71  speed  171/ 200  duty 26%  478 mA
+17:33:30    1.0 s  moved   155  speed  160/ 200  duty 29%  633 mA
+17:33:30   blocked at 13433 counts from open: 701 mA; learned normal here 0, this move's baseline +0
+17:33:31 press home: closed 163 counts in 1.1 s, current over the limit; +0 after the stop, 701 mA at the stop, peak 880 mA
+17:33:31 go: closed, +9 counts from where the frame was found
+17:33:31 door: on, closed; doorway clear
+17:33:43 button: pressed
+17:33:43 button: released after 117 ms
+17:33:43 door: opening
+17:33:43 door: opening
+17:33:44    0.5 s  moved   180  speed  730/ 800  duty 65%  649 mA
+17:33:44    1.0 s  moved   579  speed  768/ 800  duty 65%  596 mA
+17:33:45    1.5 s  moved   976  speed  801/ 800  duty 65%  583 mA
+17:33:45    2.0 s  moved  1376  speed  804/ 800  duty 65%  573 mA
+17:33:46    2.5 s  moved  1777  speed  815/ 800  duty 64%  576 mA
+17:33:46    3.0 s  moved  2176  speed  801/ 800  duty 64%  577 mA
+17:33:47    3.5 s  moved  2576  speed  806/ 800  duty 64%  566 mA
+17:33:47    4.0 s  moved  2979  speed  806/ 800  duty 64%  574 mA
+17:33:48    4.5 s  moved  3380  speed  801/ 800  duty 64%  554 mA
+17:33:48    5.0 s  moved  3780  speed  808/ 800  duty 64%  580 mA
+17:33:49    5.5 s  moved  4180  speed  789/ 800  duty 64%  582 mA
+17:33:49    6.0 s  moved  4580  speed  818/ 800  duty 64%  586 mA
+17:33:50    6.5 s  moved  4979  speed  795/ 800  duty 64%  584 mA
+17:33:50    7.0 s  moved  5380  speed  830/ 800  duty 63%  563 mA
+17:33:51    7.5 s  moved  5780  speed  782/ 800  duty 64%  582 mA
+17:33:51    8.0 s  moved  6182  speed  785/ 800  duty 64%  558 mA
+17:33:52    8.5 s  moved  6578  speed  790/ 800  duty 65%  584 mA
+17:33:52    9.0 s  moved  6977  speed  806/ 800  duty 64%  587 mA
+17:33:53    9.5 s  moved  7378  speed  804/ 800  duty 64%  582 mA
+17:33:53   10.0 s  moved  7777  speed  800/ 800  duty 64%  601 mA
+17:33:54   10.5 s  moved  8179  speed  804/ 800  duty 64%  579 mA
+17:33:54   11.0 s  moved  8577  speed  795/ 800  duty 64%  591 mA
+17:33:55   11.5 s  moved  8977  speed  793/ 800  duty 65%  595 mA
+17:33:55   12.0 s  moved  9377  speed  783/ 800  duty 65%  582 mA
+17:33:56   12.5 s  moved  9777  speed  831/ 800  duty 64%  590 mA
+17:33:56   13.0 s  moved 10176  speed  801/ 800  duty 65%  607 mA
+17:33:57   13.5 s  moved 10575  speed  782/ 800  duty 65%  614 mA
+17:33:57   14.0 s  moved 10975  speed  788/ 800  duty 65%  629 mA
+17:33:58   14.5 s  moved 11372  speed  799/ 800  duty 65%  626 mA
+17:33:59   15.0 s  moved 11772  speed  800/ 800  duty 65%  633 mA
+17:33:59   15.5 s  moved 12171  speed  801/ 800  duty 65%  635 mA
+17:33:59   16.0 s  moved 12571  speed  804/ 800  duty 65%  628 mA
+17:34:00   16.5 s  moved 12970  speed  780/ 800  duty 66%  654 mA
+17:34:00   17.0 s  moved 13332  speed  503/ 442  duty 42%  510 mA
+17:34:01 go: opened 13389 counts in 17.2 s, arrived; +0 after the stop, 440 mA at the stop, peak 919 mA
+17:34:01   against the learned normal: baseline +7 mA, highest rise above it 80 mA
+17:34:01 door: on, open; doorway clear
+17:34:02 button: pressed
+17:34:02 button: released after 218 ms
+17:34:02 door: will close once the doorway has been clear for 3 s
+17:34:05 door: closing
+17:34:06    0.5 s  moved   183  speed  679/ 800  duty 65%  556 mA
+17:34:06    1.0 s  moved   574  speed  790/ 800  duty 65%  483 mA
+17:34:06    1.5 s  moved   971  speed  795/ 800  duty 65%  484 mA
+17:34:07    2.0 s  moved  1372  speed  805/ 800  duty 65%  475 mA
+17:34:08    2.5 s  moved  1774  speed  795/ 800  duty 65%  463 mA
+17:34:08    3.0 s  moved  2176  speed  813/ 800  duty 64%  461 mA
+17:34:09 go: closed 2481 counts in 3.4 s, STOPPED: doorway not clear; +12 after the stop, 463 mA at the stop, peak 918 mA
+17:34:09   against the learned normal: baseline +3 mA, highest rise above it 22 mA
+17:34:09 door: doorway not clear: opening again
+17:34:09 door: on, partly open; doorway occupied; a move is waiting
+17:34:09 doorway: occupied (warmest pixel +0.96 C at row 6 col 0, score 2.13, still-warm patches ignored 0, relearned 0)
+17:34:09 door: opening
+17:34:09    0.5 s  moved   177  speed  686/ 800  duty 66%  669 mA
+17:34:10    1.0 s  moved   576  speed  781/ 800  duty 65%  593 mA
+17:34:10    1.5 s  moved   974  speed  801/ 800  duty 65%  607 mA
+17:34:11    2.0 s  moved  1372  speed  785/ 800  duty 65%  612 mA
+17:34:11    2.5 s  moved  1773  speed  798/ 800  duty 65%  619 mA
+17:34:12    3.0 s  moved  2173  speed  805/ 800  duty 65%  616 mA
+17:34:12    3.5 s  moved  2470  speed  290/ 219  duty 27%  446 mA
+17:34:13 go: opened 2481 counts in 3.6 s, arrived; +0 after the stop, 425 mA at the stop, peak 909 mA
+17:34:13   against the learned normal: baseline -16 mA, highest rise above it 78 mA
+17:34:13 door: on, open; doorway occupied
+17:34:15 doorway: clear (warmest pixel +0.12 C at row 3 col 6, score 0.00, still-warm patches ignored 0, relearned 0)
+17:34:33 doorway: occupied (warmest pixel +0.71 C at row 6 col 0, score 0.94, still-warm patches ignored 0, relearned 0)
+17:34:47 button: pressed
+17:34:47 button: released after 516 ms
+17:34:47 door: will close once the doorway has been clear for 3 s
+17:35:12 doorway: clear (warmest pixel +0.23 C at row 3 col 3, score 0.00, still-warm patches ignored 0, relearned 0)
+## button3
+17:35:21 ok, wayzn-control
+17:35:21 ge mon off
+17:35:21 door: opening
+17:35:21    0.5 s  moved   186  speed  717/ 800  duty 64%  557 mA
+17:35:22    1.0 s  moved   583  speed  776/ 800  duty 64%  537 mA
+17:35:22    1.5 s  moved   981  speed  793/ 800  duty 64%  565 mA
+17:35:23    2.0 s  moved  1380  speed  803/ 800  duty 64%  559 mA
+17:35:23    2.5 s  moved  1779  speed  779/ 800  duty 65%  577 mA
+17:35:24    3.0 s  moved  2178  speed  782/ 800  duty 65%  578 mA
+17:35:24    3.5 s  moved  2575  speed  797/ 800  duty 65%  593 mA
+17:35:25    4.0 s  moved  2974  speed  796/ 800  duty 65%  619 mA
+17:35:25    4.5 s  moved  3374  speed  789/ 800  duty 65%  618 mA
+17:35:26    5.0 s  moved  3774  speed  812/ 800  duty 65%  600 mA
+17:35:26    5.5 s  moved  4168  speed  701/ 650  duty 55%  511 mA
+17:35:27 go: opened 4296 counts in 5.8 s, arrived; +0 after the stop, 411 mA at the stop, peak 859 mA
+17:35:27   against the learned normal: baseline -27 mA, highest rise above it 78 mA
+17:35:27 door: on, open; doorway occupied
+17:35:27 doorway: occupied (warmest pixel +0.73 C at row 5 col 1, score 1.03, still-warm patches ignored 0, relearned 0)
+17:35:30 doorway: clear (warmest pixel +0.38 C at row 3 col 2, score 0.03, still-warm patches ignored 0, relearned 0)
+17:35:38 doorway: occupied (warmest pixel +0.61 C at row 4 col 1, score 0.44, still-warm patches ignored 0, relearned 0)
+17:35:53 doorway: clear (warmest pixel +0.33 C at row 4 col 1, score 0.00, still-warm patches ignored 0, relearned 0)
+## pil1
+17:36:48 ok, wayzn-control
+17:36:48 door: will close once the doorway has been clear for 3 s
+17:36:51 door: closing
+17:36:52    0.5 s  moved   184  speed  703/ 800  duty 65%  522 mA
+17:36:52    1.0 s  moved   578  speed  788/ 800  duty 64%  475 mA
+17:36:53    1.5 s  moved   977  speed  799/ 800  duty 65%  472 mA
+17:36:53    2.0 s  moved  1377  speed  799/ 800  duty 65%  471 mA
+17:36:54    2.5 s  moved  1777  speed  804/ 800  duty 64%  460 mA
+17:36:54    3.0 s  moved  2178  speed  801/ 800  duty 64%  461 mA
+17:36:55    3.5 s  moved  2580  speed  796/ 800  duty 64%  465 mA
+17:36:55    4.0 s  moved  2981  speed  804/ 800  duty 64%  455 mA
+17:36:56    4.5 s  moved  3381  speed  803/ 800  duty 64%  451 mA
+17:36:56    5.0 s  moved  3781  speed  782/ 800  duty 64%  471 mA
+17:36:57    5.5 s  moved  4177  speed  815/ 800  duty 64%  506 mA
+17:36:57   blocked at 4346 counts from open: 536 mA; learned normal here 442, this move's baseline +3
+17:36:57 go: closed 4313 counts in 5.7 s, current rose above this move's normal; +10 after the stop, 536 mA at the stop, peak 885 mA
+17:36:57   against the learned normal: baseline +3 mA, highest rise above it 91 mA
+17:36:57 door: something in the way: opening again
+17:36:57 door: on, partly open; doorway clear; a move is waiting
+17:36:57 door: opening
+17:36:58    0.5 s  moved   183  speed  697/ 799  duty 65%  564 mA
+17:36:58    1.0 s  moved   580  speed  799/ 800  duty 64%  539 mA
+17:36:59    1.5 s  moved   980  speed  806/ 800  duty 64%  544 mA
+17:36:59    2.0 s  moved  1379  speed  793/ 800  duty 64%  561 mA
+17:37:00    2.5 s  moved  1778  speed  800/ 800  duty 64%  559 mA
+17:37:00    3.0 s  moved  2175  speed  800/ 800  duty 65%  587 mA
+17:37:01    3.5 s  moved  2572  speed  801/ 800  duty 65%  595 mA
+17:37:01    4.0 s  moved  2972  speed  793/ 800  duty 65%  605 mA
+17:37:02    4.5 s  moved  3372  speed  776/ 800  duty 66%  609 mA
+17:37:02    5.0 s  moved  3773  speed  806/ 800  duty 65%  598 mA
+17:37:03    5.5 s  moved  4170  speed  755/ 686  duty 57%  537 mA
+17:37:03 go: opened 4313 counts in 5.8 s, arrived; +0 after the stop, 408 mA at the stop, peak 865 mA
+17:37:03   against the learned normal: baseline -29 mA, highest rise above it 84 mA
+17:37:03 door: on, open; doorway clear
