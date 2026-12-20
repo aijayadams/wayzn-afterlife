@@ -14,6 +14,16 @@ Newest first. One entry per session: what was done, what was learned, links.
 
 ## 2026-12-19: the board runs the door's motor 🎉
 
+- **Home Assistant runs the door through the new board (verified).** It took over the old controller's place on the network,
+  and the `wayzn` integration carried on with the same entities. The integration now recognises the board and adds an "Arm
+  engaged" sensor. Home Assistant's own automations close the door again.
+- **The doorway sensor needs no new tuning (verified).** Four openings and closes with an empty doorway: the moving panel
+  changes the average view by less than 0.1 °C, and closing is only refused from 0.6 °C. No reversals
+  ([recording](../captures/2026-12-19_control_thermal-cycles.log)). The reversals earlier in the day, at 0.57 and 0.70 °C, were
+  therefore probably somebody nearby (inferred); Phase A had the same kind.
+- **Swinging the arm up stows it.** The board retracts the arm and ignores commands and dogs until it is down again.
+  Host-tested; to be tried on the door.
+- **Every light colour and button press is now listed** in the [firmware README](../firmware/control/README.md#the-button).
 - **Control board in the door, panel off the drive: Grid-EYE, encoder, button and the real motor all work
   (verified).** New console commands `ge`, `enc`, `motor jog` and `seek` (the button starts and stops a run; replaced the same day, below). Both ends
   of the drive found at 30 % duty: 13,557 counts apart (Wayzn: 13,588). At both ends the motor current falls to
