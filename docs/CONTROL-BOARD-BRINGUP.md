@@ -198,6 +198,19 @@ stop; it has a host test against a simulated drive. The first runs, on 2026-12-1
   movement away it refuses (host-tested, not tried on the board).
 - A blocked move works on the bare arm, and the door has since run with the panel on: see the [lab log](LOG.md).
 
+### Door logic: position, button, doorway sensor
+
+[`door.h`](../firmware/control/src/door.h) decides and [`doorway.h`](../firmware/control/src/doorway.h) watches the
+doorway; both have a host test. Console: `door`, `door on|off`, `door open|close`, `doorway`. `door on` only works once the
+travel, the closed door and the normal current are stored.
+
+- **Power-up:** touches the open end at 400 counts/s to find its position, so a power cut ends with the door open. After a
+  software restart the position is kept instead (a screw drive can't be pushed). Both verified.
+- **Button:** opens, or closes once the doorway has been clear for 3 s; a press during a move stops it. Host-tested only.
+- **Doorway:** no closing while it's warm, while the sensor warms up (90 s after a power cut) or if it stops answering.
+  If that happens during a close, the door opens fully again and stays open. Host-tested only.
+- **It doesn't open for a dog by itself yet.**
+
 ### Thread and Matter: a test light
 
 A radio check before the H2 gets its real job (the C5's Thread radio): Espressif's esp-matter light example

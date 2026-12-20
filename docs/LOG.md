@@ -26,8 +26,9 @@ Newest first. One entry per session: what was done, what was learned, links.
 - **Speed control (verified, panel off):** new `motion.h` with a host test, and `measure`, `home`, `go`, `pos` in place of
   `seek`. Holds 500 and 800 counts/s, ends repeat within 5 counts, re-zero after a restart in 2.9 s, `go 50` lands 4
   counts from its target. Details: [bring-up, speed control](CONTROL-BOARD-BRINGUP.md#speed-control-and-remembering-the-travel).
-- **Planned feature: stow the arm.** The accelerometer tells whether the arm is swung up off the panel. On board 1 it
-  reads about x -1000, y 0, z 0 mg swung up and x -593, y -287, z -776 mg attached (verified; about 54 degrees apart).
+- **Planned feature: stow the arm.** The accelerometer should tell whether the arm is swung up off the panel. Mounted in
+  its case with the panel attached, board 1 reads x -1020, y -10, z -46 mg (verified). The two readings logged here
+  earlier were taken with the board hanging loose and mean nothing; swung up has to be read again.
   Swung up: retract the arm and keep it stowed, and don't report a door position, since the arm no longer moves the panel.
 - **First blocked move (verified, panel off):** a soft block at 400 counts/s; the smoothed current passed the 500 mA
   limit, the arm stopped within about 0.7 s and backed off 799 counts.
@@ -41,7 +42,15 @@ Newest first. One entry per session: what was done, what was learned, links.
   the learned normal. At 400 counts/s it stopped at 468 mA (normal there 348), about 4.6 cm into the pillow; at 800, 453 mA
   (normal 332), about 3.6 cm. It backed off once and stayed. The owner called the slow one "super super soft". No false
   stops in four full free runs at 600 and 800. Raw: captures/2026-12-19_control_panel-pillow.log.
-- Not done: door logic (thermal sensor, auto-open, button, API), a blocked opening, how the learned normal drifts over days.
+- **First door logic, in `firmware/control` only.** The doorway sensor (exact copies of Phase A's detector, which pass
+  Phase A's camera-labelled recordings), power-up homing at the open end, and the button. Verified on the door, board in
+  its case: it finds the open end by itself when its position is unknown, and keeps its position over a software
+  restart. Host-tested only so far: closing from the button, waiting for a clear doorway, and reopening for heat.
+- **Arriving at the open end can look like an obstruction (verified, once):** a 1,050 mA peak while the average current
+  was already falling. `home` now pushes once more, slowly, before it believes that; not seen again yet, so untested.
+- Wi-Fi power saving is off: ping went from 251 ms average (1,115 worst) to 41 (125). A 4.5 s silence before that
+  had stopped a console move part-way, as designed.
+- Not done: auto-open for a dog, closing again afterwards, the cycling alert, the API, a blocked opening, how the learned normal drifts over days.
 
 ## 2026-12-15 (evening)
 

@@ -2,7 +2,9 @@
 //
 // - Motor stays off: the DRV8876's nSLEEP, EN and PH are driven low before anything else (they also have
 //   10k pull-downs). Only the console's guarded test moves (motor pulse,
-//   motor jog, home, measure, go) wake it.
+//   motor jog, home, measure, go) and the door itself (door.h, "door on") wake it.
+// - The door: after a power-up it touches the open end to find its position; the button opens and closes it; it never
+//   closes on a warm doorway (doorway.h) and opens again if one appears. It does not open for a dog by itself yet.
 // - Joins Wi-Fi (secrets.ini), hostname wayzn-control, mDNS; ArduinoOTA (password OTA_PASS, port 3232).
 // - Console on TCP 23 and UART0 (J1, 115200): first line "auth <api_token>" on TCP; "?" lists commands.
 // - H2 (Thread radio): reset, download mode and a raw TCP bridge to its UART0 (C5 GPIO13 RX / GPIO14 TX) for
@@ -23,6 +25,8 @@
 #include <hal/usb_serial_jtag_ll.h>
 #include <esp_timer.h>
 #include "esp32-hal-periman.h"
+#include "door.h"
+#include "doorway.h"
 #include "motion.h"
 
 #ifndef WIFI_SSID
@@ -353,7 +357,13 @@ static void h2_poll() {
 
 // ---------------------------------------------------------------- I2C: Grid-EYE 0x69 (J2), LIS2DH12 0x19 (U3)
 static constexpr uint8_t ACC_ADDR = 0x19;
+static SemaphoreHandle_t i2c_mutex = nullptr;  // the doorway task and the console share the bus
+struct I2cLock {
+  I2cLock() { xSemaphoreTakeRecursive(i2c_mutex, portMAX_DELAY); }
+  ~I2cLock() { xSemaphoreGiveRecursive(i2c_mutex); }
+};
 static bool i2c_reg_read(uint8_t addr, uint8_t reg, uint8_t *buf, size_t n) {
+  I2cLock lock;
   Wire.beginTransmission(addr);
   Wire.write(n > 1 ? reg | 0x80 : reg);  // LIS2DH12: bit 7 = address auto-increment
   if (Wire.endTransmission(false) != 0) return false;
@@ -362,12 +372,14 @@ static bool i2c_reg_read(uint8_t addr, uint8_t reg, uint8_t *buf, size_t n) {
   return true;
 }
 static bool i2c_reg_write(uint8_t addr, uint8_t reg, uint8_t v) {
+  I2cLock lock;
   Wire.beginTransmission(addr);
   Wire.write(reg);
   Wire.write(v);
   return Wire.endTransmission() == 0;
 }
 static void i2c_scan() {
+  I2cLock lock;
   int found = 0;
   for (uint8_t a = 1; a < 127; a++) {
     Wire.beginTransmission(a);
@@ -432,6 +444,69 @@ static void ge_show(bool grid) {
         px[i + 5], px[i + 6], px[i + 7]);
 }
 
+// ---------------------------------------------------------------- the doorway: is anything warm in it? (doorway.h)
+// Its own task, so it keeps looking while a move runs. The rest of the firmware sees only the snapshot below.
+// RTC memory keeps the learned background and the position over a software restart (an update, a crash), not a power
+// cut. The drive is a screw: the door cannot move while the board restarts.
+struct RtcKeep {
+  uint32_t magic;
+  float bg[64], var[64];
+  uint32_t bg_ok, pos_ok;
+  int32_t x;
+  uint32_t sum;
+};
+RTC_NOINIT_ATTR static RtcKeep rtc;
+static constexpr uint32_t RTC_MAGIC = 0x57434231;
+static portMUX_TYPE dw_mux = portMUX_INITIALIZER_UNLOCKED;
+struct DoorwaySnap { bool clear, present; const char *state; float peak, score; int peak_i, residue; uint32_t relearns, ms; };
+static DoorwaySnap dw_snap = {false, false, "starting", 0, 0, -1, 0, 0, 0};
+static volatile bool dw_closed = false, dw_known = false, dw_still = true;
+static uint32_t rtc_sum() {
+  uint32_t h = 2166136261u;
+  for (size_t i = 0; i < offsetof(RtcKeep, sum); i++) h = (h ^ ((const uint8_t *)&rtc)[i]) * 16777619u;
+  return h;
+}
+static DoorwaySnap doorway() {
+  portENTER_CRITICAL(&dw_mux);
+  DoorwaySnap s = dw_snap;
+  portEXIT_CRITICAL(&dw_mux);
+  if (millis() - s.ms > 1000) s.clear = false, s.state = "sensor task stopped";
+  return s;
+}
+static Doorway dw;
+static volatile bool dw_bg_fresh = false;  // dw_bg/dw_var hold a new background for the loop to keep
+static float dw_bg[64], dw_var[64];
+static void doorway_task(void *) {
+  uint32_t bg_t = 0;
+  TickType_t wake = xTaskGetTickCount();
+  for (;;) {
+    vTaskDelayUntil(&wake, pdMS_TO_TICKS(100));
+    float amb, px[64];
+    if (ge_frame(&amb, px)) dw.frame(px, millis(), dw_closed, dw_known, dw_still);
+    uint32_t now = millis();
+    DoorwaySnap s = {dw.clear(now), dw.last.present && dw.reading(now) && !dw.warming, dw.state(now), dw.last.peak, dw.last.score,
+                     dw.last.peak_i, dw.last.residue, dw.relearns, now};
+    portENTER_CRITICAL(&dw_mux);
+    dw_snap = s;
+    portEXIT_CRITICAL(&dw_mux);
+    if (s.clear && !dw_bg_fresh && now - bg_t > 5000) {
+      bg_t = now;
+      memcpy(dw_bg, dw.det.bg, sizeof dw_bg), memcpy(dw_var, dw.det.var, sizeof dw_var);
+      dw_bg_fresh = true;
+    }
+  }
+}
+static void doorway_show() {
+  DoorwaySnap s = doorway();
+  say("doorway: %s (warmest pixel +%.2f C at row %d col %d, score %.2f, still-warm patches ignored %d, relearned %lu)\n",
+      s.state, s.peak, s.peak_i < 0 ? 0 : s.peak_i / 8, s.peak_i < 0 ? 0 : s.peak_i % 8, s.score, s.residue,
+      (unsigned long)s.relearns);
+}
+static void doorway_poll() {  // says it when it changes
+  static const char *was = "";
+  if (strcmp(doorway().state, was)) was = doorway().state, doorway_show();
+}
+
 // ---------------------------------------------------------------- encoder (J5): PCNT, full quadrature (x4)
 // Counts since boot or "enc zero", not a door position. Direction "a" (PH low, J6 OUT_A high) opens and counts up;
 // "b" closes and counts down (verified on the door 2026-12-19). Wayzn's STM32 counts the other way: open is negative.
@@ -481,6 +556,10 @@ static void enc_show() {
 // separate timer puts the driver to sleep if this loop ever hangs; the DRV8876's 1.10 A cap is behind that.
 static void jog_failsafe(void *) { gpio_set_level((gpio_num_t)pin::DRV_NSLEEP, 0); }
 
+static void rtc_moving() {  // the kept position is void until the motor rests again
+  rtc.pos_ok = 0, rtc.sum = rtc_sum();
+  dw_still = false;
+}
 static void motor_jog(char dir, int duty_pct, int ms, int max_counts, int limit_ma) {
   if (!motor_armed_until || (int32_t)(millis() - motor_armed_until) > 0) {
     say("jog: not armed (motor arm, then jog within 30 s)\n");
@@ -505,6 +584,7 @@ static void motor_jog(char dir, int duty_pct, int ms, int max_counts, int limit_
   static Pt tr[48];
   int ntr = 0;
 
+  rtc_moving();
   uint32_t base_mv = iprop_mv_avg(64);
   int c0 = enc_count();
   digitalWrite(pin::DRV_PH, dir == 'b' ? HIGH : LOW);
@@ -654,14 +734,25 @@ static void leg_failsafe(void *) {
   leg_guard_fired = true;
 }
 
-struct LegResult { Leg end; bool stopped; int moved; };  // stopped: a safety stop or the user, so do nothing more
+// stopped: a safety stop, the user or the doorway, so do nothing more. how: the same in the door logic's words.
+struct LegResult { Leg end; bool stopped; int moved; Ended how; };
+static bool after_move = false;  // for the button: a press that stopped a move is not a new one
+static bool attended = true;  // a console move: it stops if the console goes silent. The door's own moves don't need one
 
-static LegResult run_leg(const char *name, char dir, int goal, float speed, int limit = 0, bool use_learned = false) {
+// watch: a closing leg that must not start, or go on, with the doorway not clear. Off only for the short back-offs.
+static LegResult run_leg(const char *name, char dir, int goal, float speed, int limit = 0, bool use_learned = false,
+                         bool watch = true) {
+  watch = watch && dir == 'b';
   if (!limit) limit = limit_ma;
-  LegResult r = {Leg::RUNNING, true, 0};
+  LegResult r = {Leg::RUNNING, true, 0, Ended::FAILED};
   float vm = vm_volts();
-  if (ota_active || !enc_unit || !client_auth || !client.connected() || vm < 9.0f || !digitalRead(pin::DRV_NFAULT)) {
+  if (ota_active || !enc_unit || (attended && (!client_auth || !client.connected())) || vm < 9.0f || !digitalRead(pin::DRV_NFAULT)) {
     say("%s: refused (OTA, encoder, console, VM %.2f V or nFAULT)\n", name, vm);
+    return r;
+  }
+  if (watch && !doorway().clear) {
+    say("%s: not closing, doorway %s\n", name, doorway().state);
+    r.how = Ended::DOORWAY;
     return r;
   }
   static esp_timer_handle_t guard = nullptr;
@@ -677,6 +768,7 @@ static LegResult run_leg(const char *name, char dir, int goal, float speed, int 
   LegControl ctl(cfg, goal);
   const int sign = dir == 'a' ? 1 : -1, c0 = enc_count();
   const uint32_t max_ms = goal * 1500.0f / speed + 4000;
+  rtc_moving();
   uint32_t base_mv = iprop_mv_avg(64);
   digitalWrite(pin::DRV_PH, dir == 'b' ? HIGH : LOW);
   if (!ledcAttach(pin::DRV_EN, 20000, 10)) { motor_off(); say("%s: refused, no PWM\n", name); return r; }
@@ -697,12 +789,13 @@ static LegResult run_leg(const char *name, char dir, int goal, float speed, int 
     if (!digitalRead(pin::DRV_NFAULT)) stop = "nFAULT";
     if (digitalRead(pin::BTN)) btn_since = 0;
     else if (!btn_since) btn_since = now;
-    else if (now - btn_since >= 5) stop = "button";
+    else if (now - btn_since >= 5) stop = "button", r.how = Ended::USER;
     while (client.available()) {
       rx_t = now;
-      if (client.read() == 'x') stop = "console";
+      if (client.read() == 'x') stop = "console", r.how = Ended::USER;
     }
-    if (now - rx_t > 1500 || !client.connected()) stop = "console lost";
+    if (attended && (now - rx_t > 1500 || !client.connected())) stop = "console lost";
+    if (watch && !stop && !doorway().clear) stop = "doorway not clear", r.how = Ended::DOORWAY;
     if ((vm = vm_volts()) < 9.0f) stop = "12 V low";
     if (stop) break;
 
@@ -730,7 +823,9 @@ static LegResult run_leg(const char *name, char dir, int goal, float speed, int 
   motor_off();
   esp_timer_stop(guard);
   delay(150);
+  after_move = true;
   r.stopped = stop != nullptr;
+  if (!stop) r.how = r.end == Leg::ARRIVED ? Ended::DONE : r.end == Leg::BLOCKED ? Ended::BLOCKED : Ended::FAILED;
   r.moved = (enc_count() - c0) * sign;
   say("%s: %s %d counts in %.1f s, %s%s; %+d after the stop, %.0f mA at the stop, peak %.0f mA\n", name,
       dir == 'a' ? "opened" : "closed", r.moved, took / 1000.0f, stop ? "STOPPED: " : "", stop ? stop : ctl.why,
@@ -740,17 +835,28 @@ static LegResult run_leg(const char *name, char dir, int goal, float speed, int 
 
 // Finds one end: run to it, back off, touch it again slowly. Backing off also proves the motor is connected: a
 // loose wire looks like an end. True = found; *end_count is the encoder count there.
+static Ended end_how = Ended::FAILED;  // why touch_end gave up
 static bool touch_end(char dir, float speed, int *end_count) {
   char away = dir == 'a' ? 'b' : 'a';
   LegResult r = run_leg("to the end", dir, TRAVEL_MAX + 500, speed);
+  end_how = r.how;
+  if (!r.stopped && r.end == Leg::BLOCKED) {
+    // Arriving at an end can show a short current peak (2026-12-19, open end, 1050 mA) that reads as an obstruction.
+    // Push again, slowly: at an end nothing moves and no current flows; against anything else it does.
+    delay(300);
+    r = run_leg("end, or something in the way?", dir, 500, 250);
+    if (!r.stopped && r.end == Leg::END && r.moved > END_NEAR) r.end = Leg::BLOCKED;
+  }
   if (r.stopped || r.end != Leg::END) return false;
   int first = enc_count();
-  r = run_leg("back off", away, 200, 300);
+  r = run_leg("back off", away, 200, 300, 0, false, false);
+  if (r.stopped) end_how = r.how;
   if (r.stopped || r.end != Leg::ARRIVED) {
     say("no movement away from the end: check the motor wire\n");
     return false;
   }
   r = run_leg("touch again", dir, 500, 250);
+  if (r.stopped) end_how = r.how;
   if (r.stopped || r.end != Leg::END) return false;
   *end_count = enc_count();
   say("end found twice: counts %d and %d\n", first, *end_count);
@@ -783,16 +889,17 @@ static void measure_run() {
   prefs.putInt("travel", travel);  // flash write: the motor is asleep here
 }
 
-static void go_run() {
-  if (!homed || !travel) { say("go: position unknown, home first\n"); return; }
+// react: what a console move does when something is in the way. The door logic decides for itself.
+static Ended go_run(bool react = true) {
+  if (!homed || !travel) { say("go: position unknown, home first\n"); return Ended::FAILED; }
   int x = pos_x(), to = constrain((door_closed ? door_closed : travel) * op_pct / 100, END_NEAR,
                                     door_closed ? door_closed : travel - END_NEAR);
   const bool shut = door_closed && op_pct == 100;
   constexpr int PRESS_FROM = 150;  // a full close stops short of the frame, then presses home slowly
   if (shut && x < door_closed - PRESS_FROM) to = door_closed - PRESS_FROM;
-  if (!shut && abs(to - x) < 10) { say("go: already there\n"); return; }
+  if (!shut && abs(to - x) < 10) { say("go: already there\n"); return Ended::DONE; }
   char dir = to > x ? 'b' : 'a';
-  LegResult r = {Leg::ARRIVED, false, 0};
+  LegResult r = {Leg::ARRIVED, false, 0, Ended::DONE};
   if (!shut || x < to) r = run_leg("go", dir, abs(to - x), op_speed, 0, true);
   if (shut && !r.stopped && r.end == Leg::ARRIVED && pos_x() >= door_closed - PRESS_FROM - END_NEAR) {
     dir = 'b';
@@ -800,17 +907,20 @@ static void go_run() {
     if (!r.stopped && pos_x() >= door_closed - END_NEAR) {
       say("go: closed, %+d counts from where the frame was found%s\n", pos_x() - door_closed,
           r.end == Leg::ARRIVED ? ", but nothing stopped it there: find it again (closed)" : "");
-      return;
+      return Ended::DONE;
     }
   }
   if (r.end == Leg::END && pos_x() > END_NEAR && pos_x() < travel - END_NEAR) {
     homed = false;
     say("go: the motor cut out away from an end. Position unknown: check the motor wire, then home\n");
-  } else if (r.end == Leg::BLOCKED && dir == 'b' && !r.stopped) {
+  } else if (react && r.how == Ended::DOORWAY && r.moved > 0 && pos_x() > END_NEAR + 10) {
+    run_leg("open again", 'a', pos_x() - END_NEAR, 800, 0, true);
+  } else if (react && r.end == Leg::BLOCKED && dir == 'b' && !r.stopped) {
     int back = min(800, pos_x() - END_NEAR);  // something in the way of a close: open a little, once, and stay
     say("go: something in the way\n");
     if (back > 10) run_leg("back off", 'a', back, 500);
   }
+  return r.how;
 }
 
 // Finds the closed door: slowly, with a gentle limit, until the panel meets the frame or the arm runs out. Twice, and
@@ -852,7 +962,7 @@ static void learn_run() {
   Learned keep = learned;
   for (int k = 0; k < 2; k++) {
     float v = k ? 800 : 400;
-    LegResult r = {Leg::ARRIVED, false, 0};
+    LegResult r = {Leg::ARRIVED, false, 0, Ended::DONE};
     if (pos_x() > END_NEAR + 20) r = run_leg("learn: to open", 'a', pos_x() - END_NEAR, v);
     memset(prof, 0, sizeof prof);
     if (!r.stopped && r.end == Leg::ARRIVED) r = run_leg("learn: close", 'b', shut - pos_x(), v);
@@ -867,6 +977,51 @@ static void learn_run() {
   learned.magic = LEARNED_MAGIC;
   prefs.putBytes("learned", &learned, sizeof learned);
   say("learn: saved\n");
+}
+
+// ---------------------------------------------------------------- the door itself (door.h)
+static DoorLogic door;
+static bool door_on = false;  // it moves by itself (power-up) and for the button. Needs everything measured and learned
+static bool door_ready() { return travel && door_closed && learned.magic == LEARNED_MAGIC; }
+static bool door_is_open() { return homed && pos_x() <= END_NEAR * 3; }
+static bool door_is_closed() { return homed && door_closed && pos_x() >= door_closed - END_NEAR; }
+static void door_show() {
+  say("door: %s, %s; doorway %s%s%s\n", !door_ready() ? "not set up (measure, closed, learn)" : door_on ? "on" : "off",
+      !homed ? "position unknown" : door_is_open() ? "open" : door_is_closed() ? "closed" : "partly open", doorway().state,
+      door.fault ? "; FAULT: could not open" : "", door.waiting() ? "; a move is waiting" : "");
+}
+static void door_say() { if (*door.note) say("door: %s\n", door.note); door.note = ""; }
+static void door_poll() {
+  static bool begun = false;
+  dw_known = homed;
+  dw_closed = door_is_closed();
+  dw_still = true;
+  static uint32_t kept = 0;
+  if (rtc.pos_ok != homed || rtc.x != pos_x() || dw_bg_fresh || millis() - kept > 60000) {  // at rest: keep it over a restart
+    kept = millis();
+    if (dw_bg_fresh) memcpy(rtc.bg, dw_bg, sizeof dw_bg), memcpy(rtc.var, dw_var, sizeof dw_var), rtc.bg_ok = 1;
+    dw_bg_fresh = false;
+    rtc.pos_ok = homed, rtc.x = pos_x(), rtc.magic = RTC_MAGIC, rtc.sum = rtc_sum();
+  }
+  if (!door_on || !door_ready() || ota_active || op_wait != Op::NONE) return;
+  if (!begun) begun = true, door.begin(millis(), homed);
+  Act a = door.next(millis(), homed, doorway().clear);
+  door_say();
+  if (a == Act::NONE) return;
+  say("door: %s\n", a == Act::HOME ? "finding the open end" : a == Act::OPEN ? "opening" : "closing");
+  attended = false;
+  Ended e;
+  if (a == Act::HOME) {
+    end_how = Ended::FAILED;
+    e = home_run('a', 400) ? Ended::DONE : end_how == Ended::DONE ? Ended::FAILED : end_how;
+  } else {
+    op_pct = a == Act::CLOSE ? 100 : 0, op_speed = 800;
+    e = go_run(false);
+  }
+  attended = true;
+  door.ended(a, e, millis(), homed);
+  door_say();
+  door_show();
 }
 
 static void op_run() {
@@ -889,8 +1044,13 @@ static void op_ready(Op op, const char *what) {
 static void inputs_poll() {
   static int btn = HIGH, last_enc = 0;
   static uint32_t btn_same = 0, btn_down = 0, enc_t = 0, ge_t = 0;
+  static bool stopper = false;  // this press stopped a move: its release asks for nothing
   uint32_t t = millis();
   int b = digitalRead(pin::BTN);
+  if (after_move) {
+    after_move = false;
+    btn = b, btn_same = t, stopper = b == LOW, btn_down = t;
+  }
   if (b == btn) {
     btn_same = t;
   } else if (t - btn_same >= 30) {
@@ -900,11 +1060,14 @@ static void inputs_poll() {
       say("button: pressed\n");
     } else {
       say("button: released after %lu ms\n", (unsigned long)(t - btn_down));
-      if (op_wait != Op::NONE) {
+      if (stopper) {
+        stopper = false;
+      } else if (op_wait != Op::NONE) {
         op_run();
-        btn = digitalRead(pin::BTN);  // a press that stopped the run is not a new event
-        btn_same = millis();
         return;
+      } else if (door_on && door_ready() && t - btn_down < 3000) {
+        door.press(t, homed, door_is_open());
+        door_say();
       }
     }
   }
@@ -949,6 +1112,7 @@ static void command(String line) {
     say("commands: status, i2c scan, acc, ge | ge mon on|off, enc | enc zero | enc mon on|off, led <r> <g> <b> (0-64) | led auto\n");
     say("  h2 pins | h2 begin | h2 probe | h2 reset | h2 boot | h2 bridge on|off | h2 log [n] | h2 mon on|off | h2 send <line>\n");
     say("  motor arm | motor pulse <a|b> <ms> [limit mA] (resistor load only) | motor jog <a|b> <duty %%> <ms> [max counts] [limit mA] (drive disengaged) \n");
+    say("  door | door on|off | door open|close | doorway\n");
     say("  pos | home <a|b> [speed] | measure [speed] | go <%% closed> [speed] | closed [mA] | learn | margin [open close] | start | cancel | limit [mA] | prof | prof clear (door button starts and stops moves), reboot\n");
   } else if (line == "i2c scan") {
     i2c_scan();
@@ -956,6 +1120,19 @@ static void command(String line) {
     acc_read();
   } else if (line == "ge") {
     ge_show(true);
+  } else if (line == "doorway") {
+    doorway_show();
+  } else if (line == "door") {
+    door_show();
+  } else if (line == "door on" || line == "door off") {
+    door_on = line == "door on";
+    prefs.putBool("door_on", door_on);
+    door_show();
+  } else if (line == "door open" || line == "door close") {
+    if (!door_on || !door_ready()) door_show();
+    else if (line == "door open") door.open(millis(), homed);
+    else door.close(millis());
+    door_say();
   } else if (line == "ge mon on" || line == "ge mon off") {
     ge_mon = line == "ge mon on";
     say("ge mon %s\n", ge_mon ? "on: one summary line a second" : "off");
@@ -1184,6 +1361,7 @@ static void net_begin() {
   WiFi.mode(WIFI_STA);
   WiFi.setHostname(HOSTNAME);
   WiFi.setAutoReconnect(true);
+  WiFi.setSleep(false);  // answers in milliseconds, not up to a second
   WiFi.begin(WIFI_SSID, WIFI_PSK);
 
   ArduinoOTA.setHostname(HOSTNAME);
@@ -1254,6 +1432,7 @@ void setup() {
   pinMode(pin::ENC_A, INPUT);  // 10k pull-ups on the board
   pinMode(pin::ENC_B, INPUT);
   enc_begin();
+  i2c_mutex = xSemaphoreCreateRecursiveMutex();
   prefs.begin("door", false);
   travel = prefs.getInt("travel", 0);
   door_closed = prefs.getInt("closed", 0);
@@ -1266,6 +1445,17 @@ void setup() {
   delay(100);
   say("\nwayzn-afterlife control board, bring-up firmware %s %s\n", __DATE__, __TIME__);
   led(0, 0, 16);
+  const esp_reset_reason_t why = esp_reset_reason();
+  door_on = prefs.getBool("door_on", false);
+  if (why != ESP_RST_POWERON && why != ESP_RST_BROWNOUT && rtc.magic == RTC_MAGIC && rtc.sum == rtc_sum()) {
+    if (rtc.bg_ok) dw.restore(rtc.bg, rtc.var);
+    if (rtc.pos_ok && travel) open_count = rtc.x + enc_count(), homed = true;
+    say("restarted (reason %d): %s, %s\n", (int)why, homed ? "position kept" : "position unknown",
+        rtc.bg_ok ? "doorway background kept" : "learning the doorway again");
+  } else {
+    memset(&rtc, 0, sizeof rtc);
+  }
+  xTaskCreate(doorway_task, "doorway", 8192, nullptr, 2, nullptr);
   net_begin();
   status();
 }
@@ -1276,5 +1466,7 @@ void loop() {
   poll_console();
   h2_poll();
   inputs_poll();
+  doorway_poll();
+  door_poll();
   delay(2);
 }
