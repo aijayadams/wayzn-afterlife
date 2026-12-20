@@ -529,6 +529,29 @@ static void tilt_read() {
 static bool ge_raw = false;
 static uint8_t raw_px[64];
 static volatile uint32_t raw_seq = 0;
+// Open/close recorder, in the ESP32 Add-on's format so its tools read it (../brain/tools/close_frames.py, test/data):
+// the last REC_N frames (15 s) stay in RAM, one byte per pixel ((C + 16) x 4). Each capture ships the 10 s before it and
+// every frame until the door has been closed, still and the doorway clear for 3 s (at most CAP_MAX_MS) to syslog as
+// `frame e=<capture> t=<ms from its start> ph=<phase> p=<position> o=<bit0 present, bit1 occupied> <base64 of 64 bytes>`.
+// A capture starts when the door moves, or when the doorway stops being clear while it is closed (with or without an
+// open): the frames behind every decision to open, and behind every open that didn't happen.
+static constexpr int REC_N = 150, REC_PRE = 100;
+static constexpr uint32_t CAP_MAX_MS = 20UL * 60 * 1000;
+struct RecFrame { uint8_t px[64]; uint32_t ms; int16_t p; char ph; uint8_t occ; };
+static RecFrame rec[REC_N];
+static volatile uint32_t rec_total = 0;  // frames recorded since boot (the doorway task writes, the loop reads)
+static volatile char rec_ph = '?';       // the door, as the recorder labels it: C closed, O open, o opening, c closing
+static volatile int16_t rec_p = 0;
+static portMUX_TYPE rec_mux = portMUX_INITIALIZER_UNLOCKED;
+static void rec_frame(const float px[64], bool present, bool occupied) {
+  RecFrame f;
+  for (int i = 0; i < 64; i++) f.px[i] = constrain((int)lroundf((px[i] + 16) * 4), 0, 255);
+  f.ms = millis(), f.p = rec_p, f.ph = rec_ph, f.occ = (present ? 1 : 0) | (occupied ? 2 : 0);
+  portENTER_CRITICAL(&rec_mux);
+  rec[rec_total % REC_N] = f;
+  rec_total = rec_total + 1;
+  portEXIT_CRITICAL(&rec_mux);
+}
 static volatile bool dw_relearn = false;
 static volatile bool dw_bg_fresh = false;  // dw_bg/dw_var hold a new background for the loop to keep
 static float dw_bg[64], dw_var[64];
@@ -543,6 +566,7 @@ static void doorway_task(void *) {
       dw.frame(px, millis(), dw_closed, dw_known, dw_still);
       for (int i = 0; i < 64; i++) raw_px[i] = constrain((int)lroundf(px[i] * 4), 0, 255);
       raw_seq = raw_seq + 1;
+      rec_frame(px, dw.last.present && !dw.warming, dw.last.occupied);
     }
     tilt_read();
     uint32_t now = millis();
@@ -564,9 +588,28 @@ static void doorway_show() {
       s.state, s.peak, s.peak_i < 0 ? 0 : s.peak_i / 8, s.peak_i < 0 ? 0 : s.peak_i % 8, s.score, s.residue,
       (unsigned long)s.relearns);
 }
+// Presence (what opens for a dog) as it starts and ends, with the most it reached: the record to tune it on.
+static void presence_poll() {
+  static bool on = false;
+  static uint32_t t0 = 0;
+  static float top_score = 0, top_peak = 0;
+  const DoorwaySnap s = doorway();
+  if (s.present && !on) {
+    on = true, t0 = millis(), top_score = s.score, top_peak = s.peak;
+    say("doorway: presence on (score %.2f, warmest pixel +%.2f C at row %d col %d)\n", s.score, s.peak,
+        s.peak_i < 0 ? 0 : s.peak_i / 8, s.peak_i < 0 ? 0 : s.peak_i % 8);
+  } else if (on && s.present) {
+    top_score = max(top_score, s.score), top_peak = max(top_peak, s.peak);
+  } else if (on) {
+    on = false;
+    say("doorway: presence off after %.1f s (highest score %.2f, warmest pixel up to +%.2f C)\n", (millis() - t0) / 1000.0f,
+        top_score, top_peak);
+  }
+}
 static void doorway_poll() {  // says it when it changes
   static const char *was = "";
   if (strcmp(doorway().state, was)) was = doorway().state, doorway_show();
+  presence_poll();
 }
 
 // ---------------------------------------------------------------- encoder (J5): PCNT, full quadrature (x4)
@@ -1294,8 +1337,63 @@ static void raw_show() {
   for (int i = 0; i < 64 && n < (int)sizeof b - 5; i++) n += snprintf(b + n, sizeof b - n, " %d", raw_px[i]);
   say("%s\n", b);
 }
+static uint32_t cap_boot = 0, cap_n = 0;  // captures are numbered <boot> * 1000 + n, so two never share a number
+static uint32_t cap_evt = 0, cap_t0 = 0, cap_quiet = 0, cap_next = 0, cap_sent = 0, cap_lost = 0;
+static bool cap_on = false;
+static void capture_start(const char *why) {
+  if (cap_on) return;  // a capture already running carries on through this
+  cap_on = true, cap_t0 = millis(), cap_quiet = 0, cap_sent = cap_lost = 0;
+  cap_evt = cap_boot * 1000 + (++cap_n % 1000);
+  const uint32_t n = rec_total;
+  cap_next = n > (uint32_t)REC_PRE ? n - REC_PRE : 0;
+  say("capture e=%lu started (%s)\n", (unsigned long)cap_evt, why);
+}
+// Called often: starts a capture when needed, ships some frames, and ends it once all is quiet.
+static void capture_poll(char dir) {
+  rec_ph = dir == 'a' ? 'o' : dir == 'b' ? 'c' : !homed ? '?' : door_is_closed() ? 'C' : 'O';
+  rec_p = homed ? constrain(pos_x() - door_closed, -32000, 32000) : 0;
+  const DoorwaySnap d = doorway();
+  static bool was_clear = true;
+  if (dir) capture_start(dir == 'a' ? "opening" : "closing");
+  else if (!d.clear && was_clear && d.reading && rec_ph == 'C') capture_start(d.present ? "presence" : "doorway not clear");
+  was_clear = d.clear || !d.reading;
+  if (!cap_on || !logq || !SYSLOG_HOST[0]) { cap_on = false; return; }
+  const uint32_t now = millis();
+  const bool quiet = !dir && rec_ph == 'C' && d.clear && !d.present;
+  cap_quiet = !quiet ? 0 : cap_quiet ? cap_quiet : now;
+  static const char *B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  for (int n = 0; n < 4 && cap_next < rec_total && uxQueueSpacesAvailable(logq) > 16; n++, cap_next++) {
+    if (rec_total - cap_next > (uint32_t)REC_N - 2) {  // fell behind: those frames are overwritten
+      const uint32_t to = rec_total - (REC_N - 2);
+      cap_lost += to - cap_next, cap_next = to;
+    }
+    RecFrame f;
+    portENTER_CRITICAL(&rec_mux);
+    f = rec[cap_next % REC_N];
+    portEXIT_CRITICAL(&rec_mux);
+    LogLine l;
+    int len = snprintf(l.s, sizeof l.s, "frame e=%lu t=%ld ph=%c p=%d o=%u ", (unsigned long)cap_evt, (long)(f.ms - cap_t0),
+                       f.ph, f.p, f.occ);
+    for (int k = 0; k < 64; k += 3) {
+      const uint32_t v = (uint32_t)f.px[k] << 16 | (k + 1 < 64 ? (uint32_t)f.px[k + 1] << 8 : 0) | (k + 2 < 64 ? f.px[k + 2] : 0);
+      l.s[len++] = B64[(v >> 18) & 63], l.s[len++] = B64[(v >> 12) & 63];
+      l.s[len++] = k + 1 < 64 ? B64[(v >> 6) & 63] : '=', l.s[len++] = k + 2 < 64 ? B64[v & 63] : '=';
+    }
+    l.s[len] = 0;
+    if (xQueueSend(logq, &l, 0) != pdTRUE) break;
+    cap_sent++;
+  }
+  const bool done = (cap_quiet && now - cap_quiet >= 3000) || now - cap_t0 > CAP_MAX_MS;
+  if (done && cap_next >= rec_total) {
+    say("capture e=%lu done: %lu frames sent, %lu lost%s\n", (unsigned long)cap_evt, (unsigned long)cap_sent,
+        (unsigned long)cap_lost, now - cap_t0 > CAP_MAX_MS ? " (20 min limit)" : "");
+    cap_on = false;
+  }
+}
 static const char *service_move(char dir, Ended *how) {
   raw_show();
+  capture_poll(dir);
+  presence_poll();
   led_refresh();
   const char *stop = api_commands(dir, how);
   if (!stop && dir == 'b' && !attended && !door_calibrating && homed && door.auto_open && doorway().present)
@@ -1311,6 +1409,7 @@ static void api_poll() {
   api_commands(0, nullptr);
   door_say();
   raw_show();
+  capture_poll(0);
   static uint32_t beat = 0;
   if (millis() - beat >= 30000) {  // the log's sign of life (an alert watches for its absence)
     beat = millis();
@@ -1774,6 +1873,12 @@ static void net_begin() {
   WiFi.setHostname(HOSTNAME);
   WiFi.setAutoReconnect(true);
   WiFi.setSleep(false);  // answers in milliseconds, not up to a second
+  // IPv6 too: a link-local address, and a global one from the router's advertisements, made from the MAC (EUI-64, so it
+  // stays the same while the network's prefix does). No DHCPv6 lease: the network stack can't take one.
+  WiFi.enableIPv6();
+  WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t) {
+    say("wifi: IPv6 %s, link-local %s\n", WiFi.globalIPv6().toString().c_str(), WiFi.linkLocalIPv6().toString().c_str());
+  }, ARDUINO_EVENT_WIFI_STA_GOT_IP6);
   WiFi.begin(WIFI_SSID, WIFI_PSK);
 
   ArduinoOTA.setHostname(HOSTNAME);
@@ -1850,6 +1955,8 @@ void setup() {
   enc_begin();
   i2c_mutex = xSemaphoreCreateRecursiveMutex();
   prefs.begin("door", false);
+  cap_boot = prefs.getUInt("boots", 0) + 1;  // once per start: no flash writes while the door moves
+  prefs.putUInt("boots", cap_boot);
   travel = prefs.getInt("travel", 0);
   door_closed = prefs.getInt("closed", 0);
   if (prefs.getBytesLength("learned") == sizeof learned) prefs.getBytes("learned", &learned, sizeof learned);

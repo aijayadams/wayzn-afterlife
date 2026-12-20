@@ -41,6 +41,14 @@ The light shows through the case. The first row that applies wins.
 | Steady red, dim | No Wi-Fi for over a minute. The button and the doorway sensor still work | Check the network |
 | Steady green, dim | All is well | |
 
+## Recordings of the doorway
+
+With `syslog_host` set, the board sends the thermal frames behind every decision to syslog, in the ESP32 Add-on's format:
+each time the door moves, and each time the doorway stops being clear while it is closed, from 10 seconds before until the
+door has been closed and the doorway clear for 3 seconds. The lines read `frame e=<capture> t=<ms> ph=<door> p=<position>
+o=<presence, occupied> <64 pixels>`. [`../brain/tools/close_frames.py`](../brain/tools/close_frames.py) turns them into
+files the detector tests replay. Presence is also logged as it starts and ends, with the highest score it reached.
+
 ## Swinging the arm up
 
 Swing the arm up off the panel to use the door by hand. After a second the board notices the angle, retracts the arm and

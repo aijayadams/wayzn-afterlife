@@ -25,6 +25,10 @@ Newest first. One entry per session: what was done, what was learned, links.
   Tried on the door (verified): lifted during an opening, it stopped, retracted 12,053 counts in 30 s and stayed there. But
   3 s after the arm came down, Home Assistant's own automation asked for a close. So now the board waits for a press of the
   button after the arm comes down (host-tested).
+- **The board records the doorway (verified).** Every move, and every time the doorway stops being clear while the door
+  is closed, ships its thermal frames to syslog in the ESP32 Add-on's format: 339 frames for one open and close, none lost,
+  read back by `close_frames.py`. The first false open (warmth from a person far away, 19:23) came before this, so it has
+  no frames; the next one will. It also answers over IPv6 now (an address made from its MAC).
 - **Every light colour and button press is now listed** in the [firmware README](../firmware/control/README.md#the-button).
 - **Control board in the door, panel off the drive: Grid-EYE, encoder, button and the real motor all work
   (verified).** New console commands `ge`, `enc`, `motor jog` and `seek` (the button starts and stops a run; replaced the same day, below). Both ends
