@@ -25,7 +25,7 @@ anything notable. Redact Firebase nonces, wKeys and session tokens before commit
 | 2026-12-19_control_speed-control.log | Control board console | In the door, panel off the drive: `measure 500`, `home b` after a restart, `go 50 800` | First moves with speed control |
 | 2026-12-19_control_panel-pillow.log | Control board console | In the door, panel on: `learn`, four free runs, then a pillow at 400 and 800 counts/s | `blocked` during `press home` is the panel meeting the frame |
 | 2026-12-19_control_ha-api.log | Control board console and the integration | Driven by the `wayzn` integration's own code over HTTP: open during a close, full close, stop, open | Run 1 meets a pillow; in run 2 two closes turn round for heat |
-| `2026-12-19_control_thermal-cycles.log` | Four openings to 7 in and closes with an empty doorway: every thermal frame (`F <ms> <counts from open> <64 pixels, °C x4>`) and every move. Each line starts with the time in seconds |
+| 2026-12-19_control_thermal-cycles.log | Control board console | In its case in the door, doorway empty: four openings to 7 in and closes through Home Assistant's API, with every thermal frame (`F <ms> <counts from open> <64 pixels, °C x4>`). Each line starts with the time in seconds | The moving panel changes the average view by less than 0.1 °C; no reversals |
 | 2026-12-19_control_door-logic.log | Control board console | In its case in the door, panel on: button, waiting for a clear doorway, reopening for heat, a pillow | The first close stops on the old rule; the gap at 17:35:17-21 is a console reconnect |
 
 **Before adding a capture here:** `captures/` is gitignored so raw logs never get committed by accident. Scrub a
