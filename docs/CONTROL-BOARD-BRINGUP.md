@@ -216,8 +216,8 @@ travel, the closed door and the normal current are stored.
   Assistant's auto-open switch. Host-tested only.
 - **Status light and button:** every colour and press is listed in the
   [firmware README](../firmware/control/README.md#the-button). The light shows through the closed case (verified).
-- **Swinging the arm up:** the accelerometer sees it, the arm retracts and stays stowed, and nothing moves it until it is
-  down again. Host-tested; not tried on the door yet.
+- **Swinging the arm up:** the accelerometer sees it, the arm retracts and stays stowed, and nothing extends it until it is
+  down again and the button is pressed. Stowing verified on the door; waiting for the button was added after that.
 
 ### Thread and Matter: a test light
 

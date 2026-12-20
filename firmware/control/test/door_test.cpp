@@ -116,17 +116,20 @@ static void logic() {
 
 static void stow() {
   puts("-- the arm");
-  { World w(true, false); w.d.auto_open = true; w.wait(1000); w.d.arm(w.t, true, true); CHECK(w.wait(100) == Act::STOW);
+  { World w(true, false); w.d.auto_open = true; w.wait(1000); w.d.arm(w.t, true); CHECK(w.wait(100) == Act::STOW);
     w.end(Act::STOW, Ended::DONE); w.dog(true); CHECK(w.wait(HOUR) == Act::NONE);  // no dog, button or command moves it
-    CHECK(!w.d.close(w.t, true)); w.d.open(w.t, true, true); CHECK(w.wait(HOUR) == Act::NONE);
+    CHECK(!w.d.close(w.t, true)); w.d.open(w.t, true, true); CHECK(w.d.stowed && w.wait(HOUR) == Act::NONE);
     w.press(); CHECK(w.wait(100) == Act::STOW); w.end(Act::STOW, Ended::USER); CHECK(w.wait(HOUR) == Act::NONE);
-    w.d.arm(w.t, false, true); w.in.open = true; w.dog(false); CHECK(w.wait(HOUR) == Act::NONE);  // held where it is
-    w.d.close(w.t, true); CHECK(w.wait(10000) == Act::CLOSE); }
-  { World w; w.d.arm(w.t, true, true); w.wait(100); w.end(Act::STOW, Ended::DONE); w.d.arm(w.t, false, true); w.d.close(w.t, true);
-    CHECK(w.wait(9900) == Act::NONE); CHECK(w.wait(4000) == Act::CLOSE); }  // hands first get clear
-  { World w; w.wait(5000); w.press(); w.wait(10000); w.d.arm(w.t, true, true); w.end(Act::CLOSE, Ended::REPLACED); CHECK(w.wait(100) == Act::STOW); }
-  { World w(false, false); w.d.begin(w.t, false); w.d.arm(w.t, true, false); CHECK(w.wait(100) == Act::STOW); w.in.known = false; w.end(Act::STOW, Ended::BLOCKED);
-    w.in.known = false; w.d.arm(w.t, false, false); CHECK(w.wait(20000) == Act::HOME && w.took >= 9900); }
+    w.d.arm(w.t, false); w.in.open = true; w.dog(false);                         // down: still nothing, whoever asks for a close
+    CHECK(w.d.stowed && !w.d.close(w.t, true)); CHECK(w.wait(HOUR) == Act::NONE);
+    w.press(); CHECK(!w.d.stowed && w.wait(HOUR) == Act::NONE);                  // in charge again, held where it is
+    w.press(); CHECK(w.wait(10000) == Act::CLOSE); }
+  { World w; w.d.arm(w.t, true); w.wait(100); w.end(Act::STOW, Ended::DONE); w.in.open = false; w.d.arm(w.t, false);
+    w.d.open(w.t, true, true); CHECK(!w.d.stowed && w.wait(100) == Act::OPEN); }  // an open also takes over
+  { World w; w.wait(5000); w.press(); w.wait(10000); w.d.arm(w.t, true); w.end(Act::CLOSE, Ended::REPLACED); CHECK(w.wait(100) == Act::STOW); }
+  { World w; w.d.arm(w.t, true); CHECK(w.wait(100) == Act::STOW); w.d.arm(w.t, false); w.end(Act::STOW, Ended::REPLACED); CHECK(w.wait(HOUR) == Act::NONE && w.d.stowed); }
+  { World w(false, false); w.d.begin(w.t, false); w.d.arm(w.t, true); CHECK(w.wait(100) == Act::STOW); w.end(Act::STOW, Ended::BLOCKED);
+    w.in.known = false; w.d.arm(w.t, false); CHECK(w.wait(HOUR) == Act::NONE); w.d.press(w.t, false, false); CHECK(w.wait(100) == Act::HOME); }
   { World w; int n = 0; w.wait(5000);  // Home Assistant asks again every minute against something solid
     for (; n < 30 && !*w.d.fault; n++) { w.d.close(w.t, true); if (w.wait(60000) != Act::CLOSE) break; w.end(Act::CLOSE, Ended::BLOCKED); w.wait(100); w.end(Act::OPEN, Ended::DONE); w.wait(60000); }
     CHECK(n == 3 && !strncmp(w.d.fault, "something", 9)); }

@@ -111,7 +111,7 @@ static bool door_seen = false, door_dog = false;
 static char door_pos[12] = "", door_main[14] = "";
 static bool led_rmt_ready = false;
 // The door's own signals, over everything else. The colours and what they mean: firmware/control/README.md, "The light".
-enum Light { L_NONE, L_WAITING, L_FAULT, L_STOWED, L_MOVING };
+enum Light { L_NONE, L_WAITING, L_FAULT, L_STOWED, L_MOVING, L_PRESS };
 static Light door_light = L_NONE;
 static bool door_on = false;  // it moves by itself (power-up), for the button, for dogs. Needs everything measured and learned
 static void led_out() {
@@ -123,9 +123,9 @@ static void led_out() {
   rmt_data_t d[24];
   uint8_t grb[3] = {led_rgb[1], led_rgb[0], led_rgb[2]};
   if (door_on && !led_manual) {
-    static const uint8_t c[][3] = {{0, 0, 0}, {48, 24, 0}, {48, 0, 0}, {16, 16, 16}, {48, 24, 0}};
+    static const uint8_t c[][3] = {{0, 0, 0}, {48, 24, 0}, {48, 0, 0}, {16, 16, 16}, {48, 24, 0}, {24, 24, 24}};
     const uint8_t *want = door_light ? c[door_light] : status_rgb;  // the real door's light, not the H2's test door's
-    const bool lit = (door_light != L_WAITING && door_light != L_FAULT) || millis() / 400 % 2;
+    const bool lit = (door_light != L_WAITING && door_light != L_FAULT && door_light != L_PRESS) || millis() / 400 % 2;
     for (int i = 0; i < 3; i++) grb[i] = lit ? want[i == 0 ? 1 : i == 1 ? 0 : 2] : 0;
   }
   for (int i = 0; i < 24; i++) {
@@ -1167,7 +1167,7 @@ static bool settings_apply(const char *body, String &err) {
 }
 
 static void door_show() {
-  if (door.stowed) say("door: the arm is swung up and stowed: nothing moves\n");
+  if (door.stowed) say("door: the arm %s\n", door.arm_up ? "is swung up and stowed: nothing moves" : "is down again: waiting for the button");
   say("door: %s, %s; auto-open %s; doorway %s%s%s%s%s\n", !door_ready() ? "not set up (measure, closed, learn)" : door_on ? "on" : "off",
       !homed ? "position unknown" : door_is_open() ? "open" : door_is_closed() ? "closed" : "partly open",
       door.auto_open ? "on" : "off", doorway().state, *door.fault ? "; FAULT: " : "", door.fault, door.hold ? "; held open" : "",
@@ -1183,7 +1183,7 @@ static void door_say() {
 // Answers what has come in. During a move (dir set), returns why it should stop, or null.
 static const char *api_commands(char dir, Ended *how) {
   const char *stop = nullptr;
-  static const char *const UP = "the arm is swung up, off the panel";
+  const char *const UP = door.arm_up ? "the arm is swung up, off the panel" : "the arm was swung up: press the door's button first";
   for (api::Request *q; (q = api::next());) {
     const uint32_t t = millis();
     const DoorwaySnap d = doorway();
@@ -1195,7 +1195,7 @@ static const char *api_commands(char dir, Ended *how) {
     switch (q->cmd) {
       case api::CMD_OPEN:
         if (!usable) { refuse("the door logic is off or not set up"); break; }
-        if (door.stowed) { refuse(UP); break; }
+        if (door.arm_up) { refuse(UP); break; }
         op_wait = Op::NONE;
         door.open(t, homed || (dir && !door_calibrating), true);
         if (dir && (dir == 'b' || door_calibrating || attended)) stop = "open asked for", *how = Ended::REPLACED;
@@ -1262,7 +1262,7 @@ static void api_publish(char dir) {
   if (door.stowed) st = "unknown";  // the panel is loose from the arm: where it is, nobody knows
   s.engaged = !door.stowed, s.can_stow = tilt.has_ref() && tilt_ok;
   strlcpy(s.state, st, sizeof s.state);
-  strlcpy(s.detail, door.stowed ? (dir ? "stowing" : "stowed") : door_calibrating ? "calibrating" : dir ? st : !homed ? "position-unknown" : door_is_closed() ? "closed"
+  strlcpy(s.detail, door.stowed ? (dir ? "stowing" : door.arm_up ? "stowed" : "press-button") : door_calibrating ? "calibrating" : dir ? st : !homed ? "position-unknown" : door_is_closed() ? "closed"
                     : door_is_open() ? "open" : "partly-open", sizeof s.detail);
   strlcpy(s.position, homed ? "known" : "unknown", sizeof s.position);
   strlcpy(s.fault, door.fault, sizeof s.fault);
@@ -1300,8 +1300,8 @@ static const char *service_move(char dir, Ended *how) {
   const char *stop = api_commands(dir, how);
   if (!stop && dir == 'b' && !attended && !door_calibrating && homed && door.auto_open && doorway().present)
     stop = "a dog wants out", *how = Ended::DOORWAY;
-  if (!attended && tilt.up != door.stowed) {
-    door.arm(millis(), tilt.up, homed);
+  if (!attended && tilt.up != door.arm_up) {
+    door.arm(millis(), tilt.up);
     stop = tilt.up ? "the arm was swung up" : "the arm came down", *how = Ended::REPLACED;
   }
   api_publish(dir);
@@ -1341,11 +1341,11 @@ static void door_poll() {
   }
   if (!door_on || !door_ready() || ota_active || op_wait != Op::NONE) { door_light = L_NONE; return; }
   if (!begun) begun = true, door.begin(millis(), homed);
-  door.arm(millis(), tilt.up, homed);
+  door.arm(millis(), tilt.up);
   DoorIn in;
   in.now = millis(), in.known = homed, in.open = door_is_open(), in.clear = doorway_ok(), in.present = doorway().present;
   Act a = door.next(in);
-  door_light = *door.fault ? L_FAULT : door.stowed ? L_STOWED : door.waiting_to_close() ? L_WAITING : L_NONE;
+  door_light = *door.fault ? L_FAULT : door.arm_up ? L_STOWED : door.stowed ? L_PRESS : door.waiting_to_close() ? L_WAITING : L_NONE;
   door_say();
   if (a == Act::NONE) return;
   static const char *const doing[] = {"", "finding the open end", "opening", "closing", "calibrating", "retracting the arm"};

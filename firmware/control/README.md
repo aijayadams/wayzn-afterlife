@@ -21,6 +21,7 @@ One button, on the front of the case. It acts when you let go.
 | The door is moving | It stops where it is, and stays there until somebody asks for something |
 | A close is waiting (light blinking amber) | The close is cancelled and the door stays open |
 | There is a fault (light blinking red) | The fault is cleared, and the door opens if it isn't open |
+| The arm is back down after being swung up (light blinking white) | The door is back in use. It doesn't move; the next press does that |
 | The arm is swung up (light steady white) | The arm retracts again, if it didn't get all the way |
 | Held for more than 3 seconds | Nothing |
 
@@ -32,6 +33,7 @@ The light shows through the case. The first row that applies wins.
 |---|---|---|
 | Blinking red, about once a second | A fault: the door stays open and won't close until it is cleared | Look at the doorway, then press the button |
 | Steady white, dim | The arm is swung up and stowed. The door ignores Home Assistant and dogs; move the panel by hand | Swing the arm back onto the panel when you want the door to work again |
+| Blinking white | The arm is back down and the board waits for you | Press the button once the arm is on the panel and your hands are clear |
 | Blinking amber | It wants to close and is waiting for a clear doorway | Step away, or press the button to keep it open |
 | Steady amber | The door is moving | |
 | Steady purple | New firmware is being installed | Leave it powered |
@@ -45,8 +47,8 @@ Swing the arm up off the panel to use the door by hand. After a second the board
 keeps it there. From then on nothing extends it: not Home Assistant, not a dog, not the button. Home Assistant shows
 "Arm engaged" off and the door as unknown, because with the arm off the panel the board can't know where the panel is.
 
-Swing it back down and the door works again 10 seconds later. It doesn't move by itself then: it waits until somebody
-presses the button or asks for a move in Home Assistant.
+Swing it back down onto the panel and press the button: the door is back in use. Until that press nothing moves, so an
+automation that closes the door can't start the arm while your hands are at it. (An open from Home Assistant works too.)
 
 The board has to know what "down" looks like once, after the case is mounted: with the arm on the panel, send `arm ref` on
 the console. Until then this feature is off. `arm` shows the angle.

@@ -8,8 +8,8 @@
 //   (opened from Home Assistant, or its last close met something).
 // - A close that meets heat opens again, and a requested one tries again once clear for hold_s. A close that meets
 //   something solid opens again and is held open until someone asks for a close.
-// - The arm swung up off the panel: retract it once and keep it there. Nothing moves it until it is down again; then
-//   the door stays put, held, until somebody asks.
+// - The arm swung up off the panel: retract it once and keep it there. Once it is down
+//   again it waits for the button (or an open): hands are at the arm, and Home Assistant may ask for a close by itself.
 // - 3 of those in 2 minutes (or 3 solid ones in 10: Home Assistant may ask again every minute), or 10 openings for a dog in 15: a fault. The door opens, stays open and won't close until
 //   the fault is cleared (Home Assistant, or a press of the button).
 // - A stop leaves the door where it is until asked again, or a dog newly arrives.
@@ -32,14 +32,15 @@ struct DoorIn {
 class DoorLogic {
  public:
   static constexpr uint32_t BOOT_MS = 5000, RETRY_MS = 10000, CLEAR_MS = 3000, PENDING_MS = 300000;
-  static constexpr uint32_t REVERSAL_MS = 120000, SOLID_MS = 600000, CYCLE_MS = 900000, SETTLE_MS = 10000;
+  static constexpr uint32_t REVERSAL_MS = 120000, SOLID_MS = 600000, CYCLE_MS = 900000;
   static constexpr int TRIES = 3, REVERSALS = 3, CYCLES = 10;
   // settings
   bool auto_open = false, auto_close = true;
   uint32_t hold_s = 15;
   // state, kept over a restart by main.cpp
   bool hold = false;
-  bool stowed = false;  // the arm is up: this board no longer moves the panel
+  bool stowed = false;  // the arm went up: this board doesn't move the panel until it is down and the button is pressed
+  bool arm_up = false;
   char fault[64] = "";
   const char *note = "";  // why, for the log
 
@@ -48,14 +49,14 @@ class DoorLogic {
     at = now + BOOT_MS, tries = 0, clear_since = open_since = now;
   }
   void open(uint32_t now, bool known, bool held) {  // somebody asked: also ends a waiting close
-    if (stowed) { note = "the arm is swung up: nothing to open"; return; }
-    close_want = stopped = false, hold = held;
+    if (arm_up) { note = "the arm is swung up: nothing to open"; return; }
+    stowed = close_want = stopped = false, hold = held;
     go_open(now, known);
     note = known ? "open asked for" : "open asked for, position unknown: finding the open end";
   }
   // false = refused, see note. Whether the sensor works is the caller's to check.
   bool close(uint32_t now, bool known) {
-    if (stowed) { note = "the arm is swung up"; return false; }
+    if (stowed) { note = arm_up ? "the arm is swung up" : "the arm was swung up: press the button first"; return false; }
     if (*fault) { note = "a fault is latched: clear it first"; return false; }
     hold = stopped = false;
     if (want == Act::OPEN) want = Act::NONE;  // an open waiting for its next try
@@ -69,7 +70,12 @@ class DoorLogic {
     note = "calibrating";
   }
   void press(uint32_t now, bool known, bool is_open) {
-    if (stowed) { want = Act::STOW, at = now, note = "arm swung up: retracting it again"; return; }
+    if (arm_up) { want = Act::STOW, at = now, note = "arm swung up: retracting it again"; return; }
+    if (stowed) {  // only takes over again: the next press moves the door
+      stowed = false, hold = true, want = known ? Act::NONE : Act::HOME, at = now;
+      note = "arm back on the panel: in charge again, staying put until asked";
+      return;
+    }
     if (*fault) {
       clear_fault();
       if (!known || !is_open) open(now, known, false);
@@ -85,12 +91,11 @@ class DoorLogic {
     }
   }
   // The arm went up or came down.
-  void arm(uint32_t now, bool up, bool known) {
-    if (up == stowed) return;
-    stowed = up, close_want = stopped = false, hold = true, tries = 0;
-    want = up ? Act::STOW : known ? Act::NONE : Act::HOME;
-    at = up ? now : now + SETTLE_MS, settled = now + SETTLE_MS, settling = !up;
-    note = up ? "arm swung up: retracting it and keeping it there" : "arm down again: staying put until asked";
+  void arm(uint32_t now, bool up) {
+    if (up == arm_up) return;
+    arm_up = up, stowed = true, close_want = stopped = false, hold = true, tries = 0;
+    want = up ? Act::STOW : Act::NONE, at = now;
+    note = up ? "arm swung up: retracting it and keeping it there" : "arm down again: press the button to use the door";
   }
   void clear_fault() { fault[0] = 0, n_rev = n_sol = n_cyc = 0, tries = 0; }
   bool waiting_to_close() const { return close_want; }
@@ -107,10 +112,6 @@ class DoorLogic {
       if (want != Act::STOW) return Act::NONE;
       want = Act::NONE;
       return Act::STOW;
-    }
-    if (settling) {  // hands are still at the arm
-      if ((int32_t)(now - settled) < 0) return Act::NONE;
-      settling = false;
     }
     if (arrived) stopped = false;
     if (auto_open && in.present && !in.open && !stopped) {
@@ -199,8 +200,7 @@ class DoorLogic {
   }
   Act want = Act::NONE;
   uint32_t at = 0, asked = 0, clear_since = 0, open_since = 0, need = CLEAR_MS;
-  uint32_t rev[REVERSALS] = {}, sol[REVERSALS] = {}, cyc[CYCLES] = {}, settled = 0;
+  uint32_t rev[REVERSALS] = {}, sol[REVERSALS] = {}, cyc[CYCLES] = {};
   int tries = 0, n_rev = 0, n_sol = 0, n_cyc = 0;
-  bool settling = false;
   bool close_want = false, stopped = false, was_present = false, closing_auto = false, cal_close = false;
 };

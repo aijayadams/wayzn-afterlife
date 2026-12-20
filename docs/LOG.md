@@ -22,7 +22,9 @@ Newest first. One entry per session: what was done, what was learned, links.
   ([recording](../captures/2026-12-19_control_thermal-cycles.log)). The reversals earlier in the day, at 0.57 and 0.70 °C, were
   therefore probably somebody nearby (inferred); Phase A had the same kind.
 - **Swinging the arm up stows it.** The board retracts the arm and ignores commands and dogs until it is down again.
-  Host-tested; to be tried on the door.
+  Tried on the door (verified): lifted during an opening, it stopped, retracted 12,053 counts in 30 s and stayed there. But
+  3 s after the arm came down, Home Assistant's own automation asked for a close. So now the board waits for a press of the
+  button after the arm comes down (host-tested).
 - **Every light colour and button press is now listed** in the [firmware README](../firmware/control/README.md#the-button).
 - **Control board in the door, panel off the drive: Grid-EYE, encoder, button and the real motor all work
   (verified).** New console commands `ge`, `enc`, `motor jog` and `seek` (the button starts and stops a run; replaced the same day, below). Both ends
