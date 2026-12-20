@@ -683,7 +683,8 @@ static void pos_show() {
 
 // Current limit for "something in the way" (smoothed), set with "limit" and kept in flash. Then the current seen along
 // the travel, per direction: what "normal" looks like. Recorded only (since boot or "prof clear"); not used to stop yet.
-static int limit_ma = 700;
+static int limit_ma = 850;  // the most any move may draw: past this something is wrong, however stiff the door
+static constexpr int UNLEARNED_CLOSE_MA = 700;  // closing with no learned normal to compare with (home b, learn, closed)
 static constexpr int LIMIT_MIN = 300, LIMIT_MAX = 900, PROF_N = 32;
 struct ProfSlot { float sum; uint32_t n; uint16_t top; };
 static int press_ma = 600;  // how firmly the panel is pressed home at the closed end, set by "closed <mA>"
@@ -704,11 +705,13 @@ static void prof_show() {
 }
 
 // The learned normal: average current per slot, direction and speed (400 and 800), from "learn", kept in flash. A move
-// that draws margin_ma more than normal for its place, direction and speed is blocked.
+// whose current rises margin_ma above that, after allowing for a door that is stiffer all the way, is blocked.
 struct Learned { uint32_t magic; uint16_t ma[2][2][PROF_N]; };  // [speed][direction][slot]; 0 = not seen
 static constexpr uint32_t LEARNED_MAGIC = 0x4C524E31;
 static Learned learned = {};
-static int margin_ma[2] = {180, 120};  // opening, closing
+static int margin_ma[2] = {150, 90};  // opening, closing: a rise above the move's own baseline (LoadWatch in motion.h)
+// The last 15 mm of a close: the panel slows down and meets the seal, which looked like a 124 mA rise (2026-12-19).
+static constexpr int FRAME_NEAR = 450, FRAME_EXTRA_MA = 70;
 static void learn_take(int speed_i) {
   for (int d = 0; d < 2; d++)
     for (int i = 0; i < PROF_N; i++) learned.ma[speed_i][d][i] = prof[d][i].n ? prof[d][i].sum / prof[d][i].n : 0;
@@ -743,7 +746,7 @@ static bool attended = true;  // a console move: it stops if the console goes si
 static LegResult run_leg(const char *name, char dir, int goal, float speed, int limit = 0, bool use_learned = false,
                          bool watch = true) {
   watch = watch && dir == 'b';
-  if (!limit) limit = limit_ma;
+  if (!limit) limit = dir == 'b' && !use_learned ? min(limit_ma, UNLEARNED_CLOSE_MA) : limit_ma;
   LegResult r = {Leg::RUNNING, true, 0, Ended::FAILED};
   float vm = vm_volts();
   if (ota_active || !enc_unit || (attended && (!client_auth || !client.connected())) || vm < 9.0f || !digitalRead(pin::DRV_NFAULT)) {
@@ -764,7 +767,7 @@ static LegResult run_leg(const char *name, char dir, int goal, float speed, int 
   LegConfig cfg;
   cfg.speed = speed;
   cfg.limit_ma = limit;
-  cfg.fast_ma = max(850, limit + 300);  // single readings swing far above the average
+  cfg.fast_ma = constrain(limit + 300, 850, 1050);  // under the driver's own 1.10 A cap.  // single readings swing far above the average
   LegControl ctl(cfg, goal);
   const int sign = dir == 'a' ? 1 : -1, c0 = enc_count();
   const uint32_t max_ms = goal * 1500.0f / speed + 4000;
@@ -803,8 +806,10 @@ static LegResult run_leg(const char *name, char dir, int goal, float speed, int 
     int moved = (enc_count() - c0) * sign;
     if (moved < -20) { stop = "moving the wrong way"; break; }
     float normal = use_learned ? normal_ma(dir, pos_x(), ctl.want) : 0;
-    r.end = ctl.step(micros(), moved, ma, normal, margin_ma[dir == 'b']);
-    if (r.end == Leg::BLOCKED) say("  blocked at %d counts from open: %.0f mA, normal here %.0f\n", pos_x(), ctl.smooth_ma, normal);
+    int margin = margin_ma[dir == 'b'] + (dir == 'b' && door_closed && pos_x() > door_closed - FRAME_NEAR ? FRAME_EXTRA_MA : 0);
+    r.end = ctl.step(micros(), moved, ma, normal, margin);
+    if (r.end == Leg::BLOCKED) say("  blocked at %d counts from open: %.0f mA; learned normal here %.0f, this move's baseline %+.0f\n", pos_x(),
+                                   ctl.smooth_ma, normal, ctl.load.extra);
     ledcWrite(pin::DRV_EN, (uint32_t)(1023 * ctl.duty / 100));
     if (r.end != Leg::RUNNING) break;
     peak = max(peak, ma);
@@ -830,6 +835,7 @@ static LegResult run_leg(const char *name, char dir, int goal, float speed, int 
   say("%s: %s %d counts in %.1f s, %s%s; %+d after the stop, %.0f mA at the stop, peak %.0f mA\n", name,
       dir == 'a' ? "opened" : "closed", r.moved, took / 1000.0f, stop ? "STOPPED: " : "", stop ? stop : ctl.why,
       (enc_count() - c1) * sign, ctl.smooth_ma, peak);
+  if (use_learned) say("  against the learned normal: baseline %+.0f mA, highest rise above it %.0f mA\n", ctl.load.extra, ctl.load.top);
   return r;
 }
 
@@ -1258,7 +1264,7 @@ static void command(String line) {
       margin_ma[0] = constrain(o, 50, 400), margin_ma[1] = constrain(c, 50, 400);
       prefs.putInt("margin_a", margin_ma[0]), prefs.putInt("margin_b", margin_ma[1]);
     }
-    say("margin above normal: opening %d mA, closing %d mA; %s\n", margin_ma[0], margin_ma[1],
+    say("allowed rise above the move's baseline: opening %d mA, closing %d mA; %s\n", margin_ma[0], margin_ma[1],
         learned.magic == LEARNED_MAGIC ? "normal is learned" : "normal is NOT learned, only the fixed limit applies");
   } else if (line.startsWith("closed")) {
     int v = 0;

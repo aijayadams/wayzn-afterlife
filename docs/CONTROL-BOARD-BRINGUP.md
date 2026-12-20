@@ -206,9 +206,11 @@ travel, the closed door and the normal current are stored.
 
 - **Power-up:** touches the open end at 400 counts/s to find its position, so a power cut ends with the door open. After a
   software restart the position is kept instead (a screw drive can't be pushed). Both verified.
-- **Button:** opens, or closes once the doorway has been clear for 3 s; a press during a move stops it. Host-tested only.
+- **Button:** opens, or closes once the doorway has been clear for 3 s (verified); a press during a move stops it.
 - **Doorway:** no closing while it's warm, while the sensor warms up (90 s after a power cut) or if it stops answering.
-  If that happens during a close, the door opens fully again and stays open. Host-tested only.
+  If that happens during a close, the door opens fully again and stays open. Waiting is verified; reopening is host-tested only.
+- **Something in the way:** a rise of 90 mA above what this move has been taking opens it again; a door that is just
+  stiffer does not ([lab log](LOG.md)).
 - **It doesn't open for a dog by itself yet.**
 
 ### Thread and Matter: a test light

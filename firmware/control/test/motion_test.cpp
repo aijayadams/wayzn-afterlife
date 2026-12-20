@@ -1,4 +1,5 @@
 // Host test: c++ -std=c++17 -O2 -Wall -I src test/motion_test.cpp -o /tmp/motion_test && /tmp/motion_test
+#include "loads.h"
 #include "motion.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -51,7 +52,39 @@ static void check(const char *name, const Out &o, bool ok) {
          n[(int)o.s], o.pos, o.t, o.vmax, o.dmax, o.why);
   bad += !ok;
 }
+// A recorded run through LoadWatch, with add mA of extra drag. Returns the count where it said "blocked", or -1.
+static int replay(const LoadRun &r, float margin, float add = 0, float *extra = nullptr) {
+  LoadWatch w;
+  const float dt = 0.0012f;
+  int i = 0;
+  for (float t = 1.0f; t < r.p[r.n - 1].t; t += dt) {
+    while (i + 2 < r.n && r.p[i + 1].t < t) i++;
+    const LoadPoint &a = r.p[i], &b = r.p[i + 1];
+    float f = (t - a.t) / fmaxf(b.t - a.t, 0.01f), moved = a.moved + (b.moved - a.moved) * f;
+    float x = r.dir ? 45 + moved : 13270 - moved, s = fmaxf(0, fminf(30.99f, x * 32 / 13558 - 0.5f));
+    const float *n = kMorning[r.speed_i][r.dir];
+    if (w.blocked(dt, moved, a.ma + (b.ma - a.ma) * f + add, n[(int)s] + (n[(int)s + 1] - n[(int)s]) * (s - (int)s), margin + (r.dir && x > 13424 - 450 ? 70 : 0))) return moved;
+    if (extra) *extra = w.extra;
+  }
+  return -1;
+}
+static void recorded() {
+  for (const LoadRun &r : kRuns)
+    for (float add : {-40.0f, 0.0f, 80.0f}) {  // an easier or a stiffer door: neither may matter
+      float extra = 0;
+      int at = replay(r, r.dir ? 90 : 150, add, &extra);
+      bool ok = r.blocked ? at > 0 : at < 0;
+      printf("%-4s recorded: %-28s %+3.0f mA  %s %d of %d (baseline %+.0f mA)\n", ok ? "ok" : "FAIL", r.name, add,
+             at < 0 ? "ran through" : "blocked at", at, r.p[r.n - 1].moved, extra);
+      bad += !ok;
+    }
+  // far out of order, not just stiff: stops even though the extra load is steady
+  int at = replay(kRuns[2], 90, 300);
+  printf("%-4s recorded: +300 mA all the way: blocked at %d\n", at > 0 ? "ok" : "FAIL", at);
+  bad += at <= 0;
+}
 int main() {
+  recorded();
   Out o;
   for (int g : {100, 1000, 6000, 13500}) {
     o = run({}, g);
@@ -75,18 +108,18 @@ int main() {
     check("panel, solid obstruction, 700 mA", o, o.s == Leg::BLOCKED && o.t < 5); }
   // The learned normal, learned the way the door does it: the average over a free run.
   LegConfig p;
-  p.limit_ma = 700, p.fast_ma = 1000;
+  p.limit_ma = 850, p.fast_ma = 1050;
   Sim panel;
   panel.drag_from = 0, panel.drag_ma = 100;
   float n = run(panel, 13000, p).normal;
   printf("     simulated panel: normal %.0f mA\n", n);
-  o = run(panel, 13000, p, n, 120);
+  o = run(panel, 13000, p, n, 90);
   check("learned: free run", o, o.s == Leg::ARRIVED);
-  { Sim m = panel; m.wall_at = 3000; o = run(m, 6000, p, n, 120);
+  { Sim m = panel; m.wall_at = 3000; o = run(m, 6000, p, n, 90);
     check("learned: solid obstruction", o, o.s == Leg::BLOCKED && o.pos > 2990 && o.pos < 3005); }
-  { Sim m = panel; m.push_from = 3000, m.push_ma = 80; o = run(m, 9000, p);
+  { Sim m = panel; m.push_from = 3000, m.push_ma = 110; o = run(m, 9000, p);
     check("soft push, fixed limit misses it", o, o.s == Leg::ARRIVED);
-    o = run(m, 9000, p, n, 120);
+    o = run(m, 9000, p, n, 90);
     check("learned: soft push", o, o.s == Leg::BLOCKED && o.pos > 2990 && o.pos < 3300); }
   { LegConfig c; c.speed = 250; Sim m; m.end_at = 200; o = run(m, 400, c); check("slow touch of an end", o, o.s == Leg::END); }
   printf(bad ? "%d FAILED\n" : "all passed\n", bad);

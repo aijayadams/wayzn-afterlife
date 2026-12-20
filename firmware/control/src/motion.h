@@ -19,12 +19,38 @@ struct LegConfig {
 
 enum class Leg { RUNNING, ARRIVED, END, BLOCKED };
 
+// Something in the way, or just a stiffer door? Both draw more current than the learned normal. A stiffer door does
+// so from the start and all the way, so each move first takes that extra as its own baseline; something in the way shows
+// as a rise above it. A soft pillow's push builds over 2-4 s (measured), so the baseline may rise only slowly with
+// distance, and never by more than MAX_EXTRA_MA in all: beyond that the door is out of order, not just stiff.
+class LoadWatch {
+ public:
+  static constexpr float SETTLE_S = 0.5f, RISE_PER_COUNT = 0.005f, MAX_EXTRA_MA = 150;
+  float top = 0;    // the largest rise above the baseline so far, mA
+  float extra = 0;  // the baseline: how much more than the learned normal this move takes, mA
+  // Call once up to speed. True = something is in the way.
+  bool blocked(float dt, int moved, float ma, float normal, float margin) {
+    float d = ma - normal;
+    if (t < SETTLE_S) extra = t == 0 ? d : extra + (d - extra) * dt / (0.15f + dt);
+    else if (d < extra) extra += (d - extra) * dt / (1.0f + dt);
+    else extra = fminf(d, extra + RISE_PER_COUNT * (moved - last));
+    extra = fminf(extra, MAX_EXTRA_MA);
+    t += dt, last = moved;
+    if (t >= SETTLE_S) top = fmaxf(top, d - extra);
+    return d > extra + margin;
+  }
+
+ private:
+  float t = 0;
+  int last = 0;
+};
+
 class LegControl {
  public:
   LegControl(const LegConfig &c, int goal) : cfg(c), goal(goal) {}
 
   // Call about every millisecond. moved: counts so far; ma: motor current. Sets duty (%).
-  // normal_ma: what this stretch usually takes at this speed (0 = not known); margin_ma above it means "blocked".
+  // normal_ma: what this stretch usually takes at this speed (0 = not known); margin_ma: see LoadWatch.
   Leg step(uint32_t us, int moved, float ma, float normal_ma = 0, float margin_ma = 0) {
     if (!started) {
       started = true;
@@ -53,8 +79,8 @@ class LegControl {
       // Speeding up takes extra current: allow it until 0.25 s after reaching speed.
       float limit = cfg.limit_ma + (cruise_s < 0.25f ? START_EXTRA_MA : 0);
       if (smooth_ma > limit) return finish(Leg::BLOCKED, "current over the limit");
-      if (normal_ma > 0 && cruise_s >= 0.25f && smooth_ma > normal_ma + margin_ma)
-        return finish(Leg::BLOCKED, "more current than normal here");
+      if (normal_ma > 0 && cruise_s >= 0.25f && load.blocked(dt, moved, smooth_ma, normal_ma, margin_ma))
+        return finish(Leg::BLOCKED, "current rose above this move's normal");
       slow_s = speed < 0.5f * want && smooth_ma >= END_MA ? slow_s + dt : 0;
       if (slow_s >= 0.15f) return finish(Leg::BLOCKED, "much slower than asked");
     }
@@ -71,6 +97,7 @@ class LegControl {
 
   float duty = 0, speed = 0, want = 0, smooth_ma = 0;
   const char *why = "";
+  LoadWatch load;
 
  private:
   static constexpr int STOP_SHORT = 4;  // it coasts a few counts at creep speed

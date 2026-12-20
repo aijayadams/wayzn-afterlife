@@ -45,9 +45,18 @@ Newest first. One entry per session: what was done, what was learned, links.
 - **First door logic, in `firmware/control` only.** The doorway sensor (exact copies of Phase A's detector, which pass
   Phase A's camera-labelled recordings), power-up homing at the open end, and the button. Verified on the door, board in
   its case: it finds the open end by itself when its position is unknown, and keeps its position over a software
-  restart. Host-tested only so far: closing from the button, waiting for a clear doorway, and reopening for heat.
+  restart. Reopening for heat is host-tested only.
 - **Arriving at the open end can look like an obstruction (verified, once):** a 1,050 mA peak while the average current
   was already falling. `home` now pushes once more, slowly, before it believes that; not seen again yet, so untested.
+- **A stiffer door is not an obstruction (verified).** Mounted in its case, the door drew about 60 mA more closing and 50
+  more opening along its whole length, and the first button close stopped after 1 s (536 mA; the old rule allowed 529).
+  Each move now takes that steady extra as its own baseline and stops on a *rise* above it: 90 mA closing (160 in the
+  last 15 mm, where the panel meets its seal), 150 opening. The overall limit went from 700 to 850 mA; closing without
+  a learned normal keeps 700. Replaying today's recordings, both pillows still stop it and a door 80 mA stiffer again
+  runs free (host-tested). On the door: one full close from the door logic at 800, highest rise 54 mA, no false stop.
+  Not tried since the change: a real pillow. Something leaning on the panel from the very start of a move counts as
+  stiffness, up to 150 mA.
+- **Closing waits for a clear doorway (verified):** it held for 67 s on a warm patch, then closed 3 s after that cleared.
 - Wi-Fi power saving is off: ping went from 251 ms average (1,115 worst) to 41 (125). A 4.5 s silence before that
   had stopped a console move part-way, as designed.
 - Not done: auto-open for a dog, closing again afterwards, the cycling alert, the API, a blocked opening, how the learned normal drifts over days.
