@@ -5,6 +5,29 @@ mDNS service `_wayzn-brain._tcp`, host `wayzn-esp.local`. Every request needs
 `Authorization: Bearer <api_token>` (from `secrets.ini` at the top of the repo, gitignored);
 otherwise `401`.
 
+## Phase B: the same API on our own control board
+
+The [control board firmware](../firmware/control/) serves this same API, field for field, so the `wayzn` integration and
+the web page drive either board. This document stays the contract for both: change them together, and keep new fields
+additive. The board's host is `wayzn-control.local`. What differs there, because it drives the motor itself:
+
+| | On the control board |
+|---|---|
+| `p` | 0 = closed, negative towards open (fully open is about -13,400) |
+| `position` | `known` or `unknown`, never `inferred`. After a power cut it touches the open end and knows again |
+| `POST /api/close` with the position unknown | Finds the open end first, then closes |
+| `POST /api/calibrate` | Finds the open end and the closed door again and learns the normal current: about 3 minutes, two full closes and opens, then closes. Refused as in Phase A |
+| `open_percent`, `open_inches`, `open_counts` | Up to fully open (100 %), which is also the default |
+| `last_move_effort` | How close the move came to "something in the way": the highest rise in current, in % of the rise that would have stopped it. 100 = it stopped. `effort_current` and `effort_limit` are the mA at that moment and the mA that would have stopped it |
+| `expected_travel` | Checked by a calibration started from Home Assistant: a closed position more than 2 % off is not saved |
+| `stall_allowance` | Stored and reported, not used |
+| `closed_end_drift`, `closed_end_limit` | Always 0 and false |
+| A close that meets heat | Opens again; if it was asked for, it tries again once the doorway has been clear for `hold_s`, within the same 5 minutes |
+| A close that meets something solid | Opens again and sets `hold`: it stays open until somebody asks for a close |
+| Stopped partway | `open` with `detail` `partly-open` if the gap is over 15 % of the travel, else `unknown` |
+| `fault` | Could not open after 3 tries; 3 reversals in 2 minutes; 10 openings for a dog in 15 minutes. A press of the door's button clears it too |
+| `status_age_ms` | Time since the door's control loop last reported (normally under 0.2 s) |
+
 ## From a web page
 
 **[aijayadams.github.io/wayzn-afterlife/door](https://aijayadams.github.io/wayzn-afterlife/door/)** is a control page

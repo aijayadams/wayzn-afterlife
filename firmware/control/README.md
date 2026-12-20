@@ -5,8 +5,9 @@
 ESP32 added to Wayzn's existing board, see [../brain](../brain/) ([which is which](../README.md)).
 
 For now it is bring-up firmware with the first door logic: Wi-Fi, OTA updates, a network console, hardware
-checks, finding its position after a power-up, the door button, and not closing on a warm doorway. It
-doesn't open for a dog by itself yet. The door logic is off until `door on`. The commands, every check and its result are in
+checks, finding its position after a power-up, the door button, not closing on a warm doorway, and the
+same local API as Phase A ([docs/API.md](../../docs/API.md)), so the `wayzn` Home Assistant integration drives
+it. The door logic is off until `door on`, and opening for a dog until `door auto on`. The commands, every check and its result are in
 [docs/CONTROL-BOARD-BRINGUP.md](../../docs/CONTROL-BOARD-BRINGUP.md).
 
 Before flashing, run the host tests (from this folder): the motion against a simulated drive, the door logic, and Phase

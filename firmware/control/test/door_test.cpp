@@ -1,64 +1,116 @@
 // Host test: c++ -std=c++17 -O2 -Wall -I src test/door_test.cpp -o /tmp/door_test && /tmp/door_test
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 #include <random>
 #include "door.h"
 #include "doorway.h"
 
 static int bad = 0;
-#define CHECK(c) do { bool k = (c); printf("%-4s %s\n", k ? "ok" : "FAIL", #c); bad += !k; } while (0)
+static void check(bool ok, const char *what, int line) {
+  printf("%-4s %d: %s\n", ok ? "ok" : "FAIL", line, what);
+  bad += !ok;
+}
+#define CHECK(c) check(c, #c, __LINE__)
 
-struct World {  // runs next() every 10 ms until it asks for a move or ms have passed
+struct World {  // the door as main.cpp sees it; next() every 10 ms until it asks for a move or ms have passed
   DoorLogic d;
-  uint32_t t = 0xFFFFF000u;  // millis() wraps
-  bool known = true, clear = true;
+  DoorIn in;
   uint32_t took = 0;
+  World(bool known = true, bool open = true) { in.now = 0xFFFFF000u, in.known = known, in.open = open; }  // millis() wraps
+  uint32_t &t = in.now;
   Act wait(uint32_t ms) {
     for (took = 0; took < ms; took += 10, t += 10) {
-      Act a = d.next(t, known, clear);
+      Act a = d.next(in);
       if (a != Act::NONE) return a;
     }
     return Act::NONE;
   }
-  void end(Act a, Ended e) { d.ended(a, e, t, known); }
+  void end(Act a, Ended e, bool moved = true) {
+    if (e == Ended::DONE && a != Act::CLOSE) in.known = in.open = true;
+    if (moved && a == Act::CLOSE) in.open = false;
+    t += moved ? 5000 : 10;
+    d.ended(a, e, t, in.known, moved);
+  }
+  void press() { d.press(t, in.known, in.open); }
+  void dog(bool b) { in.present = b, in.clear = !b; }
 };
+static const uint32_t HOUR = 3600000;
 
 static void logic() {
   puts("-- power-up");
-  { World w; w.known = false, w.clear = false; w.d.begin(w.t, false);
+  { World w(false, false); w.in.clear = false; w.d.begin(w.t, false);
     CHECK(w.wait(60000) == Act::HOME && w.took >= 5000 && w.took < 5100);  // opening doesn't wait for the sensor
-    w.known = true; w.end(Act::HOME, Ended::DONE);
-    CHECK(w.wait(600000) == Act::NONE); }
-  { World w; w.d.begin(w.t, true); CHECK(w.wait(600000) == Act::NONE); }
-  { World w; w.known = false; w.d.begin(w.t, false);
+    w.end(Act::HOME, Ended::DONE); w.in.clear = true;
+    CHECK(w.wait(HOUR) == Act::NONE); }
+  { World w; w.d.begin(w.t, true); CHECK(w.wait(HOUR) == Act::NONE); }
+  { World w(false, false); w.d.begin(w.t, false);
     int n = 0;
     while (w.wait(60000) == Act::HOME) n++, w.end(Act::HOME, Ended::BLOCKED);
-    CHECK(n == 3 && w.d.fault);
-    w.d.press(w.t, false, false);
-    CHECK(w.wait(1000) == Act::HOME && !w.d.fault); }
-  { World w; w.known = false; w.d.begin(w.t, false); w.wait(6000); w.end(Act::HOME, Ended::USER);
-    CHECK(w.wait(600000) == Act::NONE); }
+    CHECK(n == 3 && !strcmp(w.d.fault, "could not open"));
+    CHECK(!w.d.close(w.t, false));
+    w.d.open(w.t, false, true); CHECK(w.wait(1000) == Act::HOME);  // an open is never refused
+    w.end(Act::HOME, Ended::DONE);
+    w.press(); CHECK(!*w.d.fault && w.wait(HOUR) == Act::NONE); }
   puts("-- button");
-  { World w; w.d.press(w.t, true, false); CHECK(w.wait(1000) == Act::OPEN); }
-  { World w; w.d.press(w.t, true, true); CHECK(w.wait(10000) == Act::CLOSE && w.took >= 3000 && w.took < 3100); }
-  { World w; w.clear = false; w.d.press(w.t, true, true); CHECK(w.wait(20000) == Act::NONE);
-    w.clear = true; CHECK(w.wait(2900) == Act::NONE);
-    w.clear = false; CHECK(w.wait(1000) == Act::NONE);  // one more look restarts the 3 s
-    w.clear = true; CHECK(w.wait(2900) == Act::NONE); CHECK(w.wait(200) == Act::CLOSE); }
-  { World w; w.clear = false; w.d.press(w.t, true, true); CHECK(w.wait(301000) == Act::NONE); w.clear = true;
-    CHECK(w.wait(600000) == Act::NONE); }
-  { World w; w.d.press(w.t, true, true); w.wait(1000); w.d.press(w.t, true, true); CHECK(w.wait(600000) == Act::NONE); }
-  { World w; w.d.press(w.t, true, true); w.wait(1000); w.known = false; CHECK(w.wait(600000) == Act::NONE); }
+  { World w(true, false); w.press(); CHECK(w.wait(1000) == Act::OPEN); }
+  { World w; w.wait(5000); w.press(); CHECK(w.wait(10000) == Act::CLOSE); w.end(Act::CLOSE, Ended::DONE); CHECK(w.wait(HOUR) == Act::NONE); }
+  { World w; w.in.clear = false; w.press(); CHECK(w.wait(20000) == Act::NONE);
+    w.in.clear = true; CHECK(w.wait(2900) == Act::NONE);
+    w.in.clear = false; CHECK(w.wait(1000) == Act::NONE);  // one more look restarts the 3 s
+    w.in.clear = true; CHECK(w.wait(2900) == Act::NONE); CHECK(w.wait(200) == Act::CLOSE); }
+  { World w; w.in.clear = false; w.press(); CHECK(w.wait(301000) == Act::NONE); w.in.clear = true; CHECK(w.wait(HOUR) == Act::NONE); }
+  { World w; w.in.clear = false; w.press(); w.wait(1000); w.press(); w.in.clear = true; CHECK(w.wait(HOUR) == Act::NONE); }
   puts("-- a close that ends early");
-  for (Ended e : {Ended::DOORWAY, Ended::BLOCKED, Ended::FAILED}) {
-    World w; w.d.press(w.t, true, true); w.wait(10000); w.end(Act::CLOSE, e); w.clear = false;
-    CHECK(w.wait(100) == Act::OPEN);  // at once, occupied or not
-    w.end(Act::OPEN, Ended::DONE); w.clear = true;
-    CHECK(w.wait(3600000) == Act::NONE); }  // and never closes again by itself
-  { World w; w.d.press(w.t, true, true); w.wait(10000); w.known = false; w.end(Act::CLOSE, Ended::FAILED);
-    CHECK(w.wait(100) == Act::HOME); }
-  { World w; w.d.press(w.t, true, true); w.wait(10000); w.end(Act::CLOSE, Ended::USER); CHECK(w.wait(600000) == Act::NONE);
-    w.d.press(w.t, true, false); CHECK(w.wait(100) == Act::OPEN); }
+  for (Ended e : {Ended::BLOCKED, Ended::FAILED}) {
+    World w; w.d.auto_open = true; w.wait(5000); w.press(); CHECK(w.wait(10000) == Act::CLOSE); w.end(Act::CLOSE, e); w.in.clear = false;
+    CHECK(w.wait(100) == Act::OPEN);  // at once, whatever the sensor says
+    w.end(Act::OPEN, Ended::DONE); w.in.clear = true;
+    CHECK(w.d.hold && w.wait(HOUR) == Act::NONE); }  // and never closes again by itself, even with auto on
+  { World w; w.wait(5000); w.press(); w.wait(10000); w.in.clear = false; w.end(Act::CLOSE, Ended::DOORWAY);
+    CHECK(w.wait(100) == Act::OPEN); w.end(Act::OPEN, Ended::DONE); CHECK(w.wait(60000) == Act::NONE);
+    w.in.clear = true; CHECK(w.wait(60000) == Act::CLOSE && w.took >= 14900 && w.took < 15100); }  // asked for: tries again
+  { World w; w.wait(5000); w.press(); w.wait(10000); w.end(Act::CLOSE, Ended::DOORWAY, false);  // refused before it moved
+    CHECK(w.wait(2900) == Act::NONE); CHECK(w.wait(200) == Act::CLOSE); }
+  { World w; w.wait(5000); w.press(); w.wait(10000); w.in.known = false; w.end(Act::CLOSE, Ended::FAILED); CHECK(w.wait(100) == Act::HOME); }
+  { World w; w.d.auto_open = true; w.wait(5000); w.press(); w.wait(10000); w.end(Act::CLOSE, Ended::USER); CHECK(w.wait(HOUR) == Act::NONE);
+    w.press(); CHECK(w.wait(100) == Act::OPEN); }
+  { World w; int n = 0; w.wait(5000); w.press();
+    while (w.wait(60000) == Act::CLOSE && n < 20) n++, w.end(Act::CLOSE, Ended::DOORWAY), CHECK(w.wait(100) == Act::OPEN), w.end(Act::OPEN, Ended::DONE);
+    CHECK(n == 3 && !strncmp(w.d.fault, "oscillation", 11));
+    CHECK(!w.d.close(w.t, true)); w.d.clear_fault(); CHECK(w.d.close(w.t, true)); }
+  puts("-- a dog");
+  { World w(true, false); w.dog(true); CHECK(w.wait(60000) == Act::NONE); }  // auto off
+  { World w(true, false); w.d.auto_open = true; CHECK(w.wait(HOUR) == Act::NONE);
+    w.dog(true); CHECK(w.wait(100) == Act::OPEN && w.took == 0); w.end(Act::OPEN, Ended::DONE);
+    CHECK(w.wait(HOUR) == Act::NONE);  // stays open while the dog is there
+    w.dog(false); CHECK(w.wait(60000) == Act::CLOSE && w.took >= 14900 && w.took < 15100);
+    w.dog(true); w.end(Act::CLOSE, Ended::DOORWAY); CHECK(w.wait(100) == Act::OPEN); w.end(Act::OPEN, Ended::DONE);
+    w.dog(false); CHECK(w.wait(60000) == Act::CLOSE); w.end(Act::CLOSE, Ended::DONE); CHECK(w.wait(HOUR) == Act::NONE); }
+  { World w(true, false); w.d.auto_open = true, w.d.auto_close = false; w.dog(true); w.wait(100); w.end(Act::OPEN, Ended::DONE); w.dog(false);
+    CHECK(w.wait(HOUR) == Act::NONE); }
+  { World w(false, false); w.d.auto_open = true; w.dog(true); CHECK(w.wait(100) == Act::HOME); }
+  { World w(true, false); w.d.auto_open = true; w.dog(true); w.wait(100); w.end(Act::OPEN, Ended::USER);
+    CHECK(w.wait(HOUR) == Act::NONE);  // stopped by hand: not against that hand
+    w.dog(false); w.wait(100); w.dog(true); CHECK(w.wait(100) == Act::OPEN); }  // a new arrival
+  { World w(true, false); w.d.auto_open = true; w.dog(true);
+    for (int i = 0; i < 3; i++) CHECK(w.wait(60000) == Act::OPEN), w.end(Act::OPEN, Ended::BLOCKED);
+    CHECK(*w.d.fault && w.wait(HOUR) == Act::NONE);  // doesn't hammer
+    w.dog(false); w.wait(100); w.dog(true); CHECK(w.wait(100) == Act::OPEN); }  // but a new dog gets a try
+  { World w(true, false); w.d.auto_open = true; int n = 0;
+    for (; n < 30 && !*w.d.fault; n++) {
+      w.dog(true); w.wait(100); w.end(Act::OPEN, Ended::DONE); w.dog(false);
+      if (w.wait(60000) == Act::CLOSE) w.end(Act::CLOSE, Ended::DONE); }
+    CHECK(n == 10 && !strncmp(w.d.fault, "cycling", 7) && w.in.open && w.wait(HOUR) == Act::NONE); }
+  puts("-- Home Assistant");
+  { World w(true, false); w.d.auto_open = true; w.d.open(w.t, true, true); CHECK(w.wait(100) == Act::OPEN); w.end(Act::OPEN, Ended::DONE);
+    CHECK(w.wait(HOUR) == Act::NONE);  // held
+    CHECK(w.d.close(w.t, true)); CHECK(w.wait(10000) == Act::CLOSE); w.end(Act::CLOSE, Ended::DONE); CHECK(!w.d.hold); }
+  { World w; w.wait(5000); w.d.close(w.t, true); w.wait(10000); w.d.open(w.t, true, true); w.end(Act::CLOSE, Ended::REPLACED);  // open during a close
+    CHECK(w.wait(100) == Act::OPEN && w.took == 0); }
+  { World w(false, false); w.d.close(w.t, false); CHECK(w.wait(100) == Act::HOME); w.end(Act::HOME, Ended::DONE); CHECK(w.wait(10000) == Act::CLOSE); }
+  { World w; w.d.calibrate(w.t, true); CHECK(w.wait(100) == Act::CALIBRATE); w.end(Act::CALIBRATE, Ended::DONE); CHECK(w.wait(10000) == Act::CLOSE); }
+  { World w; w.d.calibrate(w.t, false); w.wait(100); w.in.known = false; w.end(Act::CALIBRATE, Ended::FAILED); CHECK(w.wait(100) == Act::HOME); }
 }
 
 static void sensor() {

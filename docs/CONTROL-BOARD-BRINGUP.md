@@ -211,7 +211,10 @@ travel, the closed door and the normal current are stored.
   If that happens during a close, the door opens fully again and stays open. Waiting and reopening are both verified.
 - **Something in the way:** a rise of 90 mA above what this move has been taking opens it again; a door that is just
   stiffer does not ([lab log](LOG.md)).
-- **It doesn't open for a dog by itself yet.**
+- **Home Assistant:** the same local API as Phase A ([API.md](API.md)). Verified with the integration's own code.
+- **For a dog:** opens when the detector says one wants out, closes once clear for 15 s. Off until `door auto on` or Home
+  Assistant's auto-open switch. Host-tested only.
+- **Status light:** blinks amber while a close is waiting, red on a fault. Not looked at yet.
 
 ### Thread and Matter: a test light
 

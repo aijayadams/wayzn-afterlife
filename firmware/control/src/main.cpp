@@ -4,7 +4,8 @@
 //   10k pull-downs). Only the console's guarded test moves (motor pulse,
 //   motor jog, home, measure, go) and the door itself (door.h, "door on") wake it.
 // - The door: after a power-up it touches the open end to find its position; the button opens and closes it; it never
-//   closes on a warm doorway (doorway.h) and opens again if one appears. It does not open for a dog by itself yet.
+//   closes on a warm doorway (doorway.h) and opens again if one appears. With auto-open on it opens for a dog and
+//   closes after it. Home Assistant drives it through the same local API as Phase A (api.h, docs/API.md).
 // - Joins Wi-Fi (secrets.ini), hostname wayzn-control, mDNS; ArduinoOTA (password OTA_PASS, port 3232).
 // - Console on TCP 23 and UART0 (J1, 115200): first line "auth <api_token>" on TCP; "?" lists commands.
 // - H2 (Thread radio): reset, download mode and a raw TCP bridge to its UART0 (C5 GPIO13 RX / GPIO14 TX) for
@@ -16,15 +17,21 @@
 // - Status LED (WS2812B, GPIO25): blue blink = connecting, dim green = on Wi-Fi, magenta = OTA, red = no Wi-Fi.
 //   Kept dim: its 3.6 V LDO dissipates ~0.3 W at full white.
 #include <Arduino.h>
+#include <ArduinoJson.h>
 #include <ArduinoOTA.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
 #include <WiFi.h>
+#include <WiFiUdp.h>
 #include <Wire.h>
 #include <driver/pulse_cnt.h>
 #include <hal/usb_serial_jtag_ll.h>
 #include <esp_timer.h>
+#include <lwip/sockets.h>
+#include <sys/time.h>
+#include <time.h>
 #include "esp32-hal-periman.h"
+#include "api.h"
 #include "door.h"
 #include "doorway.h"
 #include "motion.h"
@@ -50,6 +57,17 @@ static WiFiClient client;
 static bool client_auth = false;
 static String uart_line, net_line;
 static bool ota_active = false;
+#ifndef SYSLOG_HOST
+#define SYSLOG_HOST ""
+#endif
+#ifndef SYSLOG_PORT
+#define SYSLOG_PORT 5514
+#endif
+// Events also go to syslog (RFC 5424 over UDP, sent by the API task) when secrets.ini names a host. Not the replies to
+// console commands, nor indented detail lines.
+struct LogLine { char s[232]; };
+static QueueHandle_t logq = nullptr;
+static bool in_command = false;
 
 // H2: UART1 on the RCP link. EN (10k/1u RC on the H2) and GPIO9 (10k pull-up) are pulled low open-drain by
 // the C5 and released as inputs.
@@ -67,7 +85,14 @@ static void say(const char *fmt, ...) {
   vsnprintf(buf, sizeof buf, fmt, ap);
   va_end(ap);
   Serial.print(buf);
-  if (client && client.connected() && client_auth) client.print(buf);
+  // Never wait for the console: a client that stopped reading must not hold up a move.
+  if (client && client.connected() && client_auth) send(client.fd(), buf, strlen(buf), MSG_DONTWAIT);
+  if (logq && SYSLOG_HOST[0] && !in_command && buf[0] != ' ' && buf[0] != '\n' && strncmp(buf, "h2", 2) && strncmp(buf, "ge", 2)) {
+    LogLine l;
+    strlcpy(l.s, buf, sizeof l.s);
+    l.s[strcspn(l.s, "\n")] = 0;
+    xQueueSend(logq, &l, 0);
+  }
 }
 
 // Status LED: WS2812B-2020 frames on the RMT with our own timing. Not rgbLedWrite(): its 400 ns "0" pulse is
@@ -84,6 +109,7 @@ static int lamp_level = 254, lamp_kelvin = 4000;  // Matter-side brightness 0..2
 static bool door_seen = false, door_dog = false;
 static char door_pos[12] = "", door_main[14] = "";
 static bool led_rmt_ready = false;
+static int door_light = 0;  // the door's own signal over everything else: 1 = a close is waiting, 2 = fault (both blink)
 static void led_out() {
   if (!led_rmt_ready) {
     led_rmt_ready = rmtInit(pin::LED, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_1, 20000000);
@@ -91,7 +117,11 @@ static void led_out() {
     rmtSetEOT(pin::LED, LOW);
   }
   rmt_data_t d[24];
-  const uint8_t grb[3] = {led_rgb[1], led_rgb[0], led_rgb[2]};
+  uint8_t grb[3] = {led_rgb[1], led_rgb[0], led_rgb[2]};
+  if (door_light && !led_manual) {
+    const bool lit = millis() / 400 % 2;
+    grb[0] = lit && door_light == 1 ? 24 : 0, grb[1] = lit ? 48 : 0, grb[2] = 0;
+  }
   for (int i = 0; i < 24; i++) {
     int th = ((grb[i / 8] & (0x80 >> (i % 8))) ? LED_T1H_NS : LED_T0H_NS) / 50;
     d[i].level0 = 1, d[i].duration0 = th, d[i].level1 = 0, d[i].duration1 = LED_BIT_NS / 50 - th;
@@ -136,8 +166,9 @@ static void lamp_apply() {
 }
 static void led_refresh() {
   static uint32_t last = 0;
-  if (millis() - last < 1000) return;
-  last = millis();
+  static int was = 0;
+  if (millis() - last < (door_light ? 100 : 1000) && was == door_light) return;
+  last = millis(), was = door_light;
   led_out();
 }
 
@@ -453,13 +484,15 @@ struct RtcKeep {
   float bg[64], var[64];
   uint32_t bg_ok, pos_ok;
   int32_t x;
+  uint32_t hold;
+  char fault[64];
   uint32_t sum;
 };
 RTC_NOINIT_ATTR static RtcKeep rtc;
-static constexpr uint32_t RTC_MAGIC = 0x57434231;
+static constexpr uint32_t RTC_MAGIC = 0x57434232;
 static portMUX_TYPE dw_mux = portMUX_INITIALIZER_UNLOCKED;
-struct DoorwaySnap { bool clear, present; const char *state; float peak, score; int peak_i, residue; uint32_t relearns, ms; };
-static DoorwaySnap dw_snap = {false, false, "starting", 0, 0, -1, 0, 0, 0};
+struct DoorwaySnap { bool clear, present, reading; const char *state; float peak, score; int peak_i, residue; uint32_t relearns, ms; };
+static DoorwaySnap dw_snap = {false, false, false, "starting", 0, 0, -1, 0, 0, 0};
 static volatile bool dw_closed = false, dw_known = false, dw_still = true;
 static uint32_t rtc_sum() {
   uint32_t h = 2166136261u;
@@ -470,10 +503,11 @@ static DoorwaySnap doorway() {
   portENTER_CRITICAL(&dw_mux);
   DoorwaySnap s = dw_snap;
   portEXIT_CRITICAL(&dw_mux);
-  if (millis() - s.ms > 1000) s.clear = false, s.state = "sensor task stopped";
+  if (millis() - s.ms > 1000) s.clear = s.present = s.reading = false, s.state = "sensor task stopped";
   return s;
 }
 static Doorway dw;
+static volatile bool dw_relearn = false;
 static volatile bool dw_bg_fresh = false;  // dw_bg/dw_var hold a new background for the loop to keep
 static float dw_bg[64], dw_var[64];
 static void doorway_task(void *) {
@@ -482,9 +516,10 @@ static void doorway_task(void *) {
   for (;;) {
     vTaskDelayUntil(&wake, pdMS_TO_TICKS(100));
     float amb, px[64];
+    if (dw_relearn) dw_relearn = false, dw.relearn();
     if (ge_frame(&amb, px)) dw.frame(px, millis(), dw_closed, dw_known, dw_still);
     uint32_t now = millis();
-    DoorwaySnap s = {dw.clear(now), dw.last.present && dw.reading(now) && !dw.warming, dw.state(now), dw.last.peak, dw.last.score,
+    DoorwaySnap s = {dw.clear(now), dw.last.present && dw.reading(now) && !dw.warming, dw.reading(now), dw.state(now), dw.last.peak, dw.last.score,
                      dw.last.peak_i, dw.last.residue, dw.relearns, now};
     portENTER_CRITICAL(&dw_mux);
     dw_snap = s;
@@ -740,6 +775,12 @@ static void leg_failsafe(void *) {
 // stopped: a safety stop, the user or the doorway, so do nothing more. how: the same in the door logic's words.
 struct LegResult { Leg end; bool stopped; int moved; Ended how; };
 static bool after_move = false;  // for the button: a press that stopped a move is not a new one
+static Ended last_how = Ended::FAILED;  // how the last leg ended
+static char leg_dir = 0;                // direction of the running leg, 0 = at rest
+static int now_ma = 0, move_top_ma = -1, move_ma = 0, move_limit_ma = 0, move_effort = -1;  // for the API
+static bool use_doorway = true;         // setting obstruction_detection
+static bool doorway_ok() { DoorwaySnap s = doorway(); return use_doorway ? s.clear : s.reading; }
+static const char *service_move(char dir, Ended *how);  // answers the API during a move; a reason to stop, or null
 static bool attended = true;  // a console move: it stops if the console goes silent. The door's own moves don't need one
 
 // watch: a closing leg that must not start, or go on, with the doorway not clear. Off only for the short back-offs.
@@ -748,14 +789,15 @@ static LegResult run_leg(const char *name, char dir, int goal, float speed, int 
   watch = watch && dir == 'b';
   if (!limit) limit = dir == 'b' && !use_learned ? min(limit_ma, UNLEARNED_CLOSE_MA) : limit_ma;
   LegResult r = {Leg::RUNNING, true, 0, Ended::FAILED};
+  last_how = Ended::FAILED;
   float vm = vm_volts();
   if (ota_active || !enc_unit || (attended && (!client_auth || !client.connected())) || vm < 9.0f || !digitalRead(pin::DRV_NFAULT)) {
     say("%s: refused (OTA, encoder, console, VM %.2f V or nFAULT)\n", name, vm);
     return r;
   }
-  if (watch && !doorway().clear) {
+  if (watch && !doorway_ok()) {
     say("%s: not closing, doorway %s\n", name, doorway().state);
-    r.how = Ended::DOORWAY;
+    r.how = last_how = Ended::DOORWAY;
     return r;
   }
   static esp_timer_handle_t guard = nullptr;
@@ -783,6 +825,8 @@ static LegResult run_leg(const char *name, char dir, int goal, float speed, int 
 
   const char *stop = nullptr;
   uint32_t t0 = millis(), rx_t = t0, btn_since = 0, next_say = 500;
+  float rise = 0;
+  leg_dir = dir;
   float peak = 0;
   while (!stop) {
     uint32_t now = millis(), t = now - t0;
@@ -798,8 +842,10 @@ static LegResult run_leg(const char *name, char dir, int goal, float speed, int 
       if (client.read() == 'x') stop = "console", r.how = Ended::USER;
     }
     if (attended && (now - rx_t > 1500 || !client.connected())) stop = "console lost";
-    if (watch && !stop && !doorway().clear) stop = "doorway not clear", r.how = Ended::DOORWAY;
-    if ((vm = vm_volts()) < 9.0f) stop = "12 V low";
+    if (watch && !stop && !doorway_ok()) stop = "doorway not clear", r.how = Ended::DOORWAY;
+    if (!stop) stop = service_move(dir, &r.how);
+    if ((vm = vm_volts()) < 9.0f) stop = "12 V low", r.how = Ended::FAILED;
+    feedLoopWDT();
     if (stop) break;
 
     float ma = max<int32_t>(0, ((int32_t)iprop_mv_avg(16) - (int32_t)base_mv) / 3);
@@ -813,7 +859,15 @@ static LegResult run_leg(const char *name, char dir, int goal, float speed, int 
     ledcWrite(pin::DRV_EN, (uint32_t)(1023 * ctl.duty / 100));
     if (r.end != Leg::RUNNING) break;
     peak = max(peak, ma);
-    if (t > 600) prof_add(dir, pos_x(), ctl.smooth_ma);  // not the start-up surge
+    now_ma = ctl.smooth_ma;
+    if (t > 600) {  // not the start-up surge
+      prof_add(dir, pos_x(), ctl.smooth_ma);
+      move_top_ma = max(move_top_ma, now_ma);
+      if (ctl.load.top > rise) {  // the closest this move came to "something in the way"
+        rise = ctl.load.top;
+        if (rise * 100 / margin > move_effort) move_effort = rise * 100 / margin, move_ma = now_ma, move_limit_ma = normal + ctl.load.extra + margin;
+      }
+    }
     if (t >= next_say) {
       say("  %4.1f s  moved %5d  speed %4.0f/%4.0f  duty %2.0f%%  %3.0f mA\n", t / 1000.0f, moved, ctl.speed, ctl.want,
           ctl.duty, ctl.smooth_ma);
@@ -822,6 +876,7 @@ static LegResult run_leg(const char *name, char dir, int goal, float speed, int 
     delay(1);
   }
   uint32_t took = millis() - t0;
+  leg_dir = 0, now_ma = 0;
   ledcWrite(pin::DRV_EN, 0);  // brake
   int c1 = enc_count();
   delay(100);
@@ -831,6 +886,7 @@ static LegResult run_leg(const char *name, char dir, int goal, float speed, int 
   after_move = true;
   r.stopped = stop != nullptr;
   if (!stop) r.how = r.end == Leg::ARRIVED ? Ended::DONE : r.end == Leg::BLOCKED ? Ended::BLOCKED : Ended::FAILED;
+  last_how = r.how;
   r.moved = (enc_count() - c0) * sign;
   say("%s: %s %d counts in %.1f s, %s%s; %+d after the stop, %.0f mA at the stop, peak %.0f mA\n", name,
       dir == 'a' ? "opened" : "closed", r.moved, took / 1000.0f, stop ? "STOPPED: " : "", stop ? stop : ctl.why,
@@ -895,12 +951,14 @@ static void measure_run() {
   prefs.putInt("travel", travel);  // flash write: the motor is asleep here
 }
 
+static int go_x = -1;  // a target in counts from open, in place of op_pct (the open position setting)
 // react: what a console move does when something is in the way. The door logic decides for itself.
 static Ended go_run(bool react = true) {
   if (!homed || !travel) { say("go: position unknown, home first\n"); return Ended::FAILED; }
   int x = pos_x(), to = constrain((door_closed ? door_closed : travel) * op_pct / 100, END_NEAR,
                                     door_closed ? door_closed : travel - END_NEAR);
-  const bool shut = door_closed && op_pct == 100;
+  const bool shut = door_closed && op_pct == 100 && go_x < 0;
+  if (go_x >= 0) to = go_x;
   constexpr int PRESS_FROM = 150;  // a full close stops short of the frame, then presses home slowly
   if (shut && x < door_closed - PRESS_FROM) to = door_closed - PRESS_FROM;
   if (!shut && abs(to - x) < 10) { say("go: already there\n"); return Ended::DONE; }
@@ -929,41 +987,47 @@ static Ended go_run(bool react = true) {
   return r.how;
 }
 
+static int32_t s_expected_travel = 0;  // setting: a check on what a calibration finds; 0 = none
 // Finds the closed door: slowly, with a gentle limit, until the panel meets the frame or the arm runs out. Twice, and
 // both must agree and be near the arm's end, or something else was in the way and nothing is saved.
-static void closed_run() {
+static bool closed_run() {
   constexpr int GENTLE_MA = 480;  // on the way; press_ma for the touches
-  if (!travel) { say("closed: measure the arm's travel first\n"); return; }
-  if (!homed && !home_run('a', 400)) { say("closed: no zero at the open end\n"); return; }
+  if (!travel) { say("closed: measure the arm's travel first\n"); return false; }
+  if (!homed && !home_run('a', 400)) { say("closed: no zero at the open end\n"); return false; }
   const int near = travel * 85 / 100;
   LegResult r;
   if (pos_x() < near) {
     r = run_leg("approach", 'b', near - pos_x(), 400, GENTLE_MA);
-    if (r.stopped || r.end != Leg::ARRIVED) { say("closed: not found, something in the way\n"); return; }
+    if (r.stopped || r.end != Leg::ARRIVED) { say("closed: not found, something in the way\n"); return false; }
   }
   int at[2];
   for (int i = 0; i < 2; i++) {
     if (i) {
       r = run_leg("back off", 'a', 300, 300);
-      if (r.stopped || r.end != Leg::ARRIVED) { say("closed: not saved, could not back off\n"); return; }
+      if (r.stopped || r.end != Leg::ARRIVED) { say("closed: not saved, could not back off\n"); return false; }
     }
     r = run_leg("touch", 'b', travel - pos_x() + 500, 200, press_ma);
-    if (r.stopped || (r.end != Leg::END && r.end != Leg::BLOCKED)) { say("closed: not saved\n"); return; }
+    if (r.stopped || (r.end != Leg::END && r.end != Leg::BLOCKED)) { say("closed: not saved\n"); return false; }
     at[i] = pos_x();
   }
   say("closed: touched at %d and %d, the second time %s\n", at[0], at[1],
       r.end == Leg::END ? "the arm ran out of travel" : "against something solid");
-  if (abs(at[0] - at[1]) > END_NEAR || at[1] < near) { say("closed: not saved, the two disagree or it's too far from the end\n"); return; }
+  if (abs(at[0] - at[1]) > END_NEAR || at[1] < near) { say("closed: not saved, the two disagree or it's too far from the end\n"); return false; }
+  if (attended == false && s_expected_travel && abs(at[1] - s_expected_travel) > s_expected_travel / 50) {
+    say("closed: not saved, %d is more than 2 %% off the expected travel of %d\n", at[1], (int)s_expected_travel);
+    return false;
+  }
   door_closed = at[1];
   prefs.putInt("closed", door_closed);
   prefs.putInt("press_ma", press_ma);
   say("closed: door closed at %d, saved\n", door_closed);
+  return true;
 }
 
 // Learns the normal current: one full open and close at each speed, with nothing in the way. Any stop: nothing saved.
-static void learn_run() {
-  if (!door_closed) { say("learn: find the closed door first\n"); return; }
-  if (!homed && !home_run('a', 400)) return;
+static bool learn_run() {
+  if (!door_closed) { say("learn: find the closed door first\n"); return false; }
+  if (!homed && !home_run('a', 400)) return false;
   const int shut = door_closed - 150;
   Learned keep = learned;
   for (int k = 0; k < 2; k++) {
@@ -976,56 +1040,271 @@ static void learn_run() {
     if (r.stopped || r.end != Leg::ARRIVED) {
       learned = keep;
       say("learn: stopped, nothing saved\n");
-      return;
+      return false;
     }
     learn_take(k);
   }
   learned.magic = LEARNED_MAGIC;
   prefs.putBytes("learned", &learned, sizeof learned);
   say("learn: saved\n");
+  return true;
 }
 
 // ---------------------------------------------------------------- the door itself (door.h)
 static DoorLogic door;
 static bool door_on = false;  // it moves by itself (power-up) and for the button. Needs everything measured and learned
 static bool door_ready() { return travel && door_closed && learned.magic == LEARNED_MAGIC; }
-static bool door_is_open() { return homed && pos_x() <= END_NEAR * 3; }
+static constexpr float COUNTS_PER_INCH = 767.0f;
+// The open position, as counts from the closed door like Phase A's open_counts (negative). Stored only once set: the
+// default is as far as it goes.
+static int32_t s_open_counts = 0;
+static int32_t s_stall_allow = 0;  // Phase A's stall_allowance: kept and reported for the integration, not used here
+static float s_presence = 1.0f, s_occupied = 0.6f;
+static int open_target() { return s_open_counts ? constrain(door_closed + (int)s_open_counts, END_NEAR, door_closed) : END_NEAR; }
+static int open_counts() { return s_open_counts ? (int)s_open_counts : -door_closed; }
+static bool door_is_open() { return homed && pos_x() <= open_target() + END_NEAR * 2; }
 static bool door_is_closed() { return homed && door_closed && pos_x() >= door_closed - END_NEAR; }
-static void door_show() {
-  say("door: %s, %s; doorway %s%s%s\n", !door_ready() ? "not set up (measure, closed, learn)" : door_on ? "on" : "off",
-      !homed ? "position unknown" : door_is_open() ? "open" : door_is_closed() ? "closed" : "partly open", doorway().state,
-      door.fault ? "; FAULT: could not open" : "", door.waiting() ? "; a move is waiting" : "");
+static bool door_calibrating = false;
+
+static void settings_load() {
+  door.auto_open = prefs.getBool("auto", false);  // off until somebody turns it on
+  door.auto_close = prefs.getBool("aclose", true);
+  door.hold_s = prefs.getUInt("hold", 15);
+  use_doorway = prefs.getBool("obst", true);
+  s_open_counts = prefs.getInt("opento", 0);
+  s_expected_travel = prefs.getInt("etravel", 0);
+  s_stall_allow = prefs.getInt("stallal", 0);
+  s_presence = constrain(prefs.getFloat("on2", 1.0f), 0.5f, 10.0f);
+  s_occupied = constrain(prefs.getFloat("occ", 0.6f), 0.4f, ge2::kOccPeakMax);
+  dw.det.p.on_score = s_presence, dw.det.p.off_score = s_presence / 2;
+  dw.det.p.occ_peak = s_occupied, dw.det.p.occ_peak_off = s_occupied * 0.75f;
 }
-static void door_say() { if (*door.note) say("door: %s\n", door.note); door.note = ""; }
+static void settings_save() {
+  prefs.putBool("auto", door.auto_open), prefs.putBool("aclose", door.auto_close), prefs.putUInt("hold", door.hold_s);
+  prefs.putBool("obst", use_doorway), prefs.putInt("opento", s_open_counts), prefs.putInt("etravel", s_expected_travel);
+  prefs.putInt("stallal", s_stall_allow), prefs.putFloat("on2", s_presence), prefs.putFloat("occ", s_occupied);
+  dw.det.p.on_score = s_presence, dw.det.p.off_score = s_presence / 2;
+  dw.det.p.occ_peak = s_occupied, dw.det.p.occ_peak_off = s_occupied * 0.75f;
+}
+// Phase A's rules and ranges (docs/API.md): every key is checked first, then all are applied, or none.
+static bool settings_apply(const char *body, String &err) {
+  JsonDocument doc;
+  if (deserializeJson(doc, body) || !doc.is<JsonObject>()) { err = "body must be a JSON object"; return false; }
+  bool a = door.auto_open, ac = door.auto_close, ob = use_doorway;
+  float hold = door.hold_s, open = s_open_counts, et = s_expected_travel, st = s_stall_allow, pr = s_presence, oc = s_occupied, unused;
+  const float full = door_closed ? door_closed : 13424, inch = COUNTS_PER_INCH;
+  for (JsonPair kv : doc.as<JsonObject>()) {
+    const char *k = kv.key().c_str();
+    JsonVariant v = kv.value();
+    auto num = [&](float lo, float hi, float &out, float scale = 1) {
+      if (!v.is<float>() && !v.is<int>()) { err = String(k) + " must be a number"; return false; }
+      float f = v.as<float>();
+      if (!(f >= lo && f <= hi)) { err = String(k) + " out of range " + String(lo, 2) + ".." + String(hi, 2); return false; }
+      out = f * scale;
+      return true;
+    };
+    auto flag = [&](bool &out) {
+      if (!v.is<bool>()) { err = String(k) + " must be true or false"; return false; }
+      out = v.as<bool>();
+      return true;
+    };
+    bool ok;
+    if (!strcmp(k, "auto_open")) ok = flag(a);
+    else if (!strcmp(k, "auto_close")) ok = flag(ac);
+    else if (!strcmp(k, "obstruction_detection")) ok = flag(ob);
+    else if (!strcmp(k, "hold_s")) ok = num(3, 600, hold);
+    else if (!strcmp(k, "open_percent")) ok = num(15, 100, open, -full / 100);
+    else if (!strcmp(k, "open_inches")) ok = num(0.15f * full / inch, full / inch + 0.05f, open, -inch);
+    else if (!strcmp(k, "open_counts")) ok = num(-full, -0.15f * full, open);
+    else if (!strcmp(k, "expected_travel")) ok = num(0, 40000, et);
+    else if (!strcmp(k, "expected_travel_inches")) ok = num(0, 40000 / inch, et, inch);
+    else if (!strcmp(k, "stall_allowance")) ok = num(0, 200, st);
+    else if (!strcmp(k, "stall_allowance_inches")) ok = num(0, 200 / inch, st, inch);
+    else if (!strcmp(k, "presence_threshold")) ok = num(0.5f, 10, pr);
+    else if (!strcmp(k, "occupied_threshold")) ok = num(0.4f, ge2::kOccPeakMax, oc);
+    else if (!strcmp(k, "noise_c")) ok = num(0.2f, 2, unused);
+    else { err = String("unknown setting ") + k; return false; }
+    if (ok && et != 0 && et < 2000) { err = String(k) + ": 0 (no check) or at least 2000 counts"; ok = false; }
+    if (!ok) return false;
+  }
+  door.auto_open = a, door.auto_close = ac, use_doorway = ob, door.hold_s = lroundf(hold);
+  s_open_counts = open <= -full + 40 ? 0 : lroundf(open);
+  s_expected_travel = lroundf(et), s_stall_allow = lroundf(st), s_presence = pr, s_occupied = oc;
+  settings_save();
+  say("setting: %s\n", body);
+  if (!ob) say("setting: obstruction detection is OFF: only the motor current stops a close\n");
+  return true;
+}
+
+static void door_show() {
+  say("door: %s, %s; auto-open %s; doorway %s%s%s%s%s\n", !door_ready() ? "not set up (measure, closed, learn)" : door_on ? "on" : "off",
+      !homed ? "position unknown" : door_is_open() ? "open" : door_is_closed() ? "closed" : "partly open",
+      door.auto_open ? "on" : "off", doorway().state, *door.fault ? "; FAULT: " : "", door.fault, door.hold ? "; held open" : "",
+      door.waiting() ? "; a move is waiting" : "");
+}
+static void door_say() {
+  if (*door.note) say("door: %s%s%s\n", door.note, *door.fault ? ": " : "", door.fault);
+  door.note = "";
+}
+
+// ---------------------------------------------------------------- Home Assistant (api.h, docs/API.md)
+// Answers what has come in. During a move (dir set), returns why it should stop, or null.
+static const char *api_commands(char dir, Ended *how) {
+  const char *stop = nullptr;
+  for (api::Request *q; (q = api::next());) {
+    const uint32_t t = millis();
+    const DoorwaySnap d = doorway();
+    const bool usable = door_on && door_ready();
+    String err;
+    bool ok = true;
+    const char *why = nullptr;
+    auto refuse = [&](const char *w) { ok = false, why = w; };
+    switch (q->cmd) {
+      case api::CMD_OPEN:
+        if (!usable) { refuse("the door logic is off or not set up"); break; }
+        op_wait = Op::NONE;
+        door.open(t, homed || (dir && !door_calibrating), true);
+        if (dir && (dir == 'b' || door_calibrating || attended)) stop = "open asked for", *how = Ended::REPLACED;
+        break;
+      case api::CMD_CLOSE:
+        if (!usable) refuse("the door logic is off or not set up");
+        else if (*door.fault) refuse("a fault is latched: clear it first");
+        else if (!d.reading) refuse("Grid-EYE not reading");
+        else if (dw.warming) refuse("Grid-EYE warming up after a cold start (90 s)");
+        else if (door_calibrating) refuse("calibrating");
+        else if (dir == 'b' || (!dir && door_is_closed())) { door.hold = false; why = "already closed or closing"; }
+        else {
+          door.close(t, homed || dir);
+          if (!doorway_ok()) why = "waiting for the doorway to clear";
+        }
+        break;
+      case api::CMD_STOP:
+        if (dir) stop = "stop asked for", *how = Ended::USER;
+        else if (door.waiting()) door.ended(Act::NONE, Ended::USER, t, homed);
+        break;
+      case api::CMD_AUTO:
+        door.auto_open = q->arg;
+        settings_save();
+        break;
+      case api::CMD_SETTINGS:
+        ok = settings_apply(q->body, err);
+        why = ok ? nullptr : err.c_str();
+        break;
+      case api::CMD_CLEAR_FAULT: door.clear_fault(); break;
+      case api::CMD_CALIBRATE:
+        if (!usable) refuse("the door logic is off or not set up");
+        else if (*door.fault) refuse("a fault is latched: clear it first");
+        else if (dir) refuse("door is moving");
+        else if (!doorway().clear) refuse(doorway().state);
+        else door.calibrate(t, true);
+        break;
+      case api::CMD_RELEARN:
+        if (dir) refuse("door is moving");
+        else dw_relearn = true;
+        break;
+    }
+    static const char *const names[] = {"open", "close", "stop", "auto", "settings", "clear_fault", "calibrate", "relearn"};
+    say("api: %s%s%s%s\n", names[q->cmd], q->cmd == api::CMD_AUTO ? (q->arg ? " on" : " off") : "", ok ? "" : " refused",
+        why ? (String(": ") + why).c_str() : "");
+    api::finish(q, ok, why);
+  }
+  return stop;
+}
+static void api_publish(char dir) {
+  static uint32_t last = 0, seen_p = 0, seen_o = 0;
+  static bool ever_p = false, ever_o = false;
+  const uint32_t t = millis();
+  if (t - last < 100 && !api::anyFinished()) return;
+  last = t;
+  const DoorwaySnap d = doorway();
+  const bool occupied = !d.clear;
+  if (d.present) seen_p = t, ever_p = true;
+  if (occupied) seen_o = t, ever_o = true;
+  api::Snapshot s;
+  const bool wide = homed && pos_x() < door_closed * 85 / 100;  // at rest partway: only "open" if there's a real gap
+  const char *st = dir == 'a' ? "opening" : dir == 'b' ? "closing" : door_is_closed() ? "closed" : door_is_open() || wide ? "open" : "unknown";
+  strlcpy(s.state, st, sizeof s.state);
+  strlcpy(s.detail, door_calibrating ? "calibrating" : dir ? st : !homed ? "position-unknown" : door_is_closed() ? "closed"
+                    : door_is_open() ? "open" : "partly-open", sizeof s.detail);
+  strlcpy(s.position, homed ? "known" : "unknown", sizeof s.position);
+  strlcpy(s.fault, door.fault, sizeof s.fault);
+  s.presence = d.present, s.occupied = occupied, s.grideye_ok = d.reading;
+  s.presence_age_ms = ever_p ? (int32_t)(t - seen_p) : -1, s.occupied_age_ms = ever_o ? (int32_t)(t - seen_o) : -1;
+  s.auto_mode = door.auto_open, s.auto_close = door.auto_close, s.obst = use_doorway, s.hold_s = door.hold_s;
+  s.hold = door.hold, s.close_pending = door.waiting_to_close() && dir != 'b';
+  s.open_counts = open_counts();
+  s.open_inches = roundf(-open_counts() * 10 / COUNTS_PER_INCH) / 10;
+  s.open_percent = door_closed ? roundf(-open_counts() * 1000.0f / door_closed) / 10 : 0;
+  s.expected_travel = s_expected_travel, s.expected_travel_inches = roundf(s_expected_travel * 100 / COUNTS_PER_INCH) / 100;
+  s.stall_allowance = s_stall_allow;
+  s.travel = door_closed, s.travel_inches = door_closed ? roundf(door_closed * 100 / COUNTS_PER_INCH) / 100 : -1;
+  s.motor_current = now_ma, s.last_move_peak = move_top_ma;
+  s.last_move_effort = move_effort, s.effort_current = move_ma, s.effort_limit = move_limit_ma;
+  s.profile_stored = learned.magic == LEARNED_MAGIC;
+  s.presence_th = s_presence, s.occupied_th = s_occupied;
+  s.p = homed ? pos_x() - door_closed : 0;  // as Phase A: about 0 closed, negative towards open
+  s.uptime_s = t / 1000, s.ms = t ? t : 1;
+  api::publish(s);
+  api::release();
+}
+static const char *service_move(char dir, Ended *how) {
+  const char *stop = api_commands(dir, how);
+  if (!stop && dir == 'b' && !attended && !door_calibrating && homed && door.auto_open && doorway().present)
+    stop = "a dog wants out", *how = Ended::DOORWAY;
+  api_publish(dir);
+  return stop;
+}
+static void api_poll() {
+  api_commands(0, nullptr);
+  door_say();
+  api_publish(0);
+}
+
 static void door_poll() {
   static bool begun = false;
   dw_known = homed;
   dw_closed = door_is_closed();
   dw_still = true;
   static uint32_t kept = 0;
-  if (rtc.pos_ok != homed || rtc.x != pos_x() || dw_bg_fresh || millis() - kept > 60000) {  // at rest: keep it over a restart
+  if (rtc.pos_ok != homed || rtc.x != pos_x() || rtc.hold != door.hold || strcmp(rtc.fault, door.fault) || dw_bg_fresh ||
+      millis() - kept > 60000) {  // at rest: keep it over a restart
     kept = millis();
-    if (dw_bg_fresh) memcpy(rtc.bg, dw_bg, sizeof dw_bg), memcpy(rtc.var, dw_var, sizeof dw_var), rtc.bg_ok = 1;
-    dw_bg_fresh = false;
+    if (dw_bg_fresh) {
+      memcpy(rtc.bg, dw_bg, sizeof dw_bg), memcpy(rtc.var, dw_var, sizeof dw_var), rtc.bg_ok = 1;
+      dw_bg_fresh = false;
+    }
+    rtc.hold = door.hold, strlcpy(rtc.fault, door.fault, sizeof rtc.fault);
     rtc.pos_ok = homed, rtc.x = pos_x(), rtc.magic = RTC_MAGIC, rtc.sum = rtc_sum();
   }
-  if (!door_on || !door_ready() || ota_active || op_wait != Op::NONE) return;
+  if (!door_on || !door_ready() || ota_active || op_wait != Op::NONE) { door_light = 0; return; }
   if (!begun) begun = true, door.begin(millis(), homed);
-  Act a = door.next(millis(), homed, doorway().clear);
+  DoorIn in;
+  in.now = millis(), in.known = homed, in.open = door_is_open(), in.clear = doorway_ok(), in.present = doorway().present;
+  Act a = door.next(in);
+  door_light = *door.fault ? 2 : door.waiting_to_close() ? 1 : 0;
   door_say();
   if (a == Act::NONE) return;
-  say("door: %s\n", a == Act::HOME ? "finding the open end" : a == Act::OPEN ? "opening" : "closing");
+  static const char *const doing[] = {"", "finding the open end", "opening", "closing", "calibrating"};
+  say("door: %s\n", doing[(int)a]);
   attended = false;
+  move_top_ma = move_effort = -1;
+  const int from = enc_count();
   Ended e;
+  last_how = end_how = Ended::FAILED;
   if (a == Act::HOME) {
-    end_how = Ended::FAILED;
-    e = home_run('a', 400) ? Ended::DONE : end_how == Ended::DONE ? Ended::FAILED : end_how;
+    e = home_run('a', 400) ? Ended::DONE : last_how == Ended::DONE ? Ended::FAILED : last_how;
+  } else if (a == Act::CALIBRATE) {
+    door_calibrating = true, homed = false;
+    e = closed_run() && learn_run() ? Ended::DONE : last_how == Ended::DONE ? Ended::FAILED : last_how;
+    door_calibrating = false;
   } else {
     op_pct = a == Act::CLOSE ? 100 : 0, op_speed = 800;
+    go_x = a == Act::CLOSE ? -1 : min(open_target(), pos_x());  // opening never moves towards closed
     e = go_run(false);
+    go_x = -1;
   }
   attended = true;
-  door.ended(a, e, millis(), homed);
+  door.ended(a, e, millis(), homed, abs(enc_count() - from) > END_NEAR);
   door_say();
   door_show();
 }
@@ -1072,6 +1351,7 @@ static void inputs_poll() {
         op_run();
         return;
       } else if (door_on && door_ready() && t - btn_down < 3000) {
+        say("door: button\n");
         door.press(t, homed, door_is_open());
         door_say();
       }
@@ -1111,14 +1391,19 @@ static void status() {
       digitalRead(pin::DRV_EN), digitalRead(pin::DRV_PH));
 }
 
+struct InCommand {
+  InCommand() { in_command = true; }
+  ~InCommand() { in_command = false; }
+};
 static void command(String line) {
   line.trim();
   if (line.isEmpty()) return;
+  InCommand quiet;
   if (line == "?" || line == "help") {
     say("commands: status, i2c scan, acc, ge | ge mon on|off, enc | enc zero | enc mon on|off, led <r> <g> <b> (0-64) | led auto\n");
     say("  h2 pins | h2 begin | h2 probe | h2 reset | h2 boot | h2 bridge on|off | h2 log [n] | h2 mon on|off | h2 send <line>\n");
     say("  motor arm | motor pulse <a|b> <ms> [limit mA] (resistor load only) | motor jog <a|b> <duty %%> <ms> [max counts] [limit mA] (drive disengaged) \n");
-    say("  door | door on|off | door open|close | doorway\n");
+    say("  door | door on|off | door open|close | door auto on|off | door clear | doorway\n");
     say("  pos | home <a|b> [speed] | measure [speed] | go <%% closed> [speed] | closed [mA] | learn | margin [open close] | start | cancel | limit [mA] | prof | prof clear (door button starts and stops moves), reboot\n");
   } else if (line == "i2c scan") {
     i2c_scan();
@@ -1136,9 +1421,16 @@ static void command(String line) {
     door_show();
   } else if (line == "door open" || line == "door close") {
     if (!door_on || !door_ready()) door_show();
-    else if (line == "door open") door.open(millis(), homed);
-    else door.close(millis());
+    else if (line == "door open") door.open(millis(), homed, false);
+    else door.close(millis(), homed);
     door_say();
+  } else if (line == "door auto on" || line == "door auto off") {
+    door.auto_open = line == "door auto on";
+    settings_save();
+    door_show();
+  } else if (line == "door clear") {
+    door.clear_fault();
+    door_show();
   } else if (line == "ge mon on" || line == "ge mon off") {
     ge_mon = line == "ge mon on";
     say("ge mon %s\n", ge_mon ? "on: one summary line a second" : "off");
@@ -1363,6 +1655,38 @@ static void poll_console() {
 }
 
 // ---------------------------------------------------------------- Wi-Fi + OTA
+// The API server and syslog, in a task of their own: neither may hold up the door loop.
+static volatile bool api_up = false;
+static void syslog_send(WiFiUDP &udp, const char *line) {
+  char ts[40] = "-";
+  struct timeval tv;
+  gettimeofday(&tv, nullptr);
+  if (tv.tv_sec > 1700000000) {
+    struct tm t;
+    gmtime_r(&tv.tv_sec, &t);
+    size_t k = strftime(ts, sizeof ts, "%Y-%m-%dT%H:%M:%S", &t);
+    snprintf(ts + k, sizeof ts - k, ".%03ldZ", (long)(tv.tv_usec / 1000));
+  }
+  const int sev = strstr(line, "FAULT") ? 3 : strstr(line, "refused") || strstr(line, "not reading") ? 4
+                  : !strncmp(line, "door", 4) || !strncmp(line, "api", 3) || !strncmp(line, "go", 2) ? 5 : 6;
+  char msg[320];
+  int m = snprintf(msg, sizeof msg, "<%d>1 %s %s wayzn-control - - - %s", 16 * 8 + sev, ts, HOSTNAME, line);
+  if (!udp.beginPacket(SYSLOG_HOST, SYSLOG_PORT)) return;
+  udp.write((const uint8_t *)msg, min(m, (int)sizeof msg - 1));
+  udp.endPacket();
+}
+static void api_task(void *) {
+  WiFiUDP udp;
+  bool begun = false;
+  for (;;) {
+    if (api_up && !begun) begun = true, api::begin();
+    api::poll();
+    LogLine l;
+    for (int i = 0; begun && SYSLOG_HOST[0] && WiFi.status() == WL_CONNECTED && i < 8 && xQueueReceive(logq, &l, 0) == pdTRUE; i++)
+      syslog_send(udp, l.s);
+    vTaskDelay(pdMS_TO_TICKS(5));
+  }
+}
 static void net_begin() {
   WiFi.mode(WIFI_STA);
   WiFi.setHostname(HOSTNAME);
@@ -1376,12 +1700,14 @@ static void net_begin() {
   ArduinoOTA.onStart([] {
     ota_active = true;
     motor_off();
+    disableLoopWDT();  // the update runs inside one pass of the loop
     led(16, 0, 16);
     say("OTA update starting\n");
   });
   ArduinoOTA.onEnd([] { say("OTA update done, rebooting\n"); });
   ArduinoOTA.onError([](ota_error_t e) {
     ota_active = false;
+    enableLoopWDT();
     say("OTA error %d\n", (int)e);
   });
 }
@@ -1398,6 +1724,8 @@ static void net_poll() {
     ArduinoOTA.begin();
     telnet.begin();
     telnet.setNoDelay(true);
+    configTime(0, 0, WiFi.gatewayIP().toString().c_str(), "pool.ntp.org");  // timestamps for syslog
+    api_up = true;
     say("wifi up: %s ip %s rssi %d ch %d. console: nc %s.local 23\n", WiFi.SSID().c_str(),
         WiFi.localIP().toString().c_str(), WiFi.RSSI(), WiFi.channel(), HOSTNAME);
     led(0, 6, 0);
@@ -1447,6 +1775,10 @@ void setup() {
   press_ma = constrain(prefs.getInt("press_ma", press_ma), LIMIT_MIN, 800);
   limit_ma = constrain(prefs.getInt("limit_ma", limit_ma), LIMIT_MIN, LIMIT_MAX);
 
+  settings_load();
+  logq = xQueueCreate(48, sizeof(LogLine));
+  api::init();
+
   Serial.begin(115200);
   delay(100);
   say("\nwayzn-afterlife control board, bring-up firmware %s %s\n", __DATE__, __TIME__);
@@ -1455,6 +1787,8 @@ void setup() {
   door_on = prefs.getBool("door_on", false);
   if (why != ESP_RST_POWERON && why != ESP_RST_BROWNOUT && rtc.magic == RTC_MAGIC && rtc.sum == rtc_sum()) {
     if (rtc.bg_ok) dw.restore(rtc.bg, rtc.var);
+    door.hold = rtc.hold;
+    strlcpy(door.fault, rtc.fault, sizeof door.fault);
     if (rtc.pos_ok && travel) open_count = rtc.x + enc_count(), homed = true;
     say("restarted (reason %d): %s, %s\n", (int)why, homed ? "position kept" : "position unknown",
         rtc.bg_ok ? "doorway background kept" : "learning the doorway again");
@@ -1462,8 +1796,10 @@ void setup() {
     memset(&rtc, 0, sizeof rtc);
   }
   xTaskCreate(doorway_task, "doorway", 8192, nullptr, 2, nullptr);
+  xTaskCreate(api_task, "api", 8192, nullptr, 1, nullptr);
   net_begin();
   status();
+  enableLoopWDT();  // a hung loop restarts the board; the position is then found again at the open end
 }
 
 void loop() {
@@ -1474,5 +1810,6 @@ void loop() {
   inputs_poll();
   doorway_poll();
   door_poll();
+  api_poll();
   delay(2);
 }

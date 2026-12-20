@@ -60,7 +60,17 @@ Newest first. One entry per session: what was done, what was learned, links.
 - **Closing waits for a clear doorway (verified):** it held for 67 s on a warm patch, then closed 3 s after that cleared.
 - Wi-Fi power saving is off: ping went from 251 ms average (1,115 worst) to 41 (125). A 4.5 s silence before that
   had stopped a console move part-way, as designed.
-- Not done: auto-open for a dog, closing again afterwards, the cycling alert, the API, a blocked opening, how the learned normal drifts over days.
+- **Home Assistant can drive the board (verified over the network, not yet from Home Assistant itself).** It serves Phase
+  A's HTTP API; [API.md](API.md) lists what differs. The integration's own coordinator code, unmodified, opened, closed,
+  stopped, and turned a close round with an open: opening again within about 0.5 s of the command. Every setting reads
+  back, and bad values are refused. Status takes about 50 ms, 170 at worst. Raw: captures/2026-12-19_control_ha-api.log.
+- **Two closes in that run turned round for heat** (+0.70 C at row 4 col 0, 10 s in; and at 96 % closed, cause unknown:
+  the logged frame is after the fact). Each tried again after 15 clear seconds and the third closed. To watch: whether
+  the panel itself, coming into view, can read as heat.
+- **Auto-open for a dog, closing after it, and the oscillation and cycling faults are built, host-tested only, and off.**
+- The integration warns "didn't reach the commanded state" 30 s after a close that is only waiting to try again. True
+  at that moment, but it should use its longer check while `close_pending` is set.
+- Not done: auto-open with a real dog, a blocked opening, stowing the arm, how the learned normal drifts over days.
 
 ## 2026-12-15 (evening)
 
