@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 700" width="1320" height="700" font-family="Helvetica, Arial, sans-serif">
-<title>Original, Phase A and Phase B: what each layer of the door becomes</title>
+<title>Original, ESP32 Add-on and Board swap: what each layer of the door becomes</title>
 <rect x="0" y="0" width="1320" height="700" rx="0" fill="#ffffff" stroke="none" stroke-width="2" />
 <line x1="24" y1="155.0" x2="176" y2="155.0" stroke="#e2e8f0" stroke-width="1"/>
 <text x="24" y="149.0" font-size="13" fill="#64748b" text-anchor="start" font-weight="bold" >You control it</text>
@@ -45,7 +45,7 @@
 <text x="375.0" y="514" font-size="12.5" fill="#475569" text-anchor="middle" font-weight="normal" >Wayzn's motor driver</text>
 <line x1="375.0" y1="526" x2="375.0" y2="558" stroke="#94a3b8" stroke-width="2"/>
 <polygon points="370.0,557 380.0,557 375.0,565" fill="#94a3b8"/>
-<text x="745.0" y="52" font-size="26" fill="#0f172a" text-anchor="middle" font-weight="bold" >Phase A</text>
+<text x="745.0" y="52" font-size="26" fill="#0f172a" text-anchor="middle" font-weight="bold" >ESP32 Add-on</text>
 <rect x="691.9" y="66" width="106.19999999999999" height="28" rx="14" fill="#ffffff" stroke="#047857" stroke-width="2" />
 <text x="745.0" y="85" font-size="13.5" fill="#047857" text-anchor="middle" font-weight="bold" >Works today</text>
 <line x1="560" y1="112" x2="560" y2="548" stroke="#e2e8f0" stroke-width="1.5"/>
@@ -80,11 +80,11 @@
 <text x="745.0" y="514" font-size="12.5" fill="#475569" text-anchor="middle" font-weight="normal" >Wayzn's motor driver</text>
 <line x1="745.0" y1="526" x2="745.0" y2="558" stroke="#94a3b8" stroke-width="2"/>
 <polygon points="740.0,557 750.0,557 745.0,565" fill="#94a3b8"/>
-<text x="1115.0" y="52" font-size="26" fill="#0f172a" text-anchor="middle" font-weight="bold" >Phase B</text>
+<text x="1115.0" y="52" font-size="26" fill="#0f172a" text-anchor="middle" font-weight="bold" >Board swap</text>
 <rect x="1045.5" y="66" width="139.0" height="28" rx="14" fill="#ffffff" stroke="#047857" stroke-width="2" />
 <text x="1115.0" y="85" font-size="13.5" fill="#047857" text-anchor="middle" font-weight="bold" >Works in a door</text>
 <line x1="930" y1="112" x2="930" y2="548" stroke="#e2e8f0" stroke-width="1.5"/>
-<text x="930" y="62" font-size="28" fill="#94a3b8" text-anchor="middle" font-weight="bold" >→</text>
+<text x="930" y="62" font-size="20" fill="#94a3b8" text-anchor="middle" font-weight="bold" >or</text>
 <rect x="967.0" y="282" width="296" height="258" rx="14" fill="none" stroke="#0f766e" stroke-width="1.5" stroke-dasharray="5 4"/>
 <text x="979.0" y="300" font-size="12" fill="#115e59" text-anchor="start" font-weight="bold" >our control board</text>
 <rect x="985.0" y="128" width="260" height="54" rx="10" fill="#ccfbf1" stroke="#0f766e" stroke-width="2" />
@@ -135,7 +135,7 @@
 <line x1="1115.0" y1="526" x2="1115.0" y2="558" stroke="#94a3b8" stroke-width="2"/>
 <polygon points="1110.0,557 1120.0,557 1115.0,565" fill="#94a3b8"/>
 <rect x="210" y="566" width="1070" height="54" rx="10" fill="#fff7ed" stroke="#ea580c" stroke-width="2" />
-<text x="745.0" y="589" font-size="16" fill="#9a3412" text-anchor="middle" font-weight="bold" >The door itself, kept in every stage</text>
+<text x="745.0" y="589" font-size="16" fill="#9a3412" text-anchor="middle" font-weight="bold" >The door itself, kept either way</text>
 <text x="745.0" y="608" font-size="12.5" fill="#c2410c" text-anchor="middle" font-weight="normal" >motor · encoder · 8×8 thermal sensor · case</text>
 <rect x="210" y="650" width="22" height="18" rx="4" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2" />
 <text x="240" y="664" font-size="13" fill="#334155" text-anchor="start" font-weight="normal" >Wayzn's part</text>

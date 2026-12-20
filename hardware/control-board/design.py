@@ -1,4 +1,4 @@
-"""wayzn-afterlife control board (Phase B): the single source of truth for parts, nets, mechanics and rules.
+"""wayzn-afterlife control board (Board swap): the single source of truth for parts, nets, mechanics and rules.
 
 A drop-in replacement for the Wayzn WYP-BC-100: same outline, holes and connector positions, so the door's
 cables, shell posts, button cap and light pipe line up. The ESP32-C5 drives the motor itself through a DRV8876

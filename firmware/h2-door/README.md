@@ -1,6 +1,6 @@
 # h2-door: a simulated door on the H2, as a Matter Closure
 
-**Phase B, test only.** Runs on the control board's ESP32-H2 and moves no motor: the door is a timer.
+**Board swap, test only.** Runs on the control board's ESP32-H2 and moves no motor: the door is a timer.
 It exists to settle how the dog door should look to Matter and Home Assistant, and to test pairing and
 recovery, apart from the real door logic (which now runs on the C5: [../control](../control/)). Results: [bring-up page](../../docs/CONTROL-BOARD-BRINGUP.md#matter-door-a-simulated-door-in-home-assistant).
 

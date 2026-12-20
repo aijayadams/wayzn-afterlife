@@ -1,4 +1,4 @@
-# Phase A carrier board v3 (WYP-BC-100 piggyback, parked)
+# ESP32 Add-on carrier board v3 (WYP-BC-100 piggyback, parked)
 
 A 4-layer board (53.8 x 33.4 mm) that replaces the hand-wired ESP32 DevKit. It sits parallel to the Wayzn
 WYP-BC-100, above the STM32 end, inside one ~57 mm cell between the lid ribs. It plugs in: no screws, no

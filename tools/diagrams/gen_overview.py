@@ -1,6 +1,6 @@
-"""Generate the diagrams, each with a dark twin (name-dark.svg): docs/before-after.svg (original -> Phase A -> Phase B), docs/presence.svg,
-docs/left-behind-heat.svg (the residue rule), docs/bringup-status.svg (Phase B board, block by block) and
-docs/control-paths.svg (Phase B: Matter over Thread and Wi-Fi with the integration).
+"""Generate the diagrams, each with a dark twin (name-dark.svg): docs/before-after.svg (original -> ESP32 Add-on or Board swap), docs/presence.svg,
+docs/left-behind-heat.svg (the residue rule), docs/bringup-status.svg (our control board, block by block) and
+docs/control-paths.svg (Board swap: Matter over Thread and Wi-Fi with the integration).
 
 Usage: python3 tools/diagrams/gen_overview.py docs/
 """
@@ -132,7 +132,7 @@ def pill(s, x, y, label, sty, icon=None):
 # One row per layer, one column per stage, so you read across a row to see what happened to that layer. One visual
 # grammar: Wayzn's parts grey, ours teal, the door warm; a removed part is no box, just a dashed link and a note.
 W, H = 1320, 700
-v = Svg(W, H, "Original, Phase A and Phase B: what each layer of the door becomes")
+v = Svg(W, H, "Original, ESP32 Add-on and Board swap: what each layer of the door becomes")
 v.rect(0, 0, W, H, "#ffffff", rx=0)
 STYLE = {
     "wayzn": ("#f1f5f9", "#94a3b8", "#1e293b", "#475569"),
@@ -169,8 +169,8 @@ def link(cx, y1, y2, removed_note=None):
 
 
 cols = [("Original", "Cloud shuts down March 2027", "#dc2626"),
-        ("Phase A", "Works today", "#047857"),
-        ("Phase B", "Works in a door", "#047857")]
+        ("ESP32 Add-on", "Works today", "#047857"),
+        ("Board swap", "Works in a door", "#047857")]
 # row guides and labels
 for key, lab, y in ROWS:
     v.add(f'<line x1="24" y1="{y + BH / 2}" x2="{X0 - 14}" y2="{y + BH / 2}" stroke="#e2e8f0" stroke-width="1"/>')
@@ -185,7 +185,7 @@ for k, (title, status, scol) in enumerate(cols):
     if k:
         v.add(f'<line x1="{X0 + k * CW}" y1="112" x2="{X0 + k * CW}" y2="{DOOR_Y - 18}" stroke="#e2e8f0" '
               f'stroke-width="1.5"/>')
-        v.text(X0 + k * CW, 62, "→", 28, "#94a3b8", weight="bold")
+        v.text(X0 + k * CW, 62, "→" if k == 1 else "or", 28 if k == 1 else 20, "#94a3b8", weight="bold")
     # the board each stage runs on: a frame around brain, motor control and driver
     who = "ours" if k == 2 else "wayzn"
     fx, fy, fw, fh = cx - BW / 2 - 18, Y["brain"] - 30, BW + 36, Y["drv"] + BH + 14 - (Y["brain"] - 30)
@@ -229,7 +229,7 @@ for k, (title, status, scol) in enumerate(cols):
 # the door: one block under all three stages
 fill, stroke, col, subcol = STYLE["door"]
 v.rect(X0 + 20, DOOR_Y, 3 * CW - 40, BH, fill, stroke, rx=10, sw=2)
-v.text(X0 + 1.5 * CW, DOOR_Y + 23, "The door itself, kept in every stage", 16, col, weight="bold")
+v.text(X0 + 1.5 * CW, DOOR_Y + 23, "The door itself, kept either way", 16, col, weight="bold")
 v.text(X0 + 1.5 * CW, DOOR_Y + 42, "motor · encoder · 8×8 thermal sensor · case", 12.5, subcol)
 # legend
 lx = X0 + 20
@@ -374,7 +374,7 @@ h.text(600, 440, "Set from a day of door recordings labelled against a camera on
 h.save("left-behind-heat.svg")
 
 # --------------------------------------------------------------------------------------- bring-up status
-# Phase B board, blocks placed roughly where they sit (motor/power end left), coloured by bring-up status.
+# Our control board, blocks placed roughly where they sit (motor/power end left), coloured by bring-up status.
 # Keep in step with docs/CONTROL-BOARD-BRINGUP.md.
 OK, NEXT = ("#dcfce7", "#16a34a", "#14532d"), ("#fef3c7", "#d97706", "#78350f")
 BLOCKS = [  # x, y, w, h (board drawing units), name, detail, status
@@ -391,9 +391,9 @@ BLOCKS = [  # x, y, w, h (board drawing units), name, detail, status
     (1000, 30, 150, 70, "Thermal sensor", "J2: 8x8 frames read", OK),
     (1000, 110, 150, 70, "Encoder", "J5: counts both ways", OK),
 ]
-b = Svg(1200, 325, "Phase B control board: what works")
+b = Svg(1200, 325, "Our control board: what works")
 b.rect(0, 0, 1200, 325, "#ffffff", rx=0)
-b.text(600, 36, "Phase B control board: working in a door", 24, "#0f172a", weight="bold")
+b.text(600, 36, "Our control board: working in a door", 24, "#0f172a", weight="bold")
 ox, oy = 15, 60
 b.rect(ox, oy, 1170, 210, "#0f5132", "#0b3d26", rx=16, sw=3)
 for hx, hy in ((ox + 18, oy + 18), (ox + 1152, oy + 18), (ox + 18, oy + 192), (ox + 1152, oy + 192)):
@@ -411,7 +411,7 @@ for (fill, stroke, col), lab in ((OK, "working"), (NEXT, "not tested yet"),):
 b.save("bringup-status.svg", keep=("#0f5132", "#0b3d26") + OK + NEXT)
 print("ok")
 
-# --------------------------------------------------------------------------------------- control paths (Phase B)
+# --------------------------------------------------------------------------------------- control paths (Board swap)
 # Two lanes, one per radio: Matter over Thread (everyday control) and Wi-Fi + the integration (everything).
 OURS = STYLE["ours"]
 
@@ -463,7 +463,7 @@ def chips(s, x, y, items, sty):
         x += w + 8
 
 
-c = Svg(1240, 600, "Two ways to control a Phase B door: Matter over Thread, and Wi-Fi with the integration")
+c = Svg(1240, 600, "Two ways to control a Board swap door: Matter over Thread, and Wi-Fi with the integration")
 c.rect(0, 0, 1240, 600, "#ffffff", rx=0)
 # lane labels
 c.text(40, 44, "EVERYDAY", 12.5, TH[1], "start", "bold", 'letter-spacing="1.5"')

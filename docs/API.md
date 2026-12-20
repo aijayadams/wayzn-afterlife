@@ -5,7 +5,7 @@ mDNS service `_wayzn-brain._tcp`, host `wayzn-esp.local`. Every request needs
 `Authorization: Bearer <api_token>` (from `secrets.ini` at the top of the repo, gitignored);
 otherwise `401`.
 
-## Phase B: the same API on our own control board
+## Board swap: the same API on our own control board
 
 The [control board firmware](../firmware/control/) serves this same API, field for field, so the `wayzn` integration and
 the web page drive either board. This document stays the contract for both: change them together, and keep new fields
@@ -16,7 +16,7 @@ additive. The board's host is `wayzn-control.local`. What differs there, because
 | `p` | 0 = closed, negative towards open (fully open is about -13,400) |
 | `position` | `known` or `unknown`, never `inferred`. After a power cut it touches the open end and knows again |
 | `POST /api/close` with the position unknown | Finds the open end first, then closes |
-| `POST /api/calibrate` | Finds the open end and the closed door again and learns the normal current: about 3 minutes, two full closes and opens, then closes. Refused as in Phase A |
+| `POST /api/calibrate` | Finds the open end and the closed door again and learns the normal current: about 3 minutes, two full closes and opens, then closes. Refused as on the ESP32 Add-on |
 | `open_percent`, `open_inches`, `open_counts` | Up to fully open (100 %), which is also the default |
 | `last_move_effort` | How close the move came to "something in the way": the highest rise in current, in % of the rise that would have stopped it. 100 = it stopped. `effort_current` and `effort_limit` are the mA at that moment and the mA that would have stopped it |
 | `expected_travel` | Checked by a calibration started from Home Assistant: a closed position more than 2 % off is not saved |
@@ -29,13 +29,13 @@ additive. The board's host is `wayzn-control.local`. What differs there, because
 | `POST /api/open`, `close`, `calibrate` with the arm swung up | Refused (409, with the reason). Once the arm is down again, `close` and `calibrate` stay refused until the button is pressed or an `open` comes |
 | `status_age_ms` | Time since the door's control loop last reported (normally under 0.2 s) |
 
-Fields only the control board sends. A client must treat a missing one as "Phase A":
+Fields only the control board sends. A client must treat a missing one as "ESP32 Add-on":
 
 | Field | |
 |---|---|
-| `device` | `control-board`. Phase A doesn't send it |
+| `device` | `control-board`. The ESP32 Add-on doesn't send it |
 | `firmware` | When the firmware was built |
-| `features` | What this door can do beyond Phase A, as a list. `stow` = it can tell that the arm is swung up |
+| `features` | What this door can do beyond the ESP32 Add-on, as a list. `stow` = it can tell that the arm is swung up |
 | `engaged` | `false` from when the arm is swung up until it is down and the button is pressed: `state` is then `unknown` and `detail` is `stowing`, `stowed` or `press-button`. The status is fresh all the same, so settings and sensors stay valid |
 
 ## From a web page

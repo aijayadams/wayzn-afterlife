@@ -1,7 +1,7 @@
 # wayzn-brain firmware (production)
 
-**Phase A.** This runs on an ESP32 dev board wired to Wayzn's existing control board. For our
-own Phase B board, see [../control](../control/) ([which is which](../README.md)).
+**ESP32 Add-on.** This runs on an ESP32 dev board wired to Wayzn's existing control board. For our
+own control board (the Board swap), see [../control](../control/) ([which is which](../README.md)).
 
 ESP32 firmware that replaces the imp. The STM32 keeps Wayzn's motor firmware; the ESP32 drives
 its shell and reads the Grid-EYE. Principles: AGENTS.md. STM details: docs/STM-FIRMWARE.md.

@@ -39,7 +39,7 @@ J2/J5). mm.
 
 ## In the carrier frame
 
-The carrier (`hardware/carrier/design.py`, Phase A, parked) uses origin = STM+IMP 3V3 pin, +x toward J2/J5, +y toward the header's
+The carrier (`hardware/carrier/design.py`, ESP32 Add-on, parked) uses origin = STM+IMP 3V3 pin, +x toward J2/J5, +y toward the header's
 GND pin: **X = y − 125.55, Y = 31.11 − x**. Its `WAYZN` values were photo-measured; the scan corrects them:
 
 | | Photo estimate | Scan |

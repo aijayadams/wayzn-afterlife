@@ -1,4 +1,4 @@
-// Local HTTP API for Home Assistant: the same contract as Phase A's (docs/API.md), from a copy of ../brain/src/api.h.
+// Local HTTP API for Home Assistant: the same contract as the ESP32 Add-on's (docs/API.md), from a copy of ../brain/src/api.h.
 // Keep the two in step: the wayzn integration drives either board. Header-only; include once.
 //
 //   GET  /api/status   -> {"state":"open|closed|opening|closing|unknown", ...}
@@ -46,7 +46,7 @@ struct Snapshot {
   float open_percent = 0, open_inches = 0, presence_th = 0, occupied_th = 0;
   int p = 0;
   uint32_t ms = 0;  // when the door loop published this
-  // Only on this board (docs/API.md, "Phase B"):
+  // Only on this board (docs/API.md, "Board swap"):
   bool engaged = true;    // the arm is on the panel; false = swung up, so nothing here moves the door
   bool can_stow = false;  // the arm's reference is set, so it can tell
   uint32_t uptime_s = 0;

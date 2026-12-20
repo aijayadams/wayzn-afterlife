@@ -1,12 +1,12 @@
-# wayzn-control firmware (Phase B)
+# wayzn-control firmware (Board swap)
 
-**Phase B.** This runs on the ESP32-C5 of our replacement control board
-([hardware/control-board](../../hardware/control-board/)). It is not the Phase A firmware: for an
+**Board swap.** This runs on the ESP32-C5 of our replacement control board
+([hardware/control-board](../../hardware/control-board/)). It is not the ESP32 Add-on firmware: for an
 ESP32 added to Wayzn's existing board, see [../brain](../brain/) ([which is which](../README.md)).
 
 It runs a real door since 2026-12-19: the motor, finding its position after a power-up, the door button, opening
 for a dog, not closing on a warm doorway, Wi-Fi updates, a network console with hardware checks, and the
-same local API as Phase A ([docs/API.md](../../docs/API.md)), so the `wayzn` Home Assistant integration drives
+same local API as the ESP32 Add-on ([docs/API.md](../../docs/API.md)), so the `wayzn` Home Assistant integration drives
 it. The door logic is off until `door on`, and opening for a dog until `door auto on`. The commands, every check and its result are in
 [docs/CONTROL-BOARD-BRINGUP.md](../../docs/CONTROL-BOARD-BRINGUP.md).
 

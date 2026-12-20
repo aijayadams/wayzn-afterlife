@@ -1,4 +1,4 @@
-// Is the doorway clear? Wraps the thermal detector (presence2.h and drift.h, exact copies of Phase A's in
+// Is the doorway clear? Wraps the thermal detector (presence2.h and drift.h, exact copies of the ESP32 Add-on's in
 // ../brain/src: tuned on camera-labelled recordings) with what surrounds it: warm-up after a cold start, a sensor that
 // stops answering or freezes, and whole-scene drift. No hardware here, so test/door_test.cpp can run it.
 // Anything uncertain counts as "not clear": that only keeps the door open.
@@ -10,7 +10,7 @@
 
 class Doorway {
  public:
-  static constexpr uint32_t WARMUP_MS = 90000;  // the sensor drifts by up to 3 C in its first minutes (Phase A)
+  static constexpr uint32_t WARMUP_MS = 90000;  // the sensor drifts by up to 3 C in its first minutes (seen on the ESP32 Add-on)
   static constexpr uint32_t STALE_MS = 500;     // no good frame for this long: not reading
   ge2::Detector det;
   ge2::Result last;
@@ -35,7 +35,7 @@ class Doorway {
       relearn();
     }
     last = det.update(t, closed, known);
-    // Relearn on drift only while closed or lost, as Phase A: when open, a stuck "occupied" just keeps it open.
+    // Relearn on drift only while closed or lost, as the ESP32 Add-on: when open, a stuck "occupied" just keeps it open.
     if (drift.update(t, last.occupied, now) && still && (closed || !known)) relearn(), relearns++;
   }
   void relearn() {

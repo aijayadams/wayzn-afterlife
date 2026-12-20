@@ -5,7 +5,7 @@
 //   motor jog, home, measure, go) and the door itself (door.h, "door on") wake it.
 // - The door: after a power-up it touches the open end to find its position; the button opens and closes it; it never
 //   closes on a warm doorway (doorway.h) and opens again if one appears. With auto-open on it opens for a dog and
-//   closes after it. Home Assistant drives it through the same local API as Phase A (api.h, docs/API.md).
+//   closes after it. Home Assistant drives it through the same local API as the ESP32 Add-on (api.h, docs/API.md).
 // - Joins Wi-Fi (secrets.ini), hostname wayzn-control, mDNS; ArduinoOTA (password OTA_PASS, port 3232).
 // - Console on TCP 23 and UART0 (J1, 115200): first line "auth <api_token>" on TCP; "?" lists commands.
 // - H2 (Thread radio): reset, download mode and a raw TCP bridge to its UART0 (C5 GPIO13 RX / GPIO14 TX) for
@@ -1084,10 +1084,10 @@ static bool learn_run() {
 static DoorLogic door;
 static bool door_ready() { return travel && door_closed && learned.magic == LEARNED_MAGIC; }
 static constexpr float COUNTS_PER_INCH = 767.0f;
-// The open position, as counts from the closed door like Phase A's open_counts (negative). Stored only once set: the
+// The open position, as counts from the closed door like the ESP32 Add-on's open_counts (negative). Stored only once set: the
 // default is as far as it goes.
 static int32_t s_open_counts = 0;
-static int32_t s_stall_allow = 0;  // Phase A's stall_allowance: kept and reported for the integration, not used here
+static int32_t s_stall_allow = 0;  // The ESP32 Add-on's stall_allowance: kept and reported for the integration, not used here
 static float s_presence = 1.0f, s_occupied = 0.6f;
 static int open_target() { return s_open_counts ? constrain(door_closed + (int)s_open_counts, END_NEAR, door_closed) : END_NEAR; }
 static int open_counts() { return s_open_counts ? (int)s_open_counts : -door_closed; }
@@ -1116,7 +1116,7 @@ static void settings_save() {
   dw.det.p.on_score = s_presence, dw.det.p.off_score = s_presence / 2;
   dw.det.p.occ_peak = s_occupied, dw.det.p.occ_peak_off = s_occupied * 0.75f;
 }
-// Phase A's rules and ranges (docs/API.md): every key is checked first, then all are applied, or none.
+// The ESP32 Add-on's rules and ranges (docs/API.md): every key is checked first, then all are applied, or none.
 static bool settings_apply(const char *body, String &err) {
   JsonDocument doc;
   if (deserializeJson(doc, body) || !doc.is<JsonObject>()) { err = "body must be a JSON object"; return false; }
@@ -1280,7 +1280,7 @@ static void api_publish(char dir) {
   s.last_move_effort = move_effort, s.effort_current = move_ma, s.effort_limit = move_limit_ma;
   s.profile_stored = learned.magic == LEARNED_MAGIC;
   s.presence_th = s_presence, s.occupied_th = s_occupied;
-  s.p = homed ? pos_x() - door_closed : 0;  // as Phase A: about 0 closed, negative towards open
+  s.p = homed ? pos_x() - door_closed : 0;  // as the ESP32 Add-on: about 0 closed, negative towards open
   s.uptime_s = t / 1000, s.ms = t ? t : 1;
   api::publish(s);
   api::release();

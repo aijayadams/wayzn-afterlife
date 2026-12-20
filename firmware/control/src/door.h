@@ -1,6 +1,6 @@
 // What the door does by itself: find its position after a power-up, answer the button and Home Assistant, open for a
 // dog and close after it, and react when a move ends early. It only decides; main.cpp makes the moves and reports
-// back. No hardware here: test/door_test.cpp runs it. The rules are Phase A's (docs/API.md) unless noted.
+// back. No hardware here: test/door_test.cpp runs it. The rules are the ESP32 Add-on's (docs/API.md) unless noted.
 //
 // - Opening always wins, and is never refused. Position unknown: touch the open end (3 tries), never the closed one.
 // - A close waits until the doorway has been clear for 3 s (gives up after 5 min).

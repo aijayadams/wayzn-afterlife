@@ -1,6 +1,6 @@
 # Control board bring-up
 
-Bring-up record for the Phase B control board ([design notes](CONTROL-BOARD.md),
+Bring-up record for the Board swap's control board ([design notes](CONTROL-BOARD.md),
 [KiCad project](../hardware/control-board/)), one block of the board at a time. It follows the
 [bring-up plan](CONTROL-BOARD.md#bring-up-plan); every session's detail is in the [lab log](LOG.md).
 
@@ -12,7 +12,7 @@ its datasheet), **inferred** (educated guess).
 **2026-12-19, evening: the board runs the door.** Panel on, case closed, driven by the button, the thermal sensor and Home
 Assistant. Still open: the 1.10 A hardware cap, and Matter on the real door.
 
-<p align="center"><img src="images/phase-b-in-door.jpg" width="760" alt="The control board in the door unit, cover off, with the motor, thermal sensor, encoder and antennas connected"></p>
+<p align="center"><img src="images/board-swap-in-door.jpg" width="760" alt="The control board in the door unit, cover off, with the motor, thermal sensor, encoder and antennas connected"></p>
 
 **🎉 2026-12-19: first full end-to-end run on real door hardware.** The board's own motor driver, encoder input,
 thermal sensor input and button all work in the door, and the travel it measured is within 0.3 % of Wayzn's. The
@@ -218,7 +218,7 @@ travel, the closed door and the normal current are stored.
   If that happens during a close, the door opens fully again and stays open. Waiting and reopening are both verified.
 - **Something in the way:** a rise of 90 mA above what this move has been taking opens it again; a door that is just
   stiffer does not ([lab log](LOG.md)).
-- **Home Assistant:** the same local API as Phase A ([API.md](API.md)). Verified with the integration's own code.
+- **Home Assistant:** the same local API as the ESP32 Add-on ([API.md](API.md)). Verified with the integration's own code.
 - **For a dog:** opens when the detector says one wants out, closes once clear for 15 s. Off until `door auto on` or Home
   Assistant's auto-open switch. Host-tested only.
 - **Status light and button:** every colour and press is listed in the

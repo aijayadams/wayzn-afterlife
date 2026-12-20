@@ -1,4 +1,4 @@
-# Phase B: wayzn-afterlife control board v1 (WYP-BC-100 replacement)
+# Board swap: wayzn-afterlife control board v1 (WYP-BC-100 replacement)
 
 A drop-in replacement for the Wayzn WYP-BC-100 control board: same 33.94 × 152.6 mm outline, the same four post
 holes, and J6/J7/J2/J5 and the door button where Wayzn's are, so the door's cables, the shell's posts, the
