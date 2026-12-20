@@ -1,14 +1,17 @@
-// H2 test firmware: a simulated dog door, exposed over Thread as a Matter Closure (tagged Door) plus an
-// occupancy sensor for "dog in the doorway". No motor: the door is a timer. It exists to settle the
-// Matter semantics, pairing and recovery before the real door logic moves to the control board.
+// H2 firmware: the dog door over Thread, as a Matter Closure (tagged Door) plus an occupancy sensor for "dog in the
+// doorway". The H2 owns no door logic and moves nothing: the C5 runs the door and sends its state here as a console
+// line on every change and every 5 s; Matter commands go back to the C5 as one line each, which it checks and
+// carries out like an HTTP API command.
 //
 // Started from esp-matter's light example (public domain / CC0).
 //
-// State is logged as one line per change, which the C5 reads off the H2's UART and shows on the status LED:
-//   door: pos=<closed|open|partial|unknown> pct=<0-100|-> main=<stopped|moving|waiting|calibrating|error> dog=<0|1>
-//
-// Console (on the H2's UART; from the C5: "h2 send matter esp door ..."):
-//   matter esp door status | dog on|off | fault stall|clear | travel <s> | forget
+// From the C5 (typed into this console):
+//   matter esp door set pos=<closed|open|partial|unknown> main=<stopped|moving|calibrating|error|disengaged>
+//                       dir=<open|close|-> dog=<0|1> acc=<o c k, or -> err=<blocked|internal|->
+//   acc: what the C5 would accept now: o open, c close, k calibrate. A command it won't accept is refused here.
+// To the C5 (printed): "door cmd: open|close|stop|calibrate", "door: hello" at start, and on each change
+//   door: pos=<...> main=<...> dog=<0|1>
+// If the C5 goes quiet for 15 s, the position becomes unknown: no state is reported that can't be proven fresh.
 
 #include <esp_err.h>
 #include <esp_log.h>
@@ -27,6 +30,7 @@
 #include <platform/CHIPDeviceLayer.h>
 
 #include <algorithm>
+#include <esp_timer.h>
 #include <cstring>
 
 static const char *TAG = "door";
@@ -38,25 +42,22 @@ using chip::Protocols::InteractionModel::Status;
 
 namespace {
 
-constexpr uint32_t kTickMs = 200;
-int travel_ms = 6000;  // full travel, closed to open ("door travel <s>" slows it for tests)
-int step_pct() { return travel_ms > 0 ? std::max(1, (int)(100 * kTickMs / travel_ms)) : 100; }
 constexpr uint8_t kNamespaceClosure = 0x44;  // Matter 1.5 semantic tag namespace "Closure"
 constexpr uint8_t kTagDoor = 6;
+constexpr uint32_t kStaleMs = 15000;
 
 uint16_t door_ep = 0, dog_ep = 0;
 
-// The simulated door. pct: 0 closed .. 100 open; known false until a move or a calibration ends.
-struct Door {
-    bool known = false;
-    int pct = 50;
-    int target = -1;       // 0 or 100 while a move is wanted, -1 otherwise
-    bool calibrating = false;
+// The C5's last word. pos/main/dir as sent; acc: what it would accept.
+struct Mirror {
+    char pos[10] = "unknown", main[12] = "stopped", dir[6] = "-", acc[4] = "", err[10] = "-";
     bool dog = false;
-    bool fault = false;
-    bool ticking = false;
-} door;
+    bool heard = false;      // anything since start
+    int64_t at_ms = 0;       // when
+    bool stale = true;
+} m;
 
+int64_t now_ms() { return esp_timer_get_time() / 1000; }
 ClosureControlCluster *cluster() { return GetClusterInstance(door_ep); }
 
 const char *main_name(MainStateEnum s)
@@ -67,178 +68,140 @@ const char *main_name(MainStateEnum s)
     case MainStateEnum::kWaitingForMotion: return "waiting";
     case MainStateEnum::kCalibrating: return "calibrating";
     case MainStateEnum::kError: return "error";
+    case MainStateEnum::kDisengaged: return "disengaged";
     default: return "other";
     }
 }
 
-// Push the door's position to the cluster, and log the line the C5 reads.
-void publish()
+// Push the mirror into the clusters, and log the line the C5 reads (only when something changed).
+void apply()
 {
     ClosureControlCluster *c = cluster();
     if (!c) return;
+    const bool known = !m.stale && strcmp(m.pos, "unknown");
     GenericOverallCurrentState st;
-    if (!door.known) {
+    if (!known) {
         // The struct is present (so commands are accepted) but the position is null: "unknown".
         st.Set(chip::MakeOptional(chip::app::DataModel::Nullable<CurrentPositionEnum>()));
     } else {
-        CurrentPositionEnum p = door.pct <= 0 ? CurrentPositionEnum::kFullyClosed
-                              : door.pct >= 100 ? CurrentPositionEnum::kFullyOpened
-                              : CurrentPositionEnum::kPartiallyOpened;
+        CurrentPositionEnum p = !strcmp(m.pos, "closed") ? CurrentPositionEnum::kFullyClosed
+                              : !strcmp(m.pos, "open")   ? CurrentPositionEnum::kFullyOpened
+                                                         : CurrentPositionEnum::kPartiallyOpened;
         st.Set(chip::MakeOptional(chip::app::DataModel::MakeNullable(p)));
     }
     (void)c->SetOverallCurrentState(chip::app::DataModel::MakeNullable(st));
-    const char *pos = !door.known ? "unknown" : door.pct <= 0 ? "closed" : door.pct >= 100 ? "open" : "partial";
-    char pct[8];
-    if (door.known) snprintf(pct, sizeof pct, "%d", door.pct); else strcpy(pct, "-");
-    // printf, not ESP_LOG: one plain line, no colour codes.
-    printf("door: pos=%s pct=%s main=%s dog=%d\n", pos, pct, main_name(c->GetMainState()), door.dog ? 1 : 0);
-}
 
-void set_main(MainStateEnum s)
-{
-    if (ClosureControlCluster *c = cluster()) (void)c->SetMainState(s);
-}
-
-void tick(chip::System::Layer *, void *);
-
-void start_ticking()
-{
-    if (door.ticking) return;
-    door.ticking = true;
-    chip::DeviceLayer::SystemLayer().StartTimer(chip::System::Clock::Milliseconds32(kTickMs), tick, nullptr);
-}
-
-void arrive()
-{
-    door.known = true;
-    door.target = -1;
-    door.calibrating = false;
-    set_main(MainStateEnum::kStopped);
-    if (ClosureControlCluster *c = cluster()) (void)c->GenerateMovementCompletedEvent();
-}
-
-void tick(chip::System::Layer *, void *)
-{
-    door.ticking = false;
-    ClosureControlCluster *c = cluster();
-    if (!c || door.fault) return;
-    MainStateEnum s = c->GetMainState();
-
-    if (s == MainStateEnum::kWaitingForMotion && !(door.target == 0 && door.dog)) {
-        set_main(MainStateEnum::kMoving);  // the doorway cleared: the close can go ahead
-        s = MainStateEnum::kMoving;
-    }
-    if (s == MainStateEnum::kMoving && door.target == 0 && door.dog) {
-        // A dog came into the doorway while closing: open again (never lock a dog out).
-        door.target = 100;
+    MainStateEnum want = m.stale ? MainStateEnum::kStopped
+                       : !strcmp(m.main, "moving")      ? MainStateEnum::kMoving
+                       : !strcmp(m.main, "calibrating") ? MainStateEnum::kCalibrating
+                       : !strcmp(m.main, "error")       ? MainStateEnum::kError
+                       : !strcmp(m.main, "disengaged")  ? MainStateEnum::kDisengaged
+                                                        : MainStateEnum::kStopped;
+    const MainStateEnum was = c->GetMainState();
+    if (want == MainStateEnum::kMoving && strcmp(m.dir, "-")) {
+        // A move the door started itself (a dog, the button, the API): say where it's going.
         GenericOverallTargetState t;
-        t.position.SetValue(chip::app::DataModel::MakeNullable(TargetPositionEnum::kMoveToFullyOpen));
+        t.position.SetValue(chip::app::DataModel::MakeNullable(!strcmp(m.dir, "open") ? TargetPositionEnum::kMoveToFullyOpen
+                                                                                      : TargetPositionEnum::kMoveToFullyClosed));
         (void)c->SetOverallTargetState(chip::app::DataModel::MakeNullable(t));
-        printf("door: reversing, dog in the doorway\n");
     }
-    if (s == MainStateEnum::kMoving && door.target >= 0) {
-        if (!door.known) door.known = true;  // the simulation starts from wherever pct is
-        door.pct += door.target > door.pct ? step_pct() : -step_pct();
-        if (door.pct >= 100 || door.pct <= 0) {
-            door.pct = door.target;
-            arrive();
-        }
-        publish();
-    } else if (s == MainStateEnum::kCalibrating) {
-        // Calibration: run to the closed stop, then the position is measured.
-        door.pct -= step_pct();
-        if (door.pct <= 0) {
-            door.pct = 0;
-            arrive();
-        }
-        publish();
+    if (want == MainStateEnum::kError && was != MainStateEnum::kError) {
+        ClosureErrorEnum e = !strcmp(m.err, "blocked") ? ClosureErrorEnum::kPhysicallyBlocked : ClosureErrorEnum::kInternalInterference;
+        (void)c->AddErrorToCurrentErrorList(e);
+        ClosureErrorEnum errs[] = {e};
+        (void)c->GenerateOperationalErrorEvent(chip::app::DataModel::List<const ClosureErrorEnum>(errs));
+    } else if (want != was) {
+        if (was == MainStateEnum::kError) c->ClearCurrentErrorList();
+        (void)c->SetMainState(want);
+        if ((was == MainStateEnum::kMoving || was == MainStateEnum::kCalibrating) && want == MainStateEnum::kStopped)
+            (void)c->GenerateMovementCompletedEvent();
     }
-    s = c->GetMainState();
-    if (s == MainStateEnum::kMoving || s == MainStateEnum::kWaitingForMotion || s == MainStateEnum::kCalibrating)
-        start_ticking();
+    if (auto *occ = OccupancySensing::FindClusterOnEndpoint(dog_ep)) occ->SetOccupancy(!m.stale && m.dog);
+
+    static char last[64] = "";
+    char ln[64];
+    snprintf(ln, sizeof ln, "pos=%s main=%s dog=%d", known ? m.pos : "unknown", main_name(c->GetMainState()), !m.stale && m.dog);
+    if (strcmp(ln, last)) {
+        strcpy(last, ln);
+        printf("door: %s%s\n", ln, m.stale ? (m.heard ? " (no word from the door for 15 s)" : " (no word from the door yet)") : "");
+    }
 }
+
+void watch(chip::System::Layer *, void *)
+{
+    if (!m.stale && now_ms() - m.at_ms > kStaleMs) {
+        m.stale = true;
+        apply();
+    }
+    chip::DeviceLayer::SystemLayer().StartTimer(chip::System::Clock::Milliseconds32(1000), watch, nullptr);
+}
+
+void send(const char *what) { printf("door cmd: %s\n", what); }
+bool accepts(char k) { return m.stale || strchr(m.acc, k); }  // not heard from: let the door itself decide
 
 class DoorDelegate : public ClosureControlClusterDelegate {
 public:
     Status HandleStopCommand() override
     {
-        door.target = -1;
-        door.calibrating = false;
-        chip::DeviceLayer::SystemLayer().ScheduleLambda([] { publish(); });
+        send("stop");
         return Status::Success;
     }
     Status HandleMoveToCommand(const chip::Optional<TargetPositionEnum> &position, const chip::Optional<bool> &,
                                const chip::Optional<Globals::ThreeLevelAutoEnum> &) override
     {
         if (!position.HasValue()) return Status::Success;
-        if (position.Value() == TargetPositionEnum::kMoveToFullyOpen) door.target = 100;
-        else if (position.Value() == TargetPositionEnum::kMoveToFullyClosed) door.target = 0;
-        else return Status::ConstraintError;
-        ESP_LOGI(TAG, "move to %s", door.target ? "open" : "closed");
-        // The cluster sets Moving or WaitingForMotion after this returns; tick from the next turn.
-        chip::DeviceLayer::SystemLayer().ScheduleLambda([] { start_ticking(); publish(); });
+        const bool open = position.Value() == TargetPositionEnum::kMoveToFullyOpen;
+        if (!open && position.Value() != TargetPositionEnum::kMoveToFullyClosed) return Status::ConstraintError;
+        if (!accepts(open ? 'o' : 'c')) {
+            ESP_LOGI(TAG, "move to %s refused: the door won't take it now", open ? "open" : "closed");
+            return Status::InvalidInState;
+        }
+        send(open ? "open" : "close");
         return Status::Success;
     }
     Status HandleCalibrateCommand() override
     {
-        door.calibrating = true;
-        door.target = -1;
-        chip::DeviceLayer::SystemLayer().ScheduleLambda([] { start_ticking(); publish(); });
+        if (!accepts('k')) return Status::InvalidInState;
+        send("calibrate");
         return Status::Success;
     }
-    // A close waits while a dog is in the doorway; an open never waits.
-    bool IsReadyToMove() override { return !(door.target == 0 && door.dog); }
-    chip::ElapsedS GetCalibrationCountdownTime() override { return travel_ms / 1000; }
-    chip::ElapsedS GetMovingCountdownTime() override { return travel_ms / 1000; }
+    // Moving at once; the C5's next line (within a fraction of a second) says what really happened, for example a
+    // close that waits for the doorway to clear shows as stopped.
+    bool IsReadyToMove() override { return true; }
+    chip::ElapsedS GetCalibrationCountdownTime() override { return 60; }
+    chip::ElapsedS GetMovingCountdownTime() override { return 10; }
     chip::ElapsedS GetWaitingForMotionCountdownTime() override { return 0; }
 } delegate;
 
-void set_dog(bool on)
+void field(const char *arg, const char *key, char *out, size_t n)
 {
-    door.dog = on;
-    // The code-driven cluster owns the Occupancy attribute (attribute::update is refused).
-    if (auto *occ = OccupancySensing::FindClusterOnEndpoint(dog_ep)) occ->SetOccupancy(on);
-    publish();
-    start_ticking();  // a waiting close may go ahead, a closing door may reverse
-}
-
-void set_fault(bool on)
-{
-    ClosureControlCluster *c = cluster();
-    if (!c) return;
-    door.fault = on;
-    if (on) {
-        // A stall: stop where it is, position no longer trusted.
-        door.target = -1;
-        door.known = false;
-        (void)c->AddErrorToCurrentErrorList(ClosureErrorEnum::kPhysicallyBlocked);
-        ClosureErrorEnum errs[] = {ClosureErrorEnum::kPhysicallyBlocked};
-        (void)c->GenerateOperationalErrorEvent(chip::app::DataModel::List<const ClosureErrorEnum>(errs));
-    } else {
-        c->ClearCurrentErrorList();
-        set_main(MainStateEnum::kStopped);
-    }
-    publish();
+    size_t k = strlen(key);
+    if (!strncmp(arg, key, k) && arg[k] == '=') strlcpy(out, arg + k + 1, n);
 }
 
 esp_err_t door_command(int argc, char **argv)
 {
-    // Runs on the console task: hand the work to the Matter thread.
-    if (argc >= 1 && !strcmp(argv[0], "status")) {
-        chip::DeviceLayer::SystemLayer().ScheduleLambda([] { publish(); });
-    } else if (argc >= 2 && !strcmp(argv[0], "dog")) {
-        bool on = !strcmp(argv[1], "on");
-        chip::DeviceLayer::SystemLayer().ScheduleLambda([on] { set_dog(on); });
-    } else if (argc >= 2 && !strcmp(argv[0], "fault")) {
-        bool on = strcmp(argv[1], "clear") != 0;
-        chip::DeviceLayer::SystemLayer().ScheduleLambda([on] { set_fault(on); });
-    } else if (argc >= 2 && !strcmp(argv[0], "travel")) {
-        int ms = atoi(argv[1]) * 1000;
-        chip::DeviceLayer::SystemLayer().ScheduleLambda([ms] { travel_ms = std::max(1000, ms); printf("door: travel %d s\n", travel_ms / 1000); });
-    } else if (argc >= 1 && !strcmp(argv[0], "forget")) {
-        chip::DeviceLayer::SystemLayer().ScheduleLambda([] { door.known = false; publish(); });
+    // The shell runs each line on the Matter thread (MainLoopESP32.cpp: ScheduleWork), so this may touch the clusters.
+    if (argc >= 1 && !strcmp(argv[0], "set")) {
+        Mirror n = m;
+        strcpy(n.acc, "");
+        for (int i = 1; i < argc; i++) {
+            field(argv[i], "pos", n.pos, sizeof n.pos);
+            field(argv[i], "main", n.main, sizeof n.main);
+            field(argv[i], "dir", n.dir, sizeof n.dir);
+            field(argv[i], "acc", n.acc, sizeof n.acc);
+            field(argv[i], "err", n.err, sizeof n.err);
+            if (!strncmp(argv[i], "dog=", 4)) n.dog = argv[i][4] == '1';
+        }
+        if (!strcmp(n.acc, "-")) strcpy(n.acc, "");
+        n.heard = true, n.stale = false, n.at_ms = now_ms();
+        m = n;
+        apply();
+    } else if (argc >= 1 && !strcmp(argv[0], "status")) {
+        printf("door: pos=%s main=%s dir=%s dog=%d acc=%s err=%s, %s\n", m.pos, m.main, m.dir, m.dog, m.acc, m.err,
+               m.stale ? "stale" : "fresh");
     } else {
-        printf("door: status | dog on|off | fault stall|clear | travel <s> | forget\n");
+        printf("door: set pos=.. main=.. dir=.. dog=.. acc=.. err=.. | status\n");
     }
     return ESP_OK;
 }
@@ -285,10 +248,12 @@ extern "C" void app_main()
     node_t *node = node::create(&node_config, attribute_cb, identify_cb);
     if (!node) { ESP_LOGE(TAG, "node create failed"); return; }
 
-    // Endpoint 1: the door, a Closure with Positioning and Calibration, tagged Door.
+    // Endpoint 1: the door, a Closure with Positioning, Calibration and ManuallyOperable, tagged Door.
     endpoint::closure::config_t door_config;
+    // ManuallyOperable: the door has a Disengaged state, which is the arm swung up off the panel.
     door_config.closure_control.feature_flags = cluster::closure_control::feature::positioning::get_id() |
-                                                cluster::closure_control::feature::calibration::get_id();
+                                                cluster::closure_control::feature::calibration::get_id() |
+                                                cluster::closure_control::feature::manually_operable::get_id();
     endpoint_t *door_endpoint = endpoint::closure::create(node, &door_config, ENDPOINT_FLAG_NONE, nullptr);
     if (!door_endpoint) { ESP_LOGE(TAG, "closure endpoint create failed"); return; }
     door_ep = endpoint::get_id(door_endpoint);
@@ -322,7 +287,11 @@ extern "C" void app_main()
 #endif
 
     if (esp_matter::start(app_event_cb) != ESP_OK) { ESP_LOGE(TAG, "Matter start failed"); return; }
-    chip::DeviceLayer::SystemLayer().ScheduleLambda([] { publish(); });
+    chip::DeviceLayer::SystemLayer().ScheduleLambda([] {
+        printf("door: hello\n");  // the C5 sends the door's state when it sees this
+        apply();
+        watch(nullptr, nullptr);
+    });
 
 #if CONFIG_ENABLE_CHIP_SHELL
     esp_matter::console::diagnostics_register_commands();
@@ -330,7 +299,7 @@ extern "C" void app_main()
     esp_matter::console::otcli_register_commands();
 #endif
     static const esp_matter::console::command_t door_cmd = {
-        .name = "door", .description = "simulated door: status | dog on|off | fault stall|clear | travel <s> | forget",
+        .name = "door", .description = "the door's state from the C5: set pos=.. main=.. dir=.. dog=.. acc=.. err=.. | status",
         .handler = door_command};
     esp_matter::console::add_commands(&door_cmd, 1);
     esp_matter::console::init();

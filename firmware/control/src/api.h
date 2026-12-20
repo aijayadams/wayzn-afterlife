@@ -60,6 +60,7 @@ struct Request {
   volatile bool done;
   volatile bool ok;
   char reason[128];
+  bool matter;  // from the H2 (Matter over Thread), not HTTP
 };
 
 static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
@@ -78,6 +79,23 @@ static void publish(const Snapshot &s) {
 static Request *next() {
   Request *r = nullptr;
   return xQueueReceive(reqq, &r, 0) == pdTRUE ? r : nullptr;
+}
+// A command from Matter (the H2): queued like an HTTP one, nobody waits for the answer. False if all are in use.
+static bool submit_matter(Cmd c) {
+  static Request pool[4];
+  static bool init = false;
+  if (!init) { for (auto &r : pool) r.done = true; init = true; }
+  for (auto &r : pool) {
+    if (!r.done) continue;
+    r.cmd = c, r.arg = false, r.body[0] = 0, r.reason[0] = 0, r.matter = true;
+    r.done = false;
+    r.ok = false;
+    Request *rp = &r;
+    if (xQueueSend(reqq, &rp, 0) == pdTRUE) return true;
+    r.done = true;
+    return false;
+  }
+  return false;
 }
 // Requests are answered only after the next snapshot is published (release()), so a status read
 // straight after any reply already shows what the request changed.
@@ -156,6 +174,7 @@ static void handleCmd(Cmd c, bool arg = false, const String *body = nullptr) {
   if (!authorized()) return;
   n_requests++;
   Request r;
+  r.matter = false;
   r.cmd = c;
   r.arg = arg;
   r.body[0] = 0;

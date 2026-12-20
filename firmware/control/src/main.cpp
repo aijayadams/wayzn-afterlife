@@ -136,14 +136,14 @@ static void led_out() {
 }
 static void led(uint8_t r, uint8_t g, uint8_t b) {
   status_rgb[0] = r, status_rgb[1] = g, status_rgb[2] = b;
-  if (led_manual || lamp_on || door_seen) return;
+  if (led_manual || lamp_on) return;
   led_rgb[0] = r, led_rgb[1] = g, led_rgb[2] = b;
   led_out();
 }
 // The Matter light on the LED: warm (2000 K) to cool (6500 K) white, at most 64 per channel like "led".
 static void lamp_apply() {
   if (led_manual) return;
-  if (door_seen) {
+  if (false) {  // the H2's own door state; it now mirrors this board's door, whose light is set below
     // Door colours (0-64): what it's doing first, then where it is.
     static const struct { const char *key; uint8_t rgb[3]; } k[] = {
         {"error", {48, 0, 0}},       {"waiting", {32, 0, 32}},  {"calibrating", {40, 12, 0}},
@@ -300,10 +300,14 @@ static constexpr int H2_LINES = 64, H2_LINE_LEN = 160;
 static char h2_ring[H2_LINES][H2_LINE_LEN + 1];
 static uint32_t h2_ring_count = 0;  // lines ever stored; the newest is at (count - 1) % H2_LINES
 static bool h2_mon = false;
+static void matter_command(const char *what);
 static void h2_line(const char *ln) {
+  const char *p;
+  if (strstr(ln, "door set ") || !strcmp(ln, "Done") || !strncmp(ln, "> ", 2)) return;  // the H2's shell echoing our state line
   strlcpy(h2_ring[h2_ring_count++ % H2_LINES], ln, H2_LINE_LEN + 1);
   if (h2_mon) say("h2| %s\n", ln);
-  const char *p;
+  if ((p = strstr(ln, "door cmd: "))) { matter_command(p + 10); return; }
+  if (strstr(ln, "door: hello")) door_seen = false;  // the H2 restarted: send it the state now
   bool changed = false;
   if ((p = strstr(ln, "LED set power: "))) lamp_on = atoi(p + 15) != 0, changed = true;
   else if ((p = strstr(ln, "LED set brightness: "))) lamp_level = constrain(atoi(p + 20), 0, 255), changed = true;
@@ -322,7 +326,6 @@ static void h2_line(const char *ln) {
       strlcpy(door_pos, pos, sizeof door_pos), strlcpy(door_main, mainst, sizeof door_main);
       if (main_changed || !moving)  // not every step of a move
         say("h2 door: %s, %s%s\n", door_pos, door_main, door_dog ? ", dog in the doorway" : "");
-      lamp_apply();
     }
   }
   if (changed) {
@@ -1283,11 +1286,47 @@ static const char *api_commands(char dir, Ended *how) {
         break;
     }
     static const char *const names[] = {"open", "close", "stop", "auto", "settings", "clear_fault", "calibrate", "relearn"};
-    say("api: %s%s%s%s\n", names[q->cmd], q->cmd == api::CMD_AUTO ? (q->arg ? " on" : " off") : "", ok ? "" : " refused",
+    say("%s: %s%s%s%s\n", q->matter ? "matter" : "api", names[q->cmd], q->cmd == api::CMD_AUTO ? (q->arg ? " on" : " off") : "", ok ? "" : " refused",
         why ? (String(": ") + why).c_str() : "");
     api::finish(q, ok, why);
   }
   return stop;
+}
+// ---------------------------------------------------------------- Matter (the H2, firmware/h2-door)
+// The H2 runs Matter over Thread and shows this door as a Closure plus an occupancy sensor. It owns no door logic:
+// this board sends it the door's state as a console line on every change and every 5 s, and it sends back
+// "door cmd: open|close|stop|calibrate", which goes through the same queue and checks as the HTTP API.
+static void matter_command(const char *what) {
+  api::Cmd c;
+  if (!strncmp(what, "open", 4)) c = api::CMD_OPEN;
+  else if (!strncmp(what, "close", 5)) c = api::CMD_CLOSE;
+  else if (!strncmp(what, "stop", 4)) c = api::CMD_STOP;
+  else if (!strncmp(what, "calibrate", 9)) c = api::CMD_CALIBRATE;
+  else { say("matter: unknown command \"%s\"\n", what); return; }
+  if (!api::submit_matter(c)) say("matter: %s dropped, busy\n", what);
+}
+static void matter_sync(char dir) {
+  if (h2_client || h2_bridge_until || !h2.baudRate()) return;  // flashing the H2, or its UART not up yet
+  const DoorwaySnap d = doorway();
+  const bool usable = door_on && door_ready();
+  const char *pos = door.stowed || !homed ? "unknown" : door_is_closed() ? "closed" : door_is_open() ? "open" : "partial";
+  // A close waiting for the doorway is "stopped": the door stands open, so "closing" would not be true.
+  const char *mainst = *door.fault ? "error" : door.arm_up ? "disengaged" : door_calibrating ? "calibrating" : dir ? "moving" : "stopped";
+  const char *err = !*door.fault ? "-" : strstr(door.fault, "in the way") || strstr(door.fault, "open") ? "blocked" : "internal";
+  char acc[4] = "", *a = acc;
+  if (usable && !door.arm_up) *a++ = 'o';
+  if (usable && !door.stowed && !*door.fault && d.reading && !dw.warming && !door_calibrating) *a++ = 'c';
+  if (usable && !door.stowed && !*door.fault && !dir) *a++ = 'k';
+  *a = 0;
+  char ln[120];
+  snprintf(ln, sizeof ln, "matter esp door set pos=%s main=%s dir=%s dog=%d acc=%s err=%s", pos, mainst,
+           dir == 'a' ? "open" : dir == 'b' ? "close" : "-", !d.clear, *acc ? acc : "-", err);
+  static char last[120] = "";
+  static uint32_t sent = 0;
+  if (!strcmp(ln, last) && millis() - sent < 5000 && door_seen) return;
+  strlcpy(last, ln, sizeof last), sent = millis();
+  h2.print(ln);
+  h2.print("\n");
 }
 static void api_publish(char dir) {
   static uint32_t last = 0, seen_p = 0, seen_o = 0;
@@ -1327,6 +1366,7 @@ static void api_publish(char dir) {
   s.uptime_s = t / 1000, s.ms = t ? t : 1;
   api::publish(s);
   api::release();
+  matter_sync(dir);
 }
 static void raw_show() {
   static uint32_t was = 0;
@@ -1395,6 +1435,7 @@ static const char *service_move(char dir, Ended *how) {
   capture_poll(dir);
   presence_poll();
   led_refresh();
+  if (!h2_client) h2_read_lines();  // Matter commands arrive from the H2 during a move too
   const char *stop = api_commands(dir, how);
   if (!stop && dir == 'b' && !attended && !door_calibrating && homed && door.auto_open && doorway().present)
     stop = "a dog wants out", *how = Ended::DOORWAY;
