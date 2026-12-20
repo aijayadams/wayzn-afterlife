@@ -174,9 +174,55 @@ static void sensor() {
     Doorway b; b.restore(a.det.bg, a.det.var);
     run(b, 10, 18, 3); CHECK(!b.clear(t));  // a dog there at a restart is still a dog
     run(b, 60, 18); CHECK(b.clear(t)); }
+  for (float shift : {0.6f, -0.6f}) {  // the whole view comes back shifted after a restart (seen 2026-12-20)
+    Doorway a; run(a, 1000, 18);
+    Doorway b; b.restore(a.det.bg, a.det.var);
+    CHECK(run(b, 50, 18 + shift) == 0);            // empty: not a dog, and no false open
+    Doorway c; c.restore(a.det.bg, a.det.var);
+    CHECK(run(c, 10, 18 + shift, 3) == 10);        // a dog there at the restart is still one
+  }
+}
+
+// presence2.h [7]: a close after a long cold open. The open view cools the room 1.5 C and the doorway column (col 3)
+// 3 C; the detector learns that. Closing, the panel brings the closed scene back (less the room's cooling): with the
+// position that isn't a dog, without it the last of the close reads "occupied". A dog by the door near closed still is.
+static void panel() {
+  puts("-- the panel coming back after a cold open");
+  std::mt19937 rng(2);
+  std::normal_distribution<float> nz(0, 0.26f);
+  float f[64];
+  auto scene = [&](float frac, float cool, float dog) {  // frac: how far open
+    for (int i = 0; i < 64; i++) {
+      int r = i / 8, c = i % 8;
+      float closed_v = 18 + (r >= 6 ? 0.6f : 0), open_v = closed_v - cool - (c == 3 && r >= 3 ? 1.5f * cool / 1.5f : 0);
+      float seen = frac > 0.3f ? open_v : open_v + (closed_v - cool - open_v) * (1 - frac / 0.3f);  // the panel covers the view
+      if (r >= 5 && c >= 3 && c <= 5) seen = frac > 0.3f ? open_v : closed_v - cool + 0.0f * frac;  // the panel itself, near closed
+      f[i] = roundf((seen + nz(rng) + (dog && (i == 33 || i == 34 || i == 41) ? dog : 0)) * 4) / 4;
+    }
+  };
+  for (int use_pos = 0; use_pos < 2; use_pos++)
+    for (float dog : {0.0f, 1.5f}) {
+      Doorway d;
+      uint32_t t = 0;
+      d.warming = false;
+      for (int n = 0; n < 600; n++, t += 100) { scene(0, 0, 0); d.frame(f, t, true, true, true, use_pos ? 0 : -1); }
+      for (int n = 0; n < 6000; n++, t += 100) {  // open 10 minutes, cooling over the first 5
+        scene(1, fminf(1.5f, n / 2000.0f), 0); d.frame(f, t, false, true, true, use_pos ? 1 : -1);
+      }
+      int occ = 0;
+      for (int n = 0; n <= 70; n++, t += 100) {  // a 7 s close; a dog arrives at the door for the last 2 s if dog
+        float frac = 1 - n / 70.0f;
+        scene(frac, 1.5f, n > 50 ? dog : 0); d.frame(f, t, false, true, false, use_pos ? frac : -1);
+        if (n > 50) occ += !d.clear(t);
+      }
+      printf("     position %s, dog %.1f C: occupied in %d of the last 20 frames\n", use_pos ? "known" : "unknown", dog, occ);
+      if (use_pos && !dog) CHECK(occ == 0);   // the panel isn't a dog
+      if (dog) CHECK(occ >= 10);              // a dog is, either way
+    }
 }
 
 int main() {
+  panel();
   logic();
   stow();
   sensor();

@@ -26,6 +26,16 @@ Newest first. One entry per session: what was done, what was learned, links.
 - **A dog pushes the panel while it opens (verified on camera).** At 08:23:07 a dog put his head into the half-open gap;
   the current rose 270 mA over normal and the open stopped and waited 10 s. Opens now keep going through a push, with the
   current limit, the peak, no movement and a 2 s push cap still stopping a real jam. Host-tested; flashed 08:50.
+- **The background knows where the panel is (inferred from replays).** In the last 30 % of a close the detector expects
+  the closed-door scene less the room's cooling (the median of rows 0–1 and cols 5–7). Replayed on today's 13 inside
+  events: e5001's three false "occupied" stretches after the cold open are gone (highest reading while closing 0.65 → 0.52)
+  and every labelled dog is caught as before. A first version also ran while the door sat closed, which could hide
+  warmth up to an old snapshot; caught on review and limited to a moving panel before it mattered.
+- **Two false opens straight after an update (verified).** At 10:13:27 and 10:18:27, 4 s after the restart, presence
+  came on with no dog the camera could see. The scene hadn't changed (±0.1 °C against the frames just before), but
+  the kept background no longer matched it: the next restart showed the whole view 0.44 °C off. The restart now takes
+  that shift out on the first frame (the median over the 64 pixels); a host test covers ±0.6 °C, empty and with a dog.
+  The deck camera saw a dog go out at 10:14:34, so the door was used while open.
 
 ## 2026-12-19: the board runs the door 🎉
 

@@ -503,6 +503,7 @@ static portMUX_TYPE dw_mux = portMUX_INITIALIZER_UNLOCKED;
 struct DoorwaySnap { bool clear, present, reading; const char *state; float peak, score; int peak_i, residue; uint32_t relearns, ms; };
 static DoorwaySnap dw_snap = {false, false, false, "starting", 0, 0, -1, 0, 0, 0};
 static volatile bool dw_closed = false, dw_known = false, dw_still = true;
+static volatile float dw_open_frac = -1;  // how far open, 0 closed .. 1 at the open position; < 0 unknown (presence2.h [7])
 static uint32_t rtc_sum() {
   uint32_t h = 2166136261u;
   for (size_t i = 0; i < offsetof(RtcKeep, sum); i++) h = (h ^ ((const uint8_t *)&rtc)[i]) * 16777619u;
@@ -566,7 +567,7 @@ static void doorway_task(void *) {
     float amb, px[64];
     if (dw_relearn) dw_relearn = false, dw.relearn();
     if (ge_frame(&amb, px)) {
-      dw.frame(px, millis(), dw_closed, dw_known, dw_still);
+      dw.frame(px, millis(), dw_closed, dw_known, dw_still, dw_open_frac);
       for (int i = 0; i < 64; i++) raw_px[i] = constrain((int)lroundf(px[i] * 4), 0, 255);
       raw_seq = raw_seq + 1;
       rec_frame(px, dw.last.present && !dw.warming, dw.last.occupied);
@@ -1395,6 +1396,7 @@ static void capture_start(const char *why) {
 static void capture_poll(char dir) {
   rec_ph = dir == 'a' ? 'o' : dir == 'b' ? 'c' : !homed ? '?' : door_is_closed() ? 'C' : 'O';
   rec_p = homed ? constrain(pos_x() - door_closed, -32000, 32000) : 0;
+  dw_open_frac = homed && door_closed && open_counts() < 0 ? constrain((door_closed - pos_x()) / (float)-open_counts(), 0.0f, 1.0f) : -1.0f;
   const DoorwaySnap d = doorway();
   static bool was_clear = true;
   if (dir) capture_start(dir == 'a' ? "opening" : "closing");
@@ -1468,6 +1470,13 @@ static void api_poll() {
 
 static void door_poll() {
   static bool begun = false;
+  static bool told = false;
+  if (dw.restore_checked && !told) {
+    told = true;
+    say("doorway: first frame against the kept background: mean %+.2f C, warmest %+.2f C at row %d col %d, %d pixels above +0.5 C; "
+        "whole view shifted %+.2f C, taken out\n",
+        dw.restore_mean, dw.restore_max, dw.restore_max_i / 8, dw.restore_max_i % 8, dw.restore_warm, dw.restore_shift);
+  }
   dw_known = homed;
   dw_closed = door_is_closed();
   dw_still = true;

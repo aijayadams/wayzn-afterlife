@@ -22,6 +22,10 @@
 //    of the scene keeps tracking drift, so a long "occupied" cannot be prolonged by drift
 //    elsewhere.
 // 5. Cell weights (0..1) for presence and for occupied separately: the user's "zones".
+// 7. Door position (Board swap only; the ESP32 Add-on doesn't pass one). Near closed, the empty scene is the
+//    closed-door snapshot less the whole room's cooling since (median over rows 0-1 and cols 5-7). After a long cold
+//    open the arriving panel read +0.45-0.65 against a background learned on the open view, at the 0.6 occupied level
+//    (2026-12-20); warmth up to the closed scene is covered, warmth above it (a dog) counts in full.
 // 6. Residue release. After a dog lies or stands by the door and leaves, the floor where it was
 //    stays warm (0.4-0.7 reference-C over the background, one or two pixels) and rule 4 holds
 //    `occupied` until that warmth has been learned at alpha_present (~8 min): the door stays open
@@ -93,6 +97,10 @@ struct Params {
   int recover_frames = 1800;    // for at most 3 min after the door closed
   float noref_rate = 0.002f;    // no snapshot (power cut while open): bg follows warming at most this per frame
   float noise_ref = 0.26f;      // reference pixel noise (C); pixels are normalised to it
+  // [7] door position (when the caller knows it): near closed, the empty scene is the closed-door snapshot,
+  // less however much the whole room has cooled since. Warmth that only brings a pixel back up to that is the
+  // panel or the room coming back, not a dog; anything warmer still counts in full.
+  float near_closed = 0.3f;     // open fraction below which the closed scene is expected
   float var_rate = 0.0005f;     // noise learning rate (frame-difference variance), while clear
   // [6] residue release
   int res_frames = 900;         // a warm pixel still (no re-warming) this long (90 s) is residue; 0 = off
@@ -173,12 +181,24 @@ class Detector {
   // One frame (deg C), whether the door is closed, and whether the door state is known at all.
   // Door transitions count only between known states, and not until the first known state after a
   // reset, so a snapshot is never taken of an open door.
-  Result update(const float t[64], bool door_closed, bool door_known = true) {
+  // open_frac: how far open the panel is (0 closed, 1 at the open position), or < 0 if the caller doesn't know.
+  Result update(const float t[64], bool door_closed, bool door_known = true, float open_frac = -1) {
     Result r;
     if (!ready) {
       for (int i = 0; i < 64; i++) bg[i] = n_ ? bg[i] + (t[i] - bg[i]) / (n_ + 1) : t[i];
       if (++n_ >= kWarmup) ready = true;
       return r;
+    }
+    // [7] near closed with a snapshot, while the panel is off the frame: cover warmth up to the closed scene, less the
+    // room's own cooling. Before this frame is judged, so the frame the panel arrives in already counts against the
+    // closed scene. Never with the door closed: there the snapshot ages, and [3]'s recovery takes over.
+    if (open_frac >= 0 && open_frac < p.near_closed && !door_closed && have_ref_ && door_known) {
+      float c = roomCooling();
+      for (int i = 0; i < 64; i++) {
+        float now = bg[i] + s[i] + p.a_s * (t[i] - bg[i] - s[i]);  // where the pixel is, smoothed, with this frame
+        float target = ref[i] - c < now ? ref[i] - c : now;         // never above that: it only covers warmth
+        if (target > bg[i]) { float step = target - bg[i]; bg[i] += step; s[i] -= step; s2[i] -= step; s3[i] -= step; }
+      }
     }
     // [1]+[2] smoothed, normalised rise per pixel
     float sn[64];
@@ -290,6 +310,17 @@ class Detector {
   }
 
  private:
+  // [7] how much colder the room is than at the snapshot: the median over the pixels that never see the doorway
+  // (rows 0-1, cols 5-7), never below 0. A dog there moves the median by little.
+  float roomCooling() const {
+    float d[40];
+    int n = 0;
+    for (int i = 0; i < 64; i++)
+      if (i < 16 || i % 8 >= 5) d[n++] = ref[i] - (bg[i] + s[i]);
+    for (int a = 1; a < n; a++) for (int b = a; b > 0 && d[b] < d[b - 1]; b--) { float x = d[b]; d[b] = d[b - 1]; d[b - 1] = x; }
+    float m = 0.5f * (d[n / 2 - 1] + d[n / 2]);
+    return m > 0 ? m : 0;
+  }
   static constexpr int kWarmup = 20;
   int n_ = 0, on_run_ = 0, off_run_ = 0, occ_clear_ = 0, rec_left_ = 0, noref_left_ = 0;
   uint32_t ref_seq_ = 0;

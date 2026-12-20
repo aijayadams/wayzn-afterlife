@@ -216,6 +216,13 @@ travel, the closed door and the normal current are stored.
 - **Button:** opens, or closes once the doorway has been clear for 3 s (verified); a press during a move stops it.
 - **Doorway:** no closing while it's warm, while the sensor warms up (90 s after a power cut) or if it stops answering.
   If that happens during a close, the door opens fully again and stays open. Waiting and reopening are both verified.
+- **The panel coming home:** the sensor knows where the panel is. In the last 30 % of a close it expects the scene it saw
+  when the door was closed, less however much the room has cooled since, so the panel itself isn't taken for a dog. A
+  dog there is warmer than that and still counts. On today's captures this removes three false "occupied" stretches after
+  a long cold open and loses no labelled dog (inferred from replays; not yet seen live).
+- **After a software restart** the learned doorway is kept, but the whole view can come back shifted by about 0.4 °C.
+  Twice on 2026-12-20 that read as a dog and opened the door. The first frame now takes the shift out (the median of the
+  64 pixels, which a dog can't move), and the log says how big it was (verified: closed and clear after the next update).
 - **Something in the way:** while closing, a rise of 90 mA above what this move has been taking opens it again; a door
   that is just stiffer does not ([lab log](LOG.md)).
 - **A dog pushing while it opens:** an open keeps going through a rise in current, because opening can't squeeze a dog.

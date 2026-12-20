@@ -5,6 +5,7 @@
 #pragma once
 #include <stdint.h>
 #include <string.h>
+#include <algorithm>
 #include "drift.h"
 #include "presence2.h"
 
@@ -20,9 +21,15 @@ class Doorway {
   void restore(const float bg[64], const float var[64]) {
     det.loadBackground(bg, var);
     warming = false;
+    check_restore = true;
   }
-  // One good frame (C), about every 100 ms. still: nothing is moving. Closed and known are the door's.
-  void frame(const float t[64], uint32_t now, bool closed, bool known, bool still) {
+  // How the first frame after restore() differed from the restored background, and the whole-view shift taken out.
+  bool restore_checked = false;
+  float restore_mean = 0, restore_max = 0, restore_shift = 0;  // shift: what was added to the kept background
+  int restore_max_i = 0, restore_warm = 0;
+  // One good frame (C), about every 100 ms. still: nothing is moving. Closed and known are the door's; open_frac is how
+  // far open the panel is (0 closed, 1 at the open position), < 0 if not known.
+  void frame(const float t[64], uint32_t now, bool closed, bool known, bool still, float open_frac = -1) {
     same = have && !memcmp(prev, t, sizeof prev) ? same + 1 : 0;
     memcpy(prev, t, sizeof prev);
     have = true;
@@ -34,7 +41,23 @@ class Doorway {
       warming = false;
       relearn();
     }
-    last = det.update(t, closed, known);
+    if (check_restore) {  // the first frame after restore(): the whole view can come back shifted (seen +-0.4 C, 2026-12-20)
+      check_restore = false, restore_checked = true;
+      float d[64];
+      for (int i = 0; i < 64; i++) {
+        d[i] = t[i] - det.bg[i];
+        restore_mean += d[i] / 64;
+        if (d[i] > restore_max) restore_max = d[i], restore_max_i = i;
+        if (d[i] > 0.5f) restore_warm++;
+      }
+      // Take out the shift of the whole view (the median: a dog covers at most ~14 of 64 pixels, so stays a dog).
+      std::sort(d, d + 64);
+      restore_shift = 0.5f * (d[31] + d[32]);
+      if (restore_shift > 2) restore_shift = 2;
+      if (restore_shift < -2) restore_shift = -2;
+      for (int i = 0; i < 64; i++) det.bg[i] += restore_shift;
+    }
+    last = det.update(t, closed, known, open_frac);
     // Relearn on drift only while closed or lost, as the ESP32 Add-on: when open, a stuck "occupied" just keeps it open.
     if (drift.update(t, last.occupied, now) && still && (closed || !known)) relearn(), relearns++;
   }
@@ -54,7 +77,7 @@ class Doorway {
  private:
   ge2::DriftWatch drift;
   float prev[64];
-  bool have = false, warm_started = false;
+  bool have = false, warm_started = false, check_restore = false;
   int same = 0;
   uint32_t warm_t0 = 0, last_ms = 0;
 };
