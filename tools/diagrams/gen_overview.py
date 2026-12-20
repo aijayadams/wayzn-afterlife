@@ -131,7 +131,7 @@ def pill(s, x, y, label, sty, icon=None):
 # --------------------------------------------------------------------------------------- original -> A -> B
 # One row per layer, one column per stage, so you read across a row to see what happened to that layer. One visual
 # grammar: Wayzn's parts grey, ours teal, the door warm; a removed part is no box, just a dashed link and a note.
-W, H = 1320, 700
+W, H = 1320, 740
 v = Svg(W, H, "Original, ESP32 Add-on and Board swap: what each layer of the door becomes")
 v.rect(0, 0, W, H, "#ffffff", rx=0)
 STYLE = {
@@ -142,9 +142,9 @@ STYLE = {
 LINK = "#94a3b8"
 X0, CW, BW, BH = 190, 370, 260, 54
 ROWS = [("ctl", "You control it", 128), ("cloud", "Cloud", 212), ("brain", "Brain", 312),
-        ("mcu", "Motor control", 392), ("drv", "Motor driver", 472)]
+        ("mcu", "Motor control", 432), ("drv", "Motor driver", 512)]
 Y = {k: y for k, _, y in ROWS}
-DOOR_Y = 566
+DOOR_Y = 606
 
 
 def block(cx, y, who, label, sub, w=BW):
@@ -189,6 +189,11 @@ for k, (title, status, scol) in enumerate(cols):
     # the board each stage runs on: a frame around brain, motor control and driver
     who = "ours" if k == 2 else "wayzn"
     fx, fy, fw, fh = cx - BW / 2 - 18, Y["brain"] - 30, BW + 36, Y["drv"] + BH + 14 - (Y["brain"] - 30)
+    if k == 1:  # the ESP32 is a board of its own, wired to Wayzn's
+        v.rect(fx, fy, fw, BH + 40, "none", STYLE["ours"][1], rx=14, sw=1.5, extra='stroke-dasharray="5 4"')
+        v.text(fx + 12, fy + 18, "ESP32 dev board", 12, STYLE["ours"][3], "start", "bold")
+        fy, fh = Y["mcu"] - 34, Y["drv"] + BH + 14 - (Y["mcu"] - 34)
+        v.text(cx + 14, fy + 18, "imp module held off", 12, "#64748b", "start", extra='font-style="italic"')
     v.rect(fx, fy, fw, fh, "none", STYLE[who][1], rx=14, sw=1.5, extra='stroke-dasharray="5 4"')
     v.text(fx + 12, fy + 18, "our control board" if k == 2 else "Wayzn's control board", 12, STYLE[who][3],
            "start", "bold")
@@ -216,7 +221,7 @@ for k, (title, status, scol) in enumerate(cols):
             v.text(cx + 112, py - 4, "local,", 12.5, "#64748b", "start", extra='font-style="italic"')
             v.text(cx + 112, py + 12, "no cloud", 12.5, "#64748b", "start", extra='font-style="italic"')
         block(cx, Y["brain"], "ours", "ESP32 brain" if k == 1 else "ESP32-C5",
-              "replaces the imp" if k == 1 else "+ H2 radio for Thread")
+              "wired on, takes over from the imp" if k == 1 else "+ H2 radio for Thread")
     if k < 2:
         link(cx, Y["brain"] + BH, Y["mcu"])
         block(cx, Y["mcu"], "wayzn", "STM32", "Wayzn's motor controller")
@@ -234,11 +239,11 @@ v.text(X0 + 1.5 * CW, DOOR_Y + 42, "motor · encoder · 8×8 thermal sensor · c
 # legend
 lx = X0 + 20
 for who, lab in (("wayzn", "Wayzn's part"), ("ours", "ours (open)"), ("door", "the door, unchanged")):
-    v.rect(lx, 650, 22, 18, STYLE[who][0], STYLE[who][1], rx=4, sw=2)
-    v.text(lx + 30, 664, lab, 13, "#334155", "start")
+    v.rect(lx, 690, 22, 18, STYLE[who][0], STYLE[who][1], rx=4, sw=2)
+    v.text(lx + 30, 704, lab, 13, "#334155", "start")
     lx += 30 + 7.2 * len(lab) + 40
-v.add(f'<line x1="{lx}" y1="659" x2="{lx + 22}" y2="659" stroke="{LINK}" stroke-width="2" stroke-dasharray="3 5"/>')
-v.text(lx + 30, 664, "removed", 13, "#334155", "start")
+v.add(f'<line x1="{lx}" y1="699" x2="{lx + 22}" y2="699" stroke="{LINK}" stroke-width="2" stroke-dasharray="3 5"/>')
+v.text(lx + 30, 704, "removed", 13, "#334155", "start")
 v.save("before-after.svg")
 
 # --------------------------------------------------------------------------------------- presence
