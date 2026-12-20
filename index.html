@@ -148,14 +148,14 @@ footer { border-top: 1px solid var(--rule); padding: 30px 0 60px; font-size: 13.
 </div></div>
 
 <header class="hero"><div class="wrap">
-  <div class="eyebrow">Phase B · WYP-BC-100 replacement</div>
+  <div class="eyebrow">Board swap · WYP-BC-100 replacement</div>
   <h1>A new brain and motor driver for the Wayzn door.</h1>
   <p class="lede">Wayzn's cloud shuts down in March 2027. This board drops into the door in place of Wayzn's own control board: same 33.94 × 152.6 mm outline, the same four posts, and every connector, the button and the status LED where Wayzn put them. One ESP32-C5 runs the door and drives the motor itself. There is no STM32, no Electric Imp and no cloud.</p>
   <div class="status">
     <div><b>Layout</b><span><i class="dot ok"></i>ERC, DRC with schematic parity: clean</span></div>
     <div><b>First board</b><span><i class="dot ok"></i>Assembled at home, 14 Dec 2026</span></div>
-    <div><b>Bring-up</b><span><i class="dot wip"></i>C5 on Wi-Fi with OTA; H2 flashed through the C5</span></div>
-    <div><b>Motor</b><span><i class="dot no"></i>Held off in firmware; not driven yet</span></div>
+    <div><b>In the door</b><span><i class="dot ok"></i>Runs a real door day to day since 19 Dec 2026</span></div>
+    <div><b>Bring-up</b><span><i class="dot wip"></i>Still to test: the 1.10 A cap and Matter in the door. <a href="https://github.com/aijayadams/wayzn-afterlife/blob/main/docs/CONTROL-BOARD-BRINGUP.md">Record</a></span></div>
   </div>
 </div></header>
 
@@ -227,8 +227,9 @@ footer { border-top: 1px solid var(--rule); padding: 30px 0 60px; font-size: 13.
 
 <section><div class="wrap">
   <h2>Pictures</h2>
-  <h3>Renders, routing and the fit check</h3>
+  <h3>In the door, renders, routing and the fit check</h3>
   <div class="gallery">
+    <figure class="wide"><a href="img/in-door.jpg"><img src="img/in-door.jpg" alt="The control board in the door unit, cover off, with the motor, thermal sensor, encoder and antennas connected" loading="lazy"></a><figcaption>Board 1 in a real door, cover off. It drives the motor, reads the encoder, the thermal sensor and the button, and talks to Home Assistant over Wi-Fi.</figcaption></figure>
     <figure class="wide"><a href="img/render-both.png"><img src="img/render-both.png" alt="3D render of the control board, top and bottom sides, laid horizontally" loading="lazy"></a><figcaption>KiCad 3D render, top and bottom. The 12 V and motor connectors are at the left end, the encoder and Grid-EYE at the right.</figcaption></figure>
     <figure><a href="img/render-top.png"><img src="img/render-top.png" alt="Top render, vertical" loading="lazy"></a><figcaption>Top side.</figcaption></figure>
     <figure><a href="img/render-bottom.png"><img src="img/render-bottom.png" alt="Bottom render, vertical" loading="lazy"></a><figcaption>Bottom side, with the programming header labels.</figcaption></figure>
@@ -259,11 +260,12 @@ footer { border-top: 1px solid var(--rule); padding: 30px 0 60px; font-size: 13.
     <a href="https://github.com/aijayadams/wayzn-afterlife/tree/main/hardware/control-board"><i>GitHub ↗</i><b>KiCad sources</b><span>The board is generated from <span class="mono">design.py</span> and <span class="mono">layout.py</span>; <span class="mono">build.sh</span> rebuilds it. Needs KiCad 10.</span></a>
     <a href="https://github.com/aijayadams/wayzn-afterlife/blob/main/hardware/control-board/fab/ORDER.md"><i>GitHub ↗</i><b>Ordering and assembly</b><span>PCB settings, the stencil, and the home reflow plan.</span></a>
     <a href="https://github.com/aijayadams/wayzn-afterlife/blob/main/docs/CONTROL-BOARD.md"><i>GitHub ↗</i><b>Design notes</b><span>Why each choice was made, what the board replaces, and the bring-up plan.</span></a>
+    <a href="https://github.com/aijayadams/wayzn-afterlife/blob/main/docs/CONTROL-BOARD-BRINGUP.md"><i>GitHub ↗</i><b>Bring-up record</b><span>Each block of the board tested, from first power to running the door.</span></a>
   </div>
 </div></section>
 
 <footer><div class="wrap">
-  Part of <a href="https://github.com/aijayadams/wayzn-afterlife">wayzn-afterlife</a>: keeping Wayzn dog doors working after the cloud goes away. Not affiliated with Wayzn. If you just want your door working after the shutdown, start with <a href="https://github.com/aijayadams/wayzn-afterlife#phase-a-an-esp32-brain-on-your-existing-board">Phase A</a>, which runs on the door's existing board today.
+  Part of <a href="https://github.com/aijayadams/wayzn-afterlife">wayzn-afterlife</a>: keeping Wayzn dog doors working after the cloud goes away. Not affiliated with Wayzn. If you just want your door working after the shutdown, start with the <a href="https://github.com/aijayadams/wayzn-afterlife#getting-started-with-the-esp32-add-on">ESP32 Add-on</a>, which keeps the door's own board.
 </div></footer>
 
 <div class="tip" id="tip"></div>

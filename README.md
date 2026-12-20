@@ -1,6 +1,6 @@
 # wayzn-afterlife: control board site
 
-The GitHub Pages site for the Phase B control board. Built from the main repo's sources:
+The GitHub Pages site for the Board swap control board. Built from the main repo's sources:
 
     python3 _src/build.py <path to a wayzn-afterlife checkout>
 
