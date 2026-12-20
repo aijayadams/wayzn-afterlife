@@ -214,7 +214,10 @@ travel, the closed door and the normal current are stored.
 - **Home Assistant:** the same local API as Phase A ([API.md](API.md)). Verified with the integration's own code.
 - **For a dog:** opens when the detector says one wants out, closes once clear for 15 s. Off until `door auto on` or Home
   Assistant's auto-open switch. Host-tested only.
-- **Status light:** blinks amber while a close is waiting, red on a fault. Not looked at yet.
+- **Status light and button:** every colour and press is listed in the
+  [firmware README](../firmware/control/README.md#the-button). The light shows through the closed case (verified).
+- **Swinging the arm up:** the accelerometer sees it, the arm retracts and stays stowed, and nothing moves it until it is
+  down again. Host-tested; not tried on the door yet.
 
 ### Thread and Matter: a test light
 

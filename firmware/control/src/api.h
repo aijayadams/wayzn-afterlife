@@ -46,6 +46,9 @@ struct Snapshot {
   float open_percent = 0, open_inches = 0, presence_th = 0, occupied_th = 0;
   int p = 0;
   uint32_t ms = 0;  // when the door loop published this
+  // Only on this board (docs/API.md, "Phase B"):
+  bool engaged = true;    // the arm is on the panel; false = swung up, so nothing here moves the door
+  bool can_stow = false;  // the arm's reference is set, so it can tell
   uint32_t uptime_s = 0;
 };
 
@@ -124,9 +127,10 @@ static void handleStatus() {
   portEXIT_CRITICAL(&mux);
   const uint32_t age = s.ms ? millis() - s.ms : 0xFFFFFFFF;  // the door loop stopped: don't go on repeating its last word
   if (age > 15000) strlcpy(s.state, "unknown", sizeof s.state);
-  static char b[1500];  // net task only; kept off its 6 KB stack
+  static char b[2000];  // net task only; kept off its 6 KB stack
   snprintf(b, sizeof b,
-           "{\"state\":\"%s\",\"detail\":\"%s\",\"position\":\"%s\",\"p\":%d,\"fault\":%s%s%s,"
+           "{\"device\":\"control-board\",\"firmware\":\"" __DATE__ " " __TIME__ "\",\"features\":[%s],\"engaged\":%s,"
+           "\"state\":\"%s\",\"detail\":\"%s\",\"position\":\"%s\",\"p\":%d,\"fault\":%s%s%s,"
            "\"presence\":%s,\"occupied\":%s,\"presence_age_ms\":%ld,\"occupied_age_ms\":%ld,\"auto\":%s,\"hold\":%s,\"close_pending\":%s,\"grideye_ok\":%s,"
            "\"status_age_ms\":%lu,\"uptime_s\":%lu,\"motor_current\":%d,\"last_move_peak_current\":%d,\"travel_counts\":%d,"
            "\"travel_inches\":%.2f,\"last_move_effort\":%d,\"effort_current\":%d,\"effort_limit\":%d,\"profile_stored\":%s,"
@@ -134,7 +138,7 @@ static void handleStatus() {
            "\"motor_current_a\":%.3f,\"last_move_current_a\":%.3f,\"last_move_current_limit_a\":%.3f,"
            "\"settings\":{\"auto_open\":%s,\"auto_close\":%s,\"obstruction_detection\":%s,\"hold_s\":%lu,"
            "\"open_percent\":%.1f,\"open_inches\":%.1f,\"open_counts\":%d,\"expected_travel\":%d,\"expected_travel_inches\":%.2f,\"stall_allowance\":%d,\"stall_allowance_inches\":%.3f,\"presence_threshold\":%.2f,\"occupied_threshold\":%.2f}}",
-           s.state, s.detail, s.position, s.p, s.fault[0] ? "\"" : "", s.fault[0] ? jsonEscape(s.fault).c_str() : "null",
+           s.can_stow ? "\"stow\"" : "", s.engaged ? "true" : "false", s.state, s.detail, s.position, s.p, s.fault[0] ? "\"" : "", s.fault[0] ? jsonEscape(s.fault).c_str() : "null",
            s.fault[0] ? "\"" : "", s.presence ? "true" : "false", s.occupied ? "true" : "false", (long)s.presence_age_ms, (long)s.occupied_age_ms,
            s.auto_mode ? "true" : "false", s.hold ? "true" : "false", s.close_pending ? "true" : "false",
            s.grideye_ok ? "true" : "false",

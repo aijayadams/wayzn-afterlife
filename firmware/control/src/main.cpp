@@ -35,6 +35,7 @@
 #include "door.h"
 #include "doorway.h"
 #include "motion.h"
+#include "tilt.h"
 
 #ifndef WIFI_SSID
 #error "WIFI_SSID not set: copy secrets.ini.example to secrets.ini (top of the repo)"
@@ -87,7 +88,7 @@ static void say(const char *fmt, ...) {
   Serial.print(buf);
   // Never wait for the console: a client that stopped reading must not hold up a move.
   if (client && client.connected() && client_auth) send(client.fd(), buf, strlen(buf), MSG_DONTWAIT);
-  if (logq && SYSLOG_HOST[0] && !in_command && buf[0] != ' ' && buf[0] != '\n' && strncmp(buf, "h2", 2) && strncmp(buf, "ge", 2)) {
+  if (logq && SYSLOG_HOST[0] && !in_command && buf[0] != ' ' && buf[0] != '\n' && strncmp(buf, "h2", 2) && strncmp(buf, "ge", 2) && strncmp(buf, "F ", 2)) {
     LogLine l;
     strlcpy(l.s, buf, sizeof l.s);
     l.s[strcspn(l.s, "\n")] = 0;
@@ -109,7 +110,10 @@ static int lamp_level = 254, lamp_kelvin = 4000;  // Matter-side brightness 0..2
 static bool door_seen = false, door_dog = false;
 static char door_pos[12] = "", door_main[14] = "";
 static bool led_rmt_ready = false;
-static int door_light = 0;  // the door's own signal over everything else: 1 = a close is waiting, 2 = fault (both blink)
+// The door's own signals, over everything else. The colours and what they mean: firmware/control/README.md, "The light".
+enum Light { L_NONE, L_WAITING, L_FAULT, L_STOWED, L_MOVING };
+static Light door_light = L_NONE;
+static bool door_on = false;  // it moves by itself (power-up), for the button, for dogs. Needs everything measured and learned
 static void led_out() {
   if (!led_rmt_ready) {
     led_rmt_ready = rmtInit(pin::LED, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_1, 20000000);
@@ -118,9 +122,11 @@ static void led_out() {
   }
   rmt_data_t d[24];
   uint8_t grb[3] = {led_rgb[1], led_rgb[0], led_rgb[2]};
-  if (door_light && !led_manual) {
-    const bool lit = millis() / 400 % 2;
-    grb[0] = lit && door_light == 1 ? 24 : 0, grb[1] = lit ? 48 : 0, grb[2] = 0;
+  if (door_on && !led_manual) {
+    static const uint8_t c[][3] = {{0, 0, 0}, {48, 24, 0}, {48, 0, 0}, {16, 16, 16}, {48, 24, 0}};
+    const uint8_t *want = door_light ? c[door_light] : status_rgb;  // the real door's light, not the H2's test door's
+    const bool lit = (door_light != L_WAITING && door_light != L_FAULT) || millis() / 400 % 2;
+    for (int i = 0; i < 3; i++) grb[i] = lit ? want[i == 0 ? 1 : i == 1 ? 0 : 2] : 0;
   }
   for (int i = 0; i < 24; i++) {
     int th = ((grb[i / 8] & (0x80 >> (i % 8))) ? LED_T1H_NS : LED_T0H_NS) / 50;
@@ -166,7 +172,7 @@ static void lamp_apply() {
 }
 static void led_refresh() {
   static uint32_t last = 0;
-  static int was = 0;
+  static Light was = L_NONE;
   if (millis() - last < (door_light ? 100 : 1000) && was == door_light) return;
   last = millis(), was = door_light;
   led_out();
@@ -507,6 +513,22 @@ static DoorwaySnap doorway() {
   return s;
 }
 static Doorway dw;
+static ArmTilt tilt;  // written by the doorway task, read by the loop
+static volatile bool tilt_ok = false;
+static void tilt_read() {
+  static bool set_up = false;
+  uint8_t d[6];
+  if (!set_up) set_up = i2c_reg_write(ACC_ADDR, 0x20, 0x57) && i2c_reg_write(ACC_ADDR, 0x23, 0x88);
+  tilt_ok = set_up && i2c_reg_read(ACC_ADDR, 0x28, d, 6);
+  if (!tilt_ok) { set_up = false; return; }  // not answering: the arm stays as last seen
+  const float a[3] = {(float)((int16_t)(d[0] | d[1] << 8) >> 4), (float)((int16_t)(d[2] | d[3] << 8) >> 4),
+                      (float)((int16_t)(d[4] | d[5] << 8) >> 4)};
+  if (a[0] || a[1] || a[2]) tilt.update(a, millis());
+}
+// Every thermal frame on the console ("ge raw on"), with where the panel is: for tuning the detector on real data.
+static bool ge_raw = false;
+static uint8_t raw_px[64];
+static volatile uint32_t raw_seq = 0;
 static volatile bool dw_relearn = false;
 static volatile bool dw_bg_fresh = false;  // dw_bg/dw_var hold a new background for the loop to keep
 static float dw_bg[64], dw_var[64];
@@ -517,7 +539,12 @@ static void doorway_task(void *) {
     vTaskDelayUntil(&wake, pdMS_TO_TICKS(100));
     float amb, px[64];
     if (dw_relearn) dw_relearn = false, dw.relearn();
-    if (ge_frame(&amb, px)) dw.frame(px, millis(), dw_closed, dw_known, dw_still);
+    if (ge_frame(&amb, px)) {
+      dw.frame(px, millis(), dw_closed, dw_known, dw_still);
+      for (int i = 0; i < 64; i++) raw_px[i] = constrain((int)lroundf(px[i] * 4), 0, 255);
+      raw_seq = raw_seq + 1;
+    }
+    tilt_read();
     uint32_t now = millis();
     DoorwaySnap s = {dw.clear(now), dw.last.present && dw.reading(now) && !dw.warming, dw.reading(now), dw.state(now), dw.last.peak, dw.last.score,
                      dw.last.peak_i, dw.last.residue, dw.relearns, now};
@@ -781,12 +808,15 @@ static int now_ma = 0, move_top_ma = -1, move_ma = 0, move_limit_ma = 0, move_ef
 static bool use_doorway = true;         // setting obstruction_detection
 static bool doorway_ok() { DoorwaySnap s = doorway(); return use_doorway ? s.clear : s.reading; }
 static const char *service_move(char dir, Ended *how);  // answers the API during a move; a reason to stop, or null
+static int soft_limit = 0;  // a lower limit for the whole operation (stowing the arm); 0 = none
+static constexpr int STOW_MA = 450;
 static bool attended = true;  // a console move: it stops if the console goes silent. The door's own moves don't need one
 
 // watch: a closing leg that must not start, or go on, with the doorway not clear. Off only for the short back-offs.
 static LegResult run_leg(const char *name, char dir, int goal, float speed, int limit = 0, bool use_learned = false,
                          bool watch = true) {
   watch = watch && dir == 'b';
+  if (soft_limit) limit = soft_limit;
   if (!limit) limit = dir == 'b' && !use_learned ? min(limit_ma, UNLEARNED_CLOSE_MA) : limit_ma;
   LegResult r = {Leg::RUNNING, true, 0, Ended::FAILED};
   last_how = Ended::FAILED;
@@ -1052,7 +1082,6 @@ static bool learn_run() {
 
 // ---------------------------------------------------------------- the door itself (door.h)
 static DoorLogic door;
-static bool door_on = false;  // it moves by itself (power-up) and for the button. Needs everything measured and learned
 static bool door_ready() { return travel && door_closed && learned.magic == LEARNED_MAGIC; }
 static constexpr float COUNTS_PER_INCH = 767.0f;
 // The open position, as counts from the closed door like Phase A's open_counts (negative). Stored only once set: the
@@ -1078,6 +1107,7 @@ static void settings_load() {
   s_occupied = constrain(prefs.getFloat("occ", 0.6f), 0.4f, ge2::kOccPeakMax);
   dw.det.p.on_score = s_presence, dw.det.p.off_score = s_presence / 2;
   dw.det.p.occ_peak = s_occupied, dw.det.p.occ_peak_off = s_occupied * 0.75f;
+  if (prefs.getBytesLength("arm_ref") == sizeof tilt.ref) prefs.getBytes("arm_ref", tilt.ref, sizeof tilt.ref);
 }
 static void settings_save() {
   prefs.putBool("auto", door.auto_open), prefs.putBool("aclose", door.auto_close), prefs.putUInt("hold", door.hold_s);
@@ -1137,13 +1167,15 @@ static bool settings_apply(const char *body, String &err) {
 }
 
 static void door_show() {
+  if (door.stowed) say("door: the arm is swung up and stowed: nothing moves\n");
   say("door: %s, %s; auto-open %s; doorway %s%s%s%s%s\n", !door_ready() ? "not set up (measure, closed, learn)" : door_on ? "on" : "off",
       !homed ? "position unknown" : door_is_open() ? "open" : door_is_closed() ? "closed" : "partly open",
       door.auto_open ? "on" : "off", doorway().state, *door.fault ? "; FAULT: " : "", door.fault, door.hold ? "; held open" : "",
       door.waiting() ? "; a move is waiting" : "");
 }
 static void door_say() {
-  if (*door.note) say("door: %s%s%s\n", door.note, *door.fault ? ": " : "", door.fault);
+  if (*door.note && *door.fault) say("door: FAULT: %s; %s\n", door.fault, door.note);
+  else if (*door.note) say("door: %s\n", door.note);
   door.note = "";
 }
 
@@ -1151,6 +1183,7 @@ static void door_say() {
 // Answers what has come in. During a move (dir set), returns why it should stop, or null.
 static const char *api_commands(char dir, Ended *how) {
   const char *stop = nullptr;
+  static const char *const UP = "the arm is swung up, off the panel";
   for (api::Request *q; (q = api::next());) {
     const uint32_t t = millis();
     const DoorwaySnap d = doorway();
@@ -1162,12 +1195,14 @@ static const char *api_commands(char dir, Ended *how) {
     switch (q->cmd) {
       case api::CMD_OPEN:
         if (!usable) { refuse("the door logic is off or not set up"); break; }
+        if (door.stowed) { refuse(UP); break; }
         op_wait = Op::NONE;
         door.open(t, homed || (dir && !door_calibrating), true);
         if (dir && (dir == 'b' || door_calibrating || attended)) stop = "open asked for", *how = Ended::REPLACED;
         break;
       case api::CMD_CLOSE:
         if (!usable) refuse("the door logic is off or not set up");
+        else if (door.stowed) refuse(UP);
         else if (*door.fault) refuse("a fault is latched: clear it first");
         else if (!d.reading) refuse("Grid-EYE not reading");
         else if (dw.warming) refuse("Grid-EYE warming up after a cold start (90 s)");
@@ -1193,6 +1228,7 @@ static const char *api_commands(char dir, Ended *how) {
       case api::CMD_CLEAR_FAULT: door.clear_fault(); break;
       case api::CMD_CALIBRATE:
         if (!usable) refuse("the door logic is off or not set up");
+        else if (door.stowed) refuse(UP);
         else if (*door.fault) refuse("a fault is latched: clear it first");
         else if (dir) refuse("door is moving");
         else if (!doorway().clear) refuse(doorway().state);
@@ -1223,8 +1259,10 @@ static void api_publish(char dir) {
   api::Snapshot s;
   const bool wide = homed && pos_x() < door_closed * 85 / 100;  // at rest partway: only "open" if there's a real gap
   const char *st = dir == 'a' ? "opening" : dir == 'b' ? "closing" : door_is_closed() ? "closed" : door_is_open() || wide ? "open" : "unknown";
+  if (door.stowed) st = "unknown";  // the panel is loose from the arm: where it is, nobody knows
+  s.engaged = !door.stowed, s.can_stow = tilt.has_ref() && tilt_ok;
   strlcpy(s.state, st, sizeof s.state);
-  strlcpy(s.detail, door_calibrating ? "calibrating" : dir ? st : !homed ? "position-unknown" : door_is_closed() ? "closed"
+  strlcpy(s.detail, door.stowed ? (dir ? "stowing" : "stowed") : door_calibrating ? "calibrating" : dir ? st : !homed ? "position-unknown" : door_is_closed() ? "closed"
                     : door_is_open() ? "open" : "partly-open", sizeof s.detail);
   strlcpy(s.position, homed ? "known" : "unknown", sizeof s.position);
   strlcpy(s.fault, door.fault, sizeof s.fault);
@@ -1247,16 +1285,41 @@ static void api_publish(char dir) {
   api::publish(s);
   api::release();
 }
+static void raw_show() {
+  static uint32_t was = 0;
+  if (!ge_raw || was == raw_seq) return;
+  was = raw_seq;
+  char b[250];
+  int n = snprintf(b, sizeof b, "F %lu %d", (unsigned long)millis(), homed ? pos_x() : -1);
+  for (int i = 0; i < 64 && n < (int)sizeof b - 5; i++) n += snprintf(b + n, sizeof b - n, " %d", raw_px[i]);
+  say("%s\n", b);
+}
 static const char *service_move(char dir, Ended *how) {
+  raw_show();
+  led_refresh();
   const char *stop = api_commands(dir, how);
   if (!stop && dir == 'b' && !attended && !door_calibrating && homed && door.auto_open && doorway().present)
     stop = "a dog wants out", *how = Ended::DOORWAY;
+  if (!attended && tilt.up != door.stowed) {
+    door.arm(millis(), tilt.up, homed);
+    stop = tilt.up ? "the arm was swung up" : "the arm came down", *how = Ended::REPLACED;
+  }
   api_publish(dir);
   return stop;
 }
 static void api_poll() {
   api_commands(0, nullptr);
   door_say();
+  raw_show();
+  static uint32_t beat = 0;
+  if (millis() - beat >= 30000) {  // the log's sign of life (an alert watches for its absence)
+    beat = millis();
+    const DoorwaySnap d = doorway();
+    say("hb door=%s x=%d doorway=%s presence=%d auto=%d hold=%d fault=%s arm=%s up=%lu rssi=%d heap=%u\n",
+        door.stowed ? "stowed" : !homed ? "unknown" : door_is_open() ? "open" : door_is_closed() ? "closed" : "partly-open",
+        homed ? pos_x() : -1, d.state, d.present, door.auto_open, door.hold, *door.fault ? door.fault : "none", tilt.up ? "up" : "down",
+        millis() / 1000, WiFi.RSSI(), ESP.getFreeHeap());
+  }
   api_publish(0);
 }
 
@@ -1276,23 +1339,31 @@ static void door_poll() {
     rtc.hold = door.hold, strlcpy(rtc.fault, door.fault, sizeof rtc.fault);
     rtc.pos_ok = homed, rtc.x = pos_x(), rtc.magic = RTC_MAGIC, rtc.sum = rtc_sum();
   }
-  if (!door_on || !door_ready() || ota_active || op_wait != Op::NONE) { door_light = 0; return; }
+  if (!door_on || !door_ready() || ota_active || op_wait != Op::NONE) { door_light = L_NONE; return; }
   if (!begun) begun = true, door.begin(millis(), homed);
+  door.arm(millis(), tilt.up, homed);
   DoorIn in;
   in.now = millis(), in.known = homed, in.open = door_is_open(), in.clear = doorway_ok(), in.present = doorway().present;
   Act a = door.next(in);
-  door_light = *door.fault ? 2 : door.waiting_to_close() ? 1 : 0;
+  door_light = *door.fault ? L_FAULT : door.stowed ? L_STOWED : door.waiting_to_close() ? L_WAITING : L_NONE;
   door_say();
   if (a == Act::NONE) return;
-  static const char *const doing[] = {"", "finding the open end", "opening", "closing", "calibrating"};
+  static const char *const doing[] = {"", "finding the open end", "opening", "closing", "calibrating", "retracting the arm"};
   say("door: %s\n", doing[(int)a]);
   attended = false;
+  if (!*door.fault) door_light = L_MOVING;
   move_top_ma = move_effort = -1;
   const int from = enc_count();
   Ended e;
   last_how = end_how = Ended::FAILED;
   if (a == Act::HOME) {
     e = home_run('a', 400) ? Ended::DONE : last_how == Ended::DONE ? Ended::FAILED : last_how;
+  } else if (a == Act::STOW) {
+    // Hands are near and the arm carries nothing (about 250 mA): stop at the slightest resistance.
+    soft_limit = STOW_MA;
+    if (!homed) e = home_run('a', 400) ? Ended::DONE : last_how == Ended::DONE ? Ended::FAILED : last_how;
+    else e = pos_x() <= END_NEAR + 20 ? Ended::DONE : run_leg("retract", 'a', pos_x() - END_NEAR, 400).how;
+    soft_limit = 0;
   } else if (a == Act::CALIBRATE) {
     door_calibrating = true, homed = false;
     e = closed_run() && learn_run() ? Ended::DONE : last_how == Ended::DONE ? Ended::FAILED : last_how;
@@ -1403,7 +1474,7 @@ static void command(String line) {
     say("commands: status, i2c scan, acc, ge | ge mon on|off, enc | enc zero | enc mon on|off, led <r> <g> <b> (0-64) | led auto\n");
     say("  h2 pins | h2 begin | h2 probe | h2 reset | h2 boot | h2 bridge on|off | h2 log [n] | h2 mon on|off | h2 send <line>\n");
     say("  motor arm | motor pulse <a|b> <ms> [limit mA] (resistor load only) | motor jog <a|b> <duty %%> <ms> [max counts] [limit mA] (drive disengaged) \n");
-    say("  door | door on|off | door open|close | door auto on|off | door clear | doorway\n");
+    say("  door | door on|off | door open|close | door auto on|off | door clear | doorway | arm | arm ref | arm ref clear | ge raw on|off\n");
     say("  pos | home <a|b> [speed] | measure [speed] | go <%% closed> [speed] | closed [mA] | learn | margin [open close] | start | cancel | limit [mA] | prof | prof clear (door button starts and stops moves), reboot\n");
   } else if (line == "i2c scan") {
     i2c_scan();
@@ -1431,6 +1502,17 @@ static void command(String line) {
   } else if (line == "door clear") {
     door.clear_fault();
     door_show();
+  } else if (line == "ge raw on" || line == "ge raw off") {
+    ge_raw = line == "ge raw on";
+    say("ge raw %s\n", ge_raw ? "on: every frame, as F <ms> <counts from open> <64 pixels, C x4>" : "off");
+  } else if (line == "arm" || line == "arm ref" || line == "arm ref clear") {
+    if (line != "arm") {
+      for (int i = 0; i < 3; i++) tilt.ref[i] = line == "arm ref" ? roundf(tilt.g[i]) : 0;
+      prefs.putBytes("arm_ref", tilt.ref, sizeof tilt.ref);
+    }
+    say("arm: %s, %.0f degrees from the reference (%.0f %.0f %.0f mg); now %.0f %.0f %.0f mg%s\n",
+        !tilt.has_ref() ? "no reference: set it with the arm on the panel (arm ref)" : tilt.up ? "swung up" : "on the panel", tilt.angle,
+        tilt.ref[0], tilt.ref[1], tilt.ref[2], tilt.g[0], tilt.g[1], tilt.g[2], tilt_ok ? "" : "; ACCELEROMETER NOT ANSWERING");
   } else if (line == "ge mon on" || line == "ge mon off") {
     ge_mon = line == "ge mon on";
     say("ge mon %s\n", ge_mon ? "on: one summary line a second" : "off");
@@ -1790,10 +1872,11 @@ void setup() {
     door.hold = rtc.hold;
     strlcpy(door.fault, rtc.fault, sizeof door.fault);
     if (rtc.pos_ok && travel) open_count = rtc.x + enc_count(), homed = true;
-    say("restarted (reason %d): %s, %s\n", (int)why, homed ? "position kept" : "position unknown",
+    say("rtc: restored after a restart (reason %d): %s, %s\n", (int)why, homed ? "position kept" : "position unknown",
         rtc.bg_ok ? "doorway background kept" : "learning the doorway again");
   } else {
     memset(&rtc, 0, sizeof rtc);
+    say("rtc: no saved door state (reason %d)\n", (int)why);
   }
   xTaskCreate(doorway_task, "doorway", 8192, nullptr, 2, nullptr);
   xTaskCreate(api_task, "api", 8192, nullptr, 1, nullptr);

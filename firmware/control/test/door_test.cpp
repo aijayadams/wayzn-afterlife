@@ -5,6 +5,7 @@
 #include <random>
 #include "door.h"
 #include "doorway.h"
+#include "tilt.h"
 
 static int bad = 0;
 static void check(bool ok, const char *what, int line) {
@@ -113,6 +114,34 @@ static void logic() {
   { World w; w.d.calibrate(w.t, false); w.wait(100); w.in.known = false; w.end(Act::CALIBRATE, Ended::FAILED); CHECK(w.wait(100) == Act::HOME); }
 }
 
+static void stow() {
+  puts("-- the arm");
+  { World w(true, false); w.d.auto_open = true; w.wait(1000); w.d.arm(w.t, true, true); CHECK(w.wait(100) == Act::STOW);
+    w.end(Act::STOW, Ended::DONE); w.dog(true); CHECK(w.wait(HOUR) == Act::NONE);  // no dog, button or command moves it
+    CHECK(!w.d.close(w.t, true)); w.d.open(w.t, true, true); CHECK(w.wait(HOUR) == Act::NONE);
+    w.press(); CHECK(w.wait(100) == Act::STOW); w.end(Act::STOW, Ended::USER); CHECK(w.wait(HOUR) == Act::NONE);
+    w.d.arm(w.t, false, true); w.in.open = true; w.dog(false); CHECK(w.wait(HOUR) == Act::NONE);  // held where it is
+    w.d.close(w.t, true); CHECK(w.wait(10000) == Act::CLOSE); }
+  { World w; w.d.arm(w.t, true, true); w.wait(100); w.end(Act::STOW, Ended::DONE); w.d.arm(w.t, false, true); w.d.close(w.t, true);
+    CHECK(w.wait(9900) == Act::NONE); CHECK(w.wait(4000) == Act::CLOSE); }  // hands first get clear
+  { World w; w.wait(5000); w.press(); w.wait(10000); w.d.arm(w.t, true, true); w.end(Act::CLOSE, Ended::REPLACED); CHECK(w.wait(100) == Act::STOW); }
+  { World w(false, false); w.d.begin(w.t, false); w.d.arm(w.t, true, false); CHECK(w.wait(100) == Act::STOW); w.in.known = false; w.end(Act::STOW, Ended::BLOCKED);
+    w.in.known = false; w.d.arm(w.t, false, false); CHECK(w.wait(20000) == Act::HOME && w.took >= 9900); }
+  { World w; int n = 0; w.wait(5000);  // Home Assistant asks again every minute against something solid
+    for (; n < 30 && !*w.d.fault; n++) { w.d.close(w.t, true); if (w.wait(60000) != Act::CLOSE) break; w.end(Act::CLOSE, Ended::BLOCKED); w.wait(100); w.end(Act::OPEN, Ended::DONE); w.wait(60000); }
+    CHECK(n == 3 && !strncmp(w.d.fault, "something", 9)); }
+  ArmTilt a;
+  uint32_t t = 0xFFFFFF00u;
+  auto feed = [&](float x, float y, float z, int n) { float v[3] = {x, y, z}; for (int i = 0; i < n; i++, t += 100) a.update(v, t); return a.up; };
+  CHECK(!feed(0, 0, 1000, 50));  // no reference: never up
+  a.ref[0] = -1020, a.ref[1] = -10, a.ref[2] = -46;
+  CHECK(!feed(-1020, -10, -46, 50)); CHECK(!feed(-900, -400, 0, 50));  // 24 degrees: not yet
+  CHECK(!feed(0, -1000, 0, 5)); CHECK(!feed(-1020, 0, 0, 30));         // a knock
+  CHECK(feed(0, -1000, 0, 30)); CHECK(feed(-900, -400, 0, 100));        // up, and still up at 24
+  CHECK(!feed(-1020, 0, 0, 60));
+  CHECK(!feed(0, -200, 0, 50));  // free fall or shaking
+}
+
 static void sensor() {
   puts("-- doorway sensor");
   std::mt19937 rng(1);
@@ -146,6 +175,7 @@ static void sensor() {
 
 int main() {
   logic();
+  stow();
   sensor();
   printf(bad ? "%d FAILED\n" : "all passed\n", bad);
   return bad != 0;

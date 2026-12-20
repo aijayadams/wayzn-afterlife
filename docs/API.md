@@ -26,7 +26,17 @@ additive. The board's host is `wayzn-control.local`. What differs there, because
 | A close that meets something solid | Opens again and sets `hold`: it stays open until somebody asks for a close |
 | Stopped partway | `open` with `detail` `partly-open` if the gap is over 15 % of the travel, else `unknown` |
 | `fault` | Could not open after 3 tries; 3 reversals in 2 minutes; 10 openings for a dog in 15 minutes. A press of the door's button clears it too |
+| `POST /api/open`, `close`, `calibrate` with the arm swung up | Refused (409, "the arm is swung up, off the panel") |
 | `status_age_ms` | Time since the door's control loop last reported (normally under 0.2 s) |
+
+Fields only the control board sends. A client must treat a missing one as "Phase A":
+
+| Field | |
+|---|---|
+| `device` | `control-board`. Phase A doesn't send it |
+| `firmware` | When the firmware was built |
+| `features` | What this door can do beyond Phase A, as a list. `stow` = it can tell that the arm is swung up |
+| `engaged` | `false` while the arm is swung up: `state` is then `unknown` and `detail` is `stowing` or `stowed`. The status is fresh all the same, so settings and sensors stay valid |
 
 ## From a web page
 
