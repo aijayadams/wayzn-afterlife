@@ -9,11 +9,11 @@
 // what it takes to accelerate, or to push. end_at: the end switch opens. wall_at: something solid. drag: extra load.
 struct Sim {
   double pos = 0, v = 0, ma = 0;
-  double end_at = 1e9, wall_at = 1e9, drag_from = 1e9, drag_ma = 0, push_from = 1e9, push_ma = 0, gain = 17.5;
+  double end_at = 1e9, wall_at = 1e9, drag_from = 1e9, drag_ma = 0, push_from = 1e9, push_to = 1e9, push_ma = 0, gain = 17.5;
   bool wire_off = false;
   void step(double duty, double dt) {
     bool cut = wire_off || pos >= end_at;
-    double vt = duty > 10.5 ? (duty - 10.5) * gain : 0, load = (pos >= drag_from ? drag_ma : 0) + (pos >= push_from ? push_ma : 0);
+    double vt = duty > 10.5 ? (duty - 10.5) * gain : 0, load = (pos >= drag_from ? drag_ma : 0) + (pos >= push_from && pos < push_to ? push_ma : 0);
     if (cut) { vt = 0; }
     vt = fmax(0, vt - load * 1.5);
     double tau = cut ? 0.01 : 0.05;
@@ -122,6 +122,21 @@ int main() {
     o = run(m, 9000, p, n, 90);
     check("learned: soft push", o, o.s == Leg::BLOCKED && o.pos > 2990 && o.pos < 3300); }
   { LegConfig c; c.speed = 250; Sim m; m.end_at = 200; o = run(m, 400, c); check("slow touch of an end", o, o.s == Leg::END); }
+  // Opening, push_ok: a dog shoving the panel doesn't stop it; a real jam still does.
+  LegConfig q = p;
+  q.push_ok = true;
+  for (double ma : {110.0, 180.0}) {  // 2026-12-20's shove: 700 mA smoothed against a normal of ~430
+    Sim m = panel; m.push_from = 3000, m.push_to = 3600, m.push_ma = ma; o = run(m, 9000, q, n, 150);
+    check(ma < 150 ? "open: shove, kept going" : "open: hard shove, kept going", o, o.s == Leg::ARRIVED);
+  }
+  { Sim m = panel; m.push_from = 3000, m.push_to = 3600, m.push_ma = 300; o = run(m, 9000, q, n, 150);
+    check("open: shove past the 850 mA limit stops", o, o.s == Leg::BLOCKED && o.pos < 3600); }
+  { Sim m = panel; m.push_from = 3000, m.push_ma = 120; o = run(m, 9000, q, n, 150);
+    check("open: push that never ends", o, o.s == Leg::BLOCKED && o.pos < 6000); }
+  { Sim m = panel; m.wall_at = 3000; o = run(m, 6000, q, n, 150);
+    check("open: jammed solid", o, o.s == Leg::BLOCKED && o.pos < 3005 && o.t < 5); }
+  { Sim m = panel; m.drag_from = 3000, m.drag_ma = 400; o = run(m, 9000, q, n, 150);
+    check("open: heavy drag", o, o.s == Leg::BLOCKED && o.pos < 4500); }
   printf(bad ? "%d FAILED\n" : "all passed\n", bad);
   return bad != 0;
 }

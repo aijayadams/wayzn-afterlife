@@ -18,7 +18,7 @@ additive. The board's host is `wayzn-control.local`. What differs there, because
 | `POST /api/close` with the position unknown | Finds the open end first, then closes |
 | `POST /api/calibrate` | Finds the open end and the closed door again and learns the normal current: about 3 minutes, two full closes and opens, then closes. Refused as on the ESP32 Add-on |
 | `open_percent`, `open_inches`, `open_counts` | Up to fully open (100 %), which is also the default |
-| `last_move_effort` | How close the move came to "something in the way": the highest rise in current, in % of the rise that would have stopped it. 100 = it stopped. `effort_current` and `effort_limit` are the mA at that moment and the mA that would have stopped it |
+| `last_move_effort` | How close the move came to "something in the way": the highest rise in current, in % of the rise that would have stopped it. 100 = it stopped. A door open on the Board swap keeps going through a push (a dog shoving the panel), so there it can be over 100 without stopping. `effort_current` and `effort_limit` are the mA at that moment and the mA that would have stopped it |
 | `expected_travel` | Checked by a calibration started from Home Assistant: a closed position more than 2 % off is not saved |
 | `stall_allowance` | Stored and reported, not used |
 | `closed_end_drift`, `closed_end_limit` | Always 0 and false |

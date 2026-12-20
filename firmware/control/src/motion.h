@@ -15,6 +15,12 @@ struct LegConfig {
   float max_duty = 85;      // %
   float limit_ma = 500;     // smoothed current that means "blocked", once up to speed
   float fast_ma = 850;      // unsmoothed, held 10 ms
+  // An open may be pushed: an impatient dog shoves the panel while it opens (2026-12-20, camera). Opening can't squeeze
+  // a dog, so a rise above the move's normal doesn't stop it. The guards against a real jam stay: the current limit,
+  // the peak, no progress, and a push that lasts longer than push_max_s, which is more than any dog's shove.
+  bool push_ok = false;
+  float push_max_s = 2.0f;
+  float push_slow_s = 1.0f;  // how long it may run much slower than asked while pushed (0.15 s otherwise)
 };
 
 enum class Leg { RUNNING, ARRIVED, END, BLOCKED };
@@ -79,10 +85,13 @@ class LegControl {
       // Speeding up takes extra current: allow it until 0.25 s after reaching speed.
       float limit = cfg.limit_ma + (cruise_s < 0.25f ? START_EXTRA_MA : 0);
       if (smooth_ma > limit) return finish(Leg::BLOCKED, "current over the limit");
-      if (normal_ma > 0 && cruise_s >= 0.25f && load.blocked(dt, moved, smooth_ma, normal_ma, margin_ma))
-        return finish(Leg::BLOCKED, "current rose above this move's normal");
+      bool rose = normal_ma > 0 && cruise_s >= 0.25f && load.blocked(dt, moved, smooth_ma, normal_ma, margin_ma);
+      if (rose && !cfg.push_ok) return finish(Leg::BLOCKED, "current rose above this move's normal");
+      push_now = rose ? push_now + dt : fmaxf(0, push_now - dt);  // a push, and how long it has gone on (eases off when it stops)
+      if (rose) pushed_s += dt;
+      if (push_now > cfg.push_max_s) return finish(Leg::BLOCKED, "pushed for too long: stuck");
       slow_s = speed < 0.5f * want && smooth_ma >= END_MA ? slow_s + dt : 0;
-      if (slow_s >= 0.15f) return finish(Leg::BLOCKED, "much slower than asked");
+      if (slow_s >= (cfg.push_ok && push_now > 0 ? cfg.push_slow_s : 0.15f)) return finish(Leg::BLOCKED, "much slower than asked");
     }
 
     float brake = sqrtf(2 * cfg.accel * left);  // slow enough to stop in what's left
@@ -96,6 +105,7 @@ class LegControl {
   }
 
   float duty = 0, speed = 0, want = 0, smooth_ma = 0;
+  float pushed_s = 0;  // time this leg spent pushed (push_ok), for the log
   const char *why = "";
   LoadWatch load;
 
@@ -110,6 +120,6 @@ class LegControl {
   int goal, prog = 0, win_moved = 0;
   bool started = false;
   uint32_t t_us = 0, prog_us = 0, win_us = 0;
-  float run_s = 0, integral = 0, fast_s = 0, slow_s = 0, cruise_s = 0;
+  float run_s = 0, integral = 0, fast_s = 0, slow_s = 0, cruise_s = 0, push_now = 0;
   Leg state = Leg::RUNNING;
 };

@@ -216,8 +216,12 @@ travel, the closed door and the normal current are stored.
 - **Button:** opens, or closes once the doorway has been clear for 3 s (verified); a press during a move stops it.
 - **Doorway:** no closing while it's warm, while the sensor warms up (90 s after a power cut) or if it stops answering.
   If that happens during a close, the door opens fully again and stays open. Waiting and reopening are both verified.
-- **Something in the way:** a rise of 90 mA above what this move has been taking opens it again; a door that is just
-  stiffer does not ([lab log](LOG.md)).
+- **Something in the way:** while closing, a rise of 90 mA above what this move has been taking opens it again; a door
+  that is just stiffer does not ([lab log](LOG.md)).
+- **A dog pushing while it opens:** an open keeps going through a rise in current, because opening can't squeeze a dog.
+  One of the dogs shoves the panel to get out faster (seen on the deck camera, 2026-12-20), and the old rule stopped the
+  open and waited 10 s. A real jam still stops it: the 850 mA limit, a 1.05 A peak, no movement for 0.2 s, or a push that
+  lasts more than 2 s. The log says `pushed while opening for ... s`. Host-tested; not yet seen on the door.
 - **Home Assistant:** the same local API as the ESP32 Add-on ([API.md](API.md)). Verified with the integration's own code.
 - **For a dog:** opens when the detector says one wants out, closes once clear for 15 s. Off until `door auto on` or Home
   Assistant's auto-open switch. Host-tested only.

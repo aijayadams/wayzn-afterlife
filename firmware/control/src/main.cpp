@@ -885,6 +885,7 @@ static LegResult run_leg(const char *name, char dir, int goal, float speed, int 
   LegConfig cfg;
   cfg.speed = speed;
   cfg.limit_ma = limit;
+  cfg.push_ok = dir == 'a' && use_learned;  // the door's own opens: a dog may push (LegConfig)
   cfg.fast_ma = constrain(limit + 300, 850, 1050);  // under the driver's own 1.10 A cap.  // single readings swing far above the average
   LegControl ctl(cfg, goal);
   const int sign = dir == 'a' ? 1 : -1, c0 = enc_count();
@@ -968,6 +969,8 @@ static LegResult run_leg(const char *name, char dir, int goal, float speed, int 
       dir == 'a' ? "opened" : "closed", r.moved, took / 1000.0f, stop ? "STOPPED: " : "", stop ? stop : ctl.why,
       (enc_count() - c1) * sign, ctl.smooth_ma, peak);
   if (use_learned) say("  against the learned normal: baseline %+.0f mA, highest rise above it %.0f mA\n", ctl.load.extra, ctl.load.top);
+  if (ctl.pushed_s > 0) say("%s: pushed while opening for %.1f s, up to %.0f mA above normal; %s\n", name, ctl.pushed_s, ctl.load.top,
+                            r.end == Leg::BLOCKED ? "stopped" : "kept going");
   return r;
 }
 

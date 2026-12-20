@@ -12,6 +12,21 @@ Newest first. One entry per session: what was done, what was learned, links.
 - A close with the position unknown runs the calibration instead. That path is host-tested but has not
   yet happened on the door.
 
+## 2026-12-20: Matter on the real door, a cold morning, and a dog who pushes
+
+- **Matter over Thread drives and reports the real door (verified).** The H2 mirrors the door's state from the C5, and
+  Home Assistant's Matter door closed it. Open and stop from Matter are not yet tested on the door.
+- **A cold morning (verified, capture e5001).** With the door open ~10 min the scene cooled ~1.5 °C, the doorway column
+  ~3 °C. The long "occupied" was a dog's warm pixel (r4c2) fading slowly; the draft adds no flicker. The panel itself reads
+  +0.45–0.6 °C at rows 5–7, cols 3–5 near closed after a long cold open, close to the 0.6 limit: the background needs to
+  know where the panel is.
+- **Labels from the deck camera (verified).** The G6's recording shows the dog door through the glass. In captures
+  e5006/e5007 a dog is one row tall (row 4) and a person walking past is four rows tall in one column. One person event:
+  a cue to test, not a rule yet.
+- **A dog pushes the panel while it opens (verified on camera).** At 08:23:07 a dog put his head into the half-open gap;
+  the current rose 270 mA over normal and the open stopped and waited 10 s. Opens now keep going through a push, with the
+  current limit, the peak, no movement and a 2 s push cap still stopping a real jam. Host-tested; flashed 08:50.
+
 ## 2026-12-19: the board runs the door 🎉
 
 - **Home Assistant runs the door through the new board (verified).** It took over the old controller's place on the network,
