@@ -6,8 +6,8 @@ STM32 firmware ([STM-FIRMWARE.md](STM-FIRMWARE.md)) is used as a **reference** f
 thresholds, not cloned. Carrier v3 (`hardware/carrier/`) is parked as the fallback (it needs its right end
 pulled in clear of the posts before it could be ordered: see WYP-BC-100-MECHANICAL.md).
 
-**Board: [hardware/control-board/](../hardware/control-board/README.md)**, v1 laid out 2026-11-24 (ERC/DRC clean, not
-ordered): C5 + H2, DRV8876 (current cap 1.10 A: VREF = 3V3, R_IPROPI = 3.0 k), TPS54202 buck, the Wayzn outline,
+**Board: [hardware/control-board/](../hardware/control-board/README.md)**, v1 laid out 2026-11-24, first board
+in a door since 2026-12-19: C5 + H2, DRV8876 (current cap 1.10 A: VREF = 3V3, R_IPROPI = 3.0 k), TPS54202 buck, the Wayzn outline,
 holes and connector positions from the scans.
 
 Why: Phase A (an ESP32 dev board as the brain) works, and a full board is cleaner than a carrier piggybacked on someone

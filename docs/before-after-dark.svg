@@ -81,8 +81,8 @@
 <line x1="745.0" y1="526" x2="745.0" y2="558" stroke="#7e90a9" stroke-width="2"/>
 <polygon points="740.0,557 750.0,557 745.0,565" fill="#7e90a9"/>
 <text x="1115.0" y="52" font-size="26" fill="#b9c6e6" text-anchor="middle" font-weight="bold" >Phase B</text>
-<rect x="1008.6" y="66" width="212.79999999999998" height="28" rx="14" fill="#0d1117" stroke="#f69144" stroke-width="2" />
-<text x="1115.0" y="85" font-size="13.5" fill="#f69144" text-anchor="middle" font-weight="bold" >First board on the bench</text>
+<rect x="1045.5" y="66" width="139.0" height="28" rx="14" fill="#0d1117" stroke="#71fad3" stroke-width="2" />
+<text x="1115.0" y="85" font-size="13.5" fill="#71fad3" text-anchor="middle" font-weight="bold" >Works in a door</text>
 <line x1="930" y1="112" x2="930" y2="548" stroke="#29313b" stroke-width="1.5"/>
 <text x="930" y="62" font-size="28" fill="#7e90a9" text-anchor="middle" font-weight="bold" >→</text>
 <rect x="967.0" y="282" width="296" height="258" rx="14" fill="none" stroke="#77eee4" stroke-width="1.5" stroke-dasharray="5 4"/>

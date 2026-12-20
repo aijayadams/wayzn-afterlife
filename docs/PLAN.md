@@ -1,8 +1,8 @@
 # Plan: keep the door running after Wayzn's cloud shuts down
 
 > **Naming note (2026-11-25):** this plan's options map onto the README's phases: **option A** (replace the
-> imp, keep the STM32) is **Phase A**, now working; **option C** (a new drop-in board) is **Phase B**, in
-> design; option B (new STM32 firmware) was not pursued. The plan is kept as written for the record.
+> imp, keep the STM32) is **Phase A**, now working; **option C** (a new drop-in board) is **Phase B**, running
+> a real door since 2026-12-19; option B (new STM32 firmware) was not pursued. The plan is kept as written for the record.
 
 Written 2026-11-20. Wayzn's site now shows a closing notice; we have no
 shutdown date for Firebase or their Electric Imp account.

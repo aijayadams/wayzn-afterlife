@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 325" width="1200" height="325" font-family="Helvetica, Arial, sans-serif">
-<title>Phase B control board: bring-up status</title>
+<title>Phase B control board: what works</title>
 <rect x="0" y="0" width="1200" height="325" rx="0" fill="#0d1117" stroke="none" stroke-width="2" />
-<text x="600" y="36" font-size="24" fill="#b9c6e6" text-anchor="middle" font-weight="bold" >Phase B control board: hardware blocks tested</text>
+<text x="600" y="36" font-size="24" fill="#b9c6e6" text-anchor="middle" font-weight="bold" >Phase B control board: working in a door</text>
 <rect x="15" y="60" width="1170" height="210" rx="16" fill="#0f5132" stroke="#0b3d26" stroke-width="3" />
 <circle cx="33" cy="78" r="9" fill="#0d1117" stroke="#0b3d26" stroke-width="2"/>
 <circle cx="1167" cy="78" r="9" fill="#0d1117" stroke="#0b3d26" stroke-width="2"/>

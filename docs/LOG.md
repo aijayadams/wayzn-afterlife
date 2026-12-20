@@ -12,7 +12,7 @@ Newest first. One entry per session: what was done, what was learned, links.
 - A close with the position unknown runs the calibration instead. That path is host-tested but has not
   yet happened on the door.
 
-## 2026-12-19: the board runs the door's motor 🎉
+## 2026-12-19: the board runs the door 🎉
 
 - **Home Assistant runs the door through the new board (verified).** It took over the old controller's place on the network,
   and the `wayzn` integration carried on with the same entities. The integration now recognises the board and adds an "Arm

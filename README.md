@@ -12,27 +12,27 @@ answers on your own network instead:
 
 - **Wi-Fi:** the door answers simple web requests on your home network (a local [API](docs/API.md)).
   An [integration](https://github.com/aijayadams/wayzn) for Home Assistant, the open-source smart-home
-  hub, is built on it. Works today (Phase A).
+  hub, is built on it. Works today, in both phases.
 - **Thread:** a low-power radio network for smart-home devices. Over it the door speaks Matter, the
-  standard that Apple Home, Google Home and Home Assistant all understand. On the bench (Phase B).
+  standard that Apple Home, Google Home and Home Assistant all understand. Tested with a simulated door on the Phase B board; not connected to the real door yet.
 
 Questions and build help: [Discord](https://discord.gg/PcHCGrkvbK). Bugs:
 [issues](https://github.com/aijayadams/wayzn-afterlife/issues).
 
 ## The two phases
 
-<img src="docs/before-after.svg#gh-light-mode-only" alt="Original, Phase A and Phase B, one row per layer of the door. Original: the Wayzn app, the Wayzn and Electric Imp clouds, and on Wayzn's control board the imp module, the STM32 motor controller and the DRV8828 motor driver. Phase A, works today: your home automation over local Wi-Fi with no cloud, and an ESP32 brain in place of the imp; Wayzn's STM32 and DRV8828 stay. Phase B, first board on the bench: your home automation over Matter on Thread, or Home Assistant and the local API over Wi-Fi; our own control board, where an ESP32-C5 (with an ESP32-H2 radio for Thread) is the brain and runs the motor itself through a DRV8876 with a 1.1 A cap; the STM32 is gone. The door itself (motor, encoder, 8×8 thermal sensor, case) is kept in every stage.">
-<img src="docs/before-after-dark.svg#gh-dark-mode-only" alt="Original, Phase A and Phase B, one row per layer of the door. Original: the Wayzn app, the Wayzn and Electric Imp clouds, and on Wayzn's control board the imp module, the STM32 motor controller and the DRV8828 motor driver. Phase A, works today: your home automation over local Wi-Fi with no cloud, and an ESP32 brain in place of the imp; Wayzn's STM32 and DRV8828 stay. Phase B, first board on the bench: your home automation over Matter on Thread, or Home Assistant and the local API over Wi-Fi; our own control board, where an ESP32-C5 (with an ESP32-H2 radio for Thread) is the brain and runs the motor itself through a DRV8876 with a 1.1 A cap; the STM32 is gone. The door itself (motor, encoder, 8×8 thermal sensor, case) is kept in every stage.">
+<img src="docs/before-after.svg#gh-light-mode-only" alt="Original, Phase A and Phase B, one row per layer of the door. Original: the Wayzn app, the Wayzn and Electric Imp clouds, and on Wayzn's control board the imp module, the STM32 motor controller and the DRV8828 motor driver. Phase A, works today: your home automation over local Wi-Fi with no cloud, and an ESP32 brain in place of the imp; Wayzn's STM32 and DRV8828 stay. Phase B, works in a door: your home automation over Matter on Thread, or Home Assistant and the local API over Wi-Fi; our own control board, where an ESP32-C5 (with an ESP32-H2 radio for Thread) is the brain and runs the motor itself through a DRV8876 with a 1.1 A cap; the STM32 is gone. The door itself (motor, encoder, 8×8 thermal sensor, case) is kept in every stage.">
+<img src="docs/before-after-dark.svg#gh-dark-mode-only" alt="Original, Phase A and Phase B, one row per layer of the door. Original: the Wayzn app, the Wayzn and Electric Imp clouds, and on Wayzn's control board the imp module, the STM32 motor controller and the DRV8828 motor driver. Phase A, works today: your home automation over local Wi-Fi with no cloud, and an ESP32 brain in place of the imp; Wayzn's STM32 and DRV8828 stay. Phase B, works in a door: your home automation over Matter on Thread, or Home Assistant and the local API over Wi-Fi; our own control board, where an ESP32-C5 (with an ESP32-H2 radio for Thread) is the brain and runs the motor itself through a DRV8876 with a 1.1 A cap; the STM32 is gone. The door itself (motor, encoder, 8×8 thermal sensor, case) is kept in every stage.">
 
 | | Phase A | Phase B |
 |---|---|---|
 | **What changes** | An ESP32 dev board is wired to Wayzn's control board and takes over from the cloud module | Wayzn's control board is replaced by an open one of the same size and connectors |
 | **Who runs the motor** | Wayzn's own motor controller chip, with its firmware and force limit untouched | The new board's ESP32-C5, through a driver that caps the current at 1.1 A in hardware |
 | **Wayzn parts it needs** | A working Wayzn control board | Only the door itself: motor, encoder, thermal sensor, case |
-| **Controlled by** | Home Assistant, or anything that speaks the local HTTP [API](docs/API.md), over Wi-Fi | The same, plus Matter over Thread for everyday open and close |
+| **Controlled by** | Home Assistant, or anything that speaks the local HTTP [API](docs/API.md), over Wi-Fi | The same, plus Matter over Thread for everyday open and close (planned) |
 | **To build one** | An ESP32 dev board, seven wires and a jumper | A PCB to order and assemble |
 | **Firmware** | [`firmware/brain`](firmware/brain/) | [`firmware/control`](firmware/control/), and [`firmware/h2-door`](firmware/h2-door/) for the Thread radio |
-| **Status** | Runs a real door every day | First board in a door, running the motor with the panel off. No door logic yet |
+| **Status** | Ran a real door every day until Phase B took over | Runs a real door since December 19, 2026. One board built so far, so expect rough edges |
 
 ## Getting started with Phase A
 
@@ -95,21 +95,28 @@ What the firmware does in each situation, the console and the tests to run befor
 [firmware/brain/README.md](firmware/brain/README.md). How it decides a dog is at the door is in
 [Detection](docs/DETECTION-RESEARCH.md).
 
-## Phase B: where it stands
+## Phase B: our own board runs the door
 
-<p align="center"><img src="docs/images/bringup/07-board-1-assembled.jpg" width="380" alt="The first control board, assembled: the ESP32-C5 and ESP32-H2 modules in the middle, the power and motor-driver section at one end, the sensor connectors and the BOOT/RESET buttons at the other"></p>
+<p align="center"><img src="docs/images/phase-b-in-door.jpg" width="760" alt="A Wayzn door unit with its cover off, mounted on a sliding door. Our green control board sits where Wayzn's was, next to the motor: the 12 V and motor cables plug in on its left, the thermal sensor and encoder cables on its right, and two thin antenna cables run from its two radio modules"></p>
 
-**🎉 December 19, 2026: the board works!** Our own hand-soldered board, mounted in a real door, ran Wayzn's motor from
-one end of its travel to the other, with no Wayzn electronics driving it. It measured 13,557 encoder counts end to
-end; Wayzn's own figure is 13,588. Every main block of the design has now worked on real door hardware. 🐾
+**🎉 Since December 19, 2026 our own board runs a real dog door,** with no Wayzn electronics driving it. It fits where
+Wayzn's board was and uses the same cables, motor and sensor. What it does today:
 
-What's left is mostly firmware. The board is mounted in a door, with the
-panel taken off the drive. Working so far: power, both radio modules, Wi-Fi updates, the thermal sensor, and the
-motor, run slowly from one end of its travel to the other. Not done: stopping when something is in the way,
-and the firmware that makes it a door. Every check and its result is on the
-[bring-up page](docs/CONTROL-BOARD-BRINGUP.md); the design is in [CONTROL-BOARD.md](docs/CONTROL-BOARD.md).
+- **Opens and closes** from the button, from Home Assistant, or when the thermal sensor sees something warm that wants out.
+- **Stops for what's in the way.** It won't close on a warm doorway, and it opens again when the motor suddenly has to
+  push harder. A pillow in the doorway was enough.
+- **Finds itself after a power cut** by touching the open end once. It remembers how far the door travels.
+- **Lets go when you swing the arm up:** the arm retracts and stays put until you put it back and press the button.
+- **Works with the same Home Assistant integration as Phase A,** which recognises the board by itself.
 
-The board has two radios, so a Phase B door will answer two ways at once
+What each light colour and button press means: [firmware/control](firmware/control/README.md#the-button).
+
+Not done yet: Matter on the real door, moving as fast as Wayzn did, and a test of the motor driver's own current cap (the
+firmware's lower limit is tested). It has only run for a short time in one door, and no dog has used it yet (it has opened for a person's warmth), so for a proven build start with Phase A.
+Every check and its result is on the [bring-up page](docs/CONTROL-BOARD-BRINGUP.md); the design is in
+[CONTROL-BOARD.md](docs/CONTROL-BOARD.md).
+
+The board has two radios, so a Phase B door is meant to answer two ways at once. Wi-Fi works today; Matter is next
 ([details](docs/CONTROL-BOARD.md#control-paths-matter-over-thread-and-the-local-api)):
 
 <img src="docs/control-paths.svg#gh-light-mode-only" alt="Two ways to control a Phase B door. Everyday, Matter over Thread: a Matter controller (Home Assistant, tested; Apple or Google Home in principle) talks Matter to a Thread border router, which reaches the board's ESP32-H2 Thread radio; it carries open, close, stop, the position or unknown, and dog in the doorway. Everything, Wi-Fi: Home Assistant with the wayzn integration talks to the ESP32-C5 over the local HTTP API; it carries settings, calibration, detector levels, fault detail, diagnostics and logs. Both paths reach the C5's door logic. The integration path never refuses an open, which automations rely on; Matter may refuse one, for example in its error state.">
@@ -139,8 +146,8 @@ To build the firmware: [firmware/README.md](firmware/README.md). To build the bo
 
 | Path | Phase | What |
 |---|---|---|
-| `firmware/brain/` | A | The firmware to flash into a door today |
-| `firmware/control/` | B | The control board's ESP32-C5: bring-up firmware for now, with the motor held off |
+| `firmware/brain/` | A | The firmware for an ESP32 on Wayzn's board |
+| `firmware/control/` | B | The firmware for our control board's ESP32-C5: runs the motor, the door logic and the API |
 | `firmware/h2-door/` | B | The control board's ESP32-H2: a simulated door over Matter, for testing |
 | `hardware/control-board/` | B | The control board: KiCad project generated from Python, fab and order files, assembly guide |
 | `hardware/carrier/` | A | A plug-in PCB for the Phase A ESP32. Parked, since the wiring works |

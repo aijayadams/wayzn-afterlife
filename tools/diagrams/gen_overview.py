@@ -170,7 +170,7 @@ def link(cx, y1, y2, removed_note=None):
 
 cols = [("Original", "Cloud shuts down March 2027", "#dc2626"),
         ("Phase A", "Works today", "#047857"),
-        ("Phase B", "First board on the bench", "#b45309")]
+        ("Phase B", "Works in a door", "#047857")]
 # row guides and labels
 for key, lab, y in ROWS:
     v.add(f'<line x1="24" y1="{y + BH / 2}" x2="{X0 - 14}" y2="{y + BH / 2}" stroke="#e2e8f0" stroke-width="1"/>')
@@ -391,9 +391,9 @@ BLOCKS = [  # x, y, w, h (board drawing units), name, detail, status
     (1000, 30, 150, 70, "Thermal sensor", "J2: 8x8 frames read", OK),
     (1000, 110, 150, 70, "Encoder", "J5: counts both ways", OK),
 ]
-b = Svg(1200, 325, "Phase B control board: bring-up status")
+b = Svg(1200, 325, "Phase B control board: what works")
 b.rect(0, 0, 1200, 325, "#ffffff", rx=0)
-b.text(600, 36, "Phase B control board: hardware blocks tested", 24, "#0f172a", weight="bold")
+b.text(600, 36, "Phase B control board: working in a door", 24, "#0f172a", weight="bold")
 ox, oy = 15, 60
 b.rect(ox, oy, 1170, 210, "#0f5132", "#0b3d26", rx=16, sw=3)
 for hx, hy in ((ox + 18, oy + 18), (ox + 1152, oy + 18), (ox + 18, oy + 192), (ox + 1152, oy + 192)):

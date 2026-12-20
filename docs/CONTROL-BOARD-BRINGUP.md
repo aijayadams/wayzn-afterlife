@@ -9,16 +9,21 @@ its datasheet), **inferred** (educated guess).
 
 ## Status
 
+**2026-12-19, evening: the board runs the door.** Panel on, case closed, driven by the button, the thermal sensor and Home
+Assistant. Still open: the 1.10 A hardware cap, and Matter on the real door.
+
+<p align="center"><img src="images/phase-b-in-door.jpg" width="760" alt="The control board in the door unit, cover off, with the motor, thermal sensor, encoder and antennas connected"></p>
+
 **🎉 2026-12-19: first full end-to-end run on real door hardware.** The board's own motor driver, encoder input,
 thermal sensor input and button all work in the door, and the travel it measured is within 0.3 % of Wayzn's. The
-hardware design is proven in its essentials; still open are a blocked move, the 1.10 A cap and the panel itself.
+hardware design is proven in its essentials.
 
-<img src="bringup-status.svg#gh-light-mode-only" alt="The control board drawn as blocks, roughly where they sit, all marked working: 12 V input, motor output and motor driver (running the door's motor both ways, reading its current), 3.3 V supply, status LED, door button, ESP32-C5 (Wi-Fi, OTA updates), ESP32-H2 (Thread and Matter test), programming header and buttons, accelerometer, thermal sensor and encoder. The motor has only run with the panel off the drive.">
-<img src="bringup-status-dark.svg#gh-dark-mode-only" alt="The control board drawn as blocks, roughly where they sit, all marked working: 12 V input, motor output and motor driver (running the door's motor both ways, reading its current), 3.3 V supply, status LED, door button, ESP32-C5 (Wi-Fi, OTA updates), ESP32-H2 (Thread and Matter test), programming header and buttons, accelerometer, thermal sensor and encoder. The motor has only run with the panel off the drive.">
+<img src="bringup-status.svg#gh-light-mode-only" alt="The control board drawn as blocks, roughly where they sit, all marked working: 12 V input, motor output and motor driver (running the door's motor both ways, reading its current), 3.3 V supply, status LED, door button, ESP32-C5 (Wi-Fi, OTA updates), ESP32-H2 (Thread and Matter test), programming header and buttons, accelerometer, thermal sensor and encoder. The board runs a real door.">
+<img src="bringup-status-dark.svg#gh-dark-mode-only" alt="The control board drawn as blocks, roughly where they sit, all marked working: 12 V input, motor output and motor driver (running the door's motor both ways, reading its current), 3.3 V supply, status LED, door button, ESP32-C5 (Wi-Fi, OTA updates), ESP32-H2 (Thread and Matter test), programming header and buttons, accelerometer, thermal sensor and encoder. The board runs a real door.">
 
 Board v1, unit 1, hand-assembled (stencil, hotplate, iron for the through-hole parts). Since
 2026-12-19 it is mounted in the door with the motor, encoder and Grid-EYE connected, and since
-that afternoon the panel. It only moves with someone watching: there is no door logic in its firmware yet.
+that afternoon the panel. That evening it took over the door ([door logic](#door-logic-position-button-doorway-sensor)).
 
 | Block | Status | Result | Tag |
 |---|---|---|---|
@@ -37,7 +42,9 @@ that afternoon the panel. It only moves with someone watching: there is no door 
 | Grid-EYE connector (J2) | ✅ | Sensor answers at 0x69; 64 pixels at 17.75–19.75 °C facing a room, its own thermistor 22.25 °C. Response to a warm hand not checked | verified |
 | Encoder (J5, PCNT) | ✅ | Counts up opening, down closing; full travel 13,557 counts ([below](#the-real-motor-both-ends-of-the-drive)) | verified |
 | Motor (J6), panel off | ✅ | Runs both ways at 20–40 % duty; ~350 counts/s and ~220 mA at 30 % ([below](#the-real-motor-both-ends-of-the-drive)) | verified |
-| Stopping on a blocked move, 1.10 A hardware cap | ⬜ | Both ends of the drive cut their own current, so neither tests this | |
+| Motor with the panel on | ✅ | Closes and opens at 800 counts/s; the travel to the closed door is 13,424 counts | verified |
+| Stopping on a blocked move | ✅ | A pillow in the doorway: stops and opens again on a sudden rise of about 90 mA | verified |
+| 1.10 A hardware cap | ⬜ | The firmware stops well below it, so nothing has tested it yet | |
 
 ## Photos
 

@@ -7,7 +7,7 @@ no imp. Design notes: [docs/CONTROL-BOARD.md](../../docs/CONTROL-BOARD.md). Boar
 [docs/hardware/WYP-BC-100-MECHANICAL.md](../../docs/hardware/WYP-BC-100-MECHANICAL.md).
 
 Status: **laid out by hand and checked (ERC, DRC with schematic parity, courtyards, silkscreen: all clean). The
-first board is built and being brought up on the bench:
+first board is built and runs a real door since 2026-12-19:
 [docs/CONTROL-BOARD-BRINGUP.md](../../docs/CONTROL-BOARD-BRINGUP.md).** Every part has an LCSC number (checked against JLC's library 2026-11-24). The original board stays in
 the drawer: going back is just moving the connectors. Ordering: `fab/ORDER.md`.
 
