@@ -36,6 +36,11 @@ Newest first. One entry per session: what was done, what was learned, links.
   events: e5001's three false "occupied" stretches after the cold open are gone (highest reading while closing 0.65 → 0.52)
   and every labelled dog is caught as before. A first version also ran while the door sat closed, which could hide
   warmth up to an old snapshot; caught on review and limited to a moving panel before it mattered.
+- **Five fixes from the review (flashed 20:35; position kept over the update).** The sensor is told the door's state
+  during moves too, so the closed-door snapshot is taken as an open starts (as in the replays). Settings changed during
+  a move are written to flash only at rest. "Arm up, waiting for the button" survives a software restart (bit 1 of the
+  kept hold). The 12 V-low stop needs 20 ms below 9 V, not one sample. "Could not open" reaches Matter as blocked and
+  the cycling fault as internal. None of these is host-tested (main.cpp); each is small and read twice.
 - **The panel rule is off again (verified in simulation, review 2026-12-20 evening).** An independent review found
   that lifting the background to the closed scene near closed also hides a dog standing in the doorway column that
   cooled most (col 3): with the position known, a dog at +1.0 to +2.0 °C there was seen in 0 of 20 frames, against 20

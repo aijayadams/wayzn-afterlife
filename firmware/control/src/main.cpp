@@ -498,6 +498,9 @@ struct RtcKeep {
   uint32_t sum;
 };
 RTC_NOINIT_ATTR static RtcKeep rtc;
+// hold: bit 0 the door's hold, bit 1 stowed (the arm went up and the button hasn't been pressed since), so a restart in
+// between still waits for the press. A bit, not a new field: the layout stays, and a restart after an update keeps the
+// position (an older kept state reads as not stowed).
 static constexpr uint32_t RTC_MAGIC = 0x57434232;
 static portMUX_TYPE dw_mux = portMUX_INITIALIZER_UNLOCKED;
 struct DoorwaySnap { bool clear, present, reading; const char *state; float peak, score; int peak_i, residue; uint32_t relearns, ms; };
@@ -905,7 +908,7 @@ static LegResult run_leg(const char *name, char dir, int goal, float speed, int 
   delay(2);
 
   const char *stop = nullptr;
-  uint32_t t0 = millis(), rx_t = t0, btn_since = 0, next_say = 500;
+  uint32_t t0 = millis(), rx_t = t0, btn_since = 0, vm_low_since = 0, next_say = 500;
   float rise = 0;
   leg_dir = dir;
   float peak = 0;
@@ -925,7 +928,9 @@ static LegResult run_leg(const char *name, char dir, int goal, float speed, int 
     if (attended && (now - rx_t > 1500 || !client.connected())) stop = "console lost";
     if (watch && !stop && !doorway_ok()) stop = "doorway not clear", r.how = Ended::DOORWAY;
     if (!stop) stop = service_move(dir, &r.how);
-    if ((vm = vm_volts()) < 9.0f) stop = "12 V low", r.how = Ended::FAILED;
+    if ((vm = vm_volts()) >= 9.0f) vm_low_since = 0;
+    else if (!vm_low_since) vm_low_since = now;
+    else if (now - vm_low_since >= 20) stop = "12 V low", r.how = Ended::FAILED;  // held 20 ms: one noisy sample isn't
     feedLoopWDT();
     if (stop) break;
 
@@ -1162,10 +1167,18 @@ static void settings_load() {
   dw.det.p.occ_peak = s_occupied, dw.det.p.occ_peak_off = s_occupied * 0.75f;
   if (prefs.getBytesLength("arm_ref") == sizeof tilt.ref) prefs.getBytes("arm_ref", tilt.ref, sizeof tilt.ref);
 }
-static void settings_save() {
+// Settings take effect at once; they are written to flash only with the motor at rest: a flash write stalls the CPU
+// (and the move's checks with it) for up to tens of ms, so one asked for during a move waits for its end (door_poll).
+static bool settings_dirty = false;
+static void settings_write() {
+  settings_dirty = false;
   prefs.putBool("auto", door.auto_open), prefs.putBool("aclose", door.auto_close), prefs.putUInt("hold", door.hold_s);
   prefs.putBool("obst", use_doorway), prefs.putInt("opento", s_open_counts), prefs.putInt("etravel", s_expected_travel);
   prefs.putInt("stallal", s_stall_allow), prefs.putFloat("on2", s_presence), prefs.putFloat("occ", s_occupied);
+}
+static void settings_save() {
+  if (dw_still) settings_write();
+  else settings_dirty = true;
   dw.det.p.on_score = s_presence, dw.det.p.off_score = s_presence / 2;
   dw.det.p.occ_peak = s_occupied, dw.det.p.occ_peak_off = s_occupied * 0.75f;
 }
@@ -1319,7 +1332,7 @@ static void matter_sync(char dir) {
   const char *pos = door.stowed || !homed ? "unknown" : door_is_closed() ? "closed" : door_is_open() ? "open" : "partial";
   // A close waiting for the doorway is "stopped": the door stands open, so "closing" would not be true.
   const char *mainst = *door.fault ? "error" : door.arm_up ? "disengaged" : door_calibrating ? "calibrating" : dir ? "moving" : "stopped";
-  const char *err = !*door.fault ? "-" : strstr(door.fault, "in the way") || strstr(door.fault, "open") ? "blocked" : "internal";
+  const char *err = !*door.fault ? "-" : strstr(door.fault, "in the way") || strstr(door.fault, "could not open") ? "blocked" : "internal";
   char acc[4] = "", *a = acc;
   if (usable && !door.arm_up) *a++ = 'o';
   if (usable && !door.stowed && !*door.fault && d.reading && !dw.warming && !door_calibrating) *a++ = 'c';
@@ -1399,6 +1412,7 @@ static void capture_start(const char *why) {
 static void capture_poll(char dir) {
   rec_ph = dir == 'a' ? 'o' : dir == 'b' ? 'c' : !homed ? '?' : door_is_closed() ? 'C' : 'O';
   rec_p = homed ? constrain(pos_x() - door_closed, -32000, 32000) : 0;
+  dw_known = homed, dw_closed = door_is_closed();  // during moves too (door_poll waits for the move to end)
   dw_open_frac = homed && door_closed && open_counts() < 0 ? constrain((door_closed - pos_x()) / (float)-open_counts(), 0.0f, 1.0f) : -1.0f;
   const DoorwaySnap d = doorway();
   static bool was_clear = true;
@@ -1471,6 +1485,7 @@ static void api_poll() {
   api_publish(0);
 }
 
+static uint32_t rtc_hold_bits() { return (door.hold ? 1u : 0u) | (door.stowed ? 2u : 0u); }
 static void door_poll() {
   static bool begun = false;
   static bool told = false;
@@ -1483,15 +1498,16 @@ static void door_poll() {
   dw_known = homed;
   dw_closed = door_is_closed();
   dw_still = true;
+  if (settings_dirty) settings_write();  // asked for during a move
   static uint32_t kept = 0;
-  if (rtc.pos_ok != homed || rtc.x != pos_x() || rtc.hold != door.hold || strcmp(rtc.fault, door.fault) || dw_bg_fresh ||
+  if (rtc.pos_ok != homed || rtc.x != pos_x() || rtc.hold != rtc_hold_bits() || strcmp(rtc.fault, door.fault) || dw_bg_fresh ||
       millis() - kept > 60000) {  // at rest: keep it over a restart
     kept = millis();
     if (dw_bg_fresh) {
       memcpy(rtc.bg, dw_bg, sizeof dw_bg), memcpy(rtc.var, dw_var, sizeof dw_var), rtc.bg_ok = 1;
       dw_bg_fresh = false;
     }
-    rtc.hold = door.hold, strlcpy(rtc.fault, door.fault, sizeof rtc.fault);
+    rtc.hold = rtc_hold_bits(), strlcpy(rtc.fault, door.fault, sizeof rtc.fault);
     rtc.pos_ok = homed, rtc.x = pos_x(), rtc.magic = RTC_MAGIC, rtc.sum = rtc_sum();
   }
   if (!door_on || !door_ready() || ota_active || op_wait != Op::NONE) { door_light = L_NONE; return; }
@@ -2032,7 +2048,8 @@ void setup() {
   door_on = prefs.getBool("door_on", false);
   if (why != ESP_RST_POWERON && why != ESP_RST_BROWNOUT && rtc.magic == RTC_MAGIC && rtc.sum == rtc_sum()) {
     if (rtc.bg_ok) dw.restore(rtc.bg, rtc.var);
-    door.hold = rtc.hold;
+    door.hold = rtc.hold & 1;
+    door.stowed = rtc.hold & 2;  // the arm went up and the button hasn't been pressed since
     strlcpy(door.fault, rtc.fault, sizeof door.fault);
     if (rtc.pos_ok && travel) open_count = rtc.x + enc_count(), homed = true;
     say("rtc: restored after a restart (reason %d): %s, %s\n", (int)why, homed ? "position kept" : "position unknown",
