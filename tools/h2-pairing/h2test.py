@@ -15,9 +15,9 @@
 CMD is any shell command that sends one command to the device through your controller, e.g. a Home Assistant
 service call. Keep it out of this repo: it names your own hosts and tokens.
 
-The C5's console token comes from secrets.ini at the top of the repo (api_token); --host defaults to the C5's
-mDNS name. Pairing codes are Matter's test values (passcode 20202021, discriminator 3840) until the firmware
-gets its own.
+The door key comes from WAYZN_DOOR_KEY (Home Assistant shows it under Configure -> Show the door key) or, for a
+developer, secrets.ini at the top of the repo (api_token); --host defaults to the C5's mDNS name. Each door makes its
+own pairing code (docs/PAIRING.md).
 """
 import argparse, configparser, os, re, socket, subprocess, sys, time
 
@@ -43,9 +43,13 @@ TROUBLE = r'error:NoAck|Retransmission .* failure'
 
 class Console:
     def __init__(self, host):
-        c = configparser.ConfigParser()
-        c.read(SECRETS)
-        self.token = c['secrets']['api_token'].strip()
+        self.token = os.environ.get('WAYZN_DOOR_KEY', '').strip()
+        if not self.token:
+            c = configparser.ConfigParser()
+            c.read(SECRETS)
+            if not c.has_option('secrets', 'api_token'):
+                sys.exit('no door key: set WAYZN_DOOR_KEY (Home Assistant: Configure -> Show the door key)')
+            self.token = c['secrets']['api_token'].strip()
         self.s = socket.create_connection((host, 23), timeout=5)
         self.buf = b''
         self.send('auth ' + self.token)

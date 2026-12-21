@@ -490,7 +490,7 @@ c.text(bx + bw / 2 + 12, 340, "Wi-Fi: open is", 12.5, WF[2], "start", "bold")
 c.text(bx + bw / 2 + 12, 356, "never refused", 12.5, WF[2], "start", "bold")
 
 # Thread lane
-card(c, 40, 100, 300, 124, TH, "Matter controller", "Home Assistant (tested)\nApple, Google Home (in principle)",
+card(c, 40, 100, 300, 124, TH, "Matter controller", "Home Assistant, Apple (tested)\nGoogle Home (in principle)",
      lambda x, y: icon_phone(c, x, y, 46, TH[1]))
 card(c, 450, 110, 290, 104, TH, "Border router", "Thread ↔ your network\ne.g. Apple TV, HomePod, Nest",
      lambda x, y: icon_mesh(c, x, y, 22, TH[1]))

@@ -1,8 +1,9 @@
-# h2-door: a simulated door on the H2, as a Matter Closure
+# h2-door: the Board swap's Matter radio
 
-**Board swap, test only.** Runs on the control board's ESP32-H2 and moves no motor: the door is a timer.
-It exists to settle how the dog door should look to Matter and Home Assistant, and to test pairing and
-recovery, apart from the real door logic (which now runs on the C5: [../control](../control/)). Results: [bring-up page](../../docs/CONTROL-BOARD-BRINGUP.md#matter-door-a-simulated-door-in-home-assistant).
+Runs on the control board's ESP32-H2 and presents the door over Thread as a Matter device. It owns no door logic and
+moves nothing: the C5 runs the door ([../control](../control/)) and sends its state here on every change and every
+5 s, and each Matter command goes back to the C5 as one line, which the C5 checks and carries out like an API
+command. Paired with Home Assistant and Apple Home (docs/LOG.md, 2026-12-21).
 
 What it exposes over Thread:
 
@@ -29,15 +30,10 @@ How the door states map:
 | Dog arrives while closing | reverses to open |
 | Stall | MainState Error, error list PhysicallyBlocked, position unknown |
 
-The simulated door takes 6 s for a full stroke. On its console (the H2's UART; from the C5:
-`h2 send matter esp door ...`):
-
-```
-door status | dog on|off | fault stall|clear | travel <seconds> | forget
-```
-
-Every change is logged as one line, which the C5 shows on the status LED:
-`door: pos=<closed|open|partial|unknown> pct=<0-100|-> main=<stopped|moving|waiting|calibrating|error> dog=<0|1>`.
+Between the H2 and the C5 (the H2's UART; from the C5's console, `h2 send matter esp door ...`), as in the comment at
+the top of `main/app_main.cpp`: the C5 sends `door set pos=.. main=.. dir=.. dog=.. acc=.. err=..`; the H2 prints
+`door cmd: open|close|stop|calibrate` for a Matter command and `door: pos=.. main=.. dog=..` on each change. If the
+C5 goes quiet for 15 s the position becomes unknown, since nothing is reported that can't be proven fresh.
 
 **Pairing code:** each door makes its own on first start (`main/pairing.h`: a random passcode and discriminator,
 the SPAKE2+ verifier, kept in NVS namespace `doorpair`), not Matter's public test code. The C5 asks for it with

@@ -35,7 +35,7 @@ ESP32 Add-on and "Phase B" is the Board swap.
 | **What changes** | An ESP32 dev board is wired to Wayzn's control board and takes over from the cloud module | Wayzn's control board is replaced by an open one of the same size and connectors |
 | **Who runs the motor** | Wayzn's own motor controller chip, with its firmware and force limit untouched | The new board's ESP32-C5, through a driver that caps the current at 1.1 A in hardware |
 | **Wayzn parts it needs** | A working Wayzn control board | Only the door itself: motor, encoder, thermal sensor, case |
-| **Controlled by** | Home Assistant, or anything that speaks the local HTTP [API](docs/API.md), over Wi-Fi | The same, plus Matter over Thread for everyday open and close (planned) |
+| **Controlled by** | Home Assistant, or anything that speaks the local HTTP [API](docs/API.md), over Wi-Fi | The same, plus Matter over Thread (Apple Home, Google Home, Home Assistant) for everyday open and close |
 | **To build one** | An ESP32 dev board, seven wires and a jumper | A PCB to order and assemble |
 | **Firmware** | [`firmware/brain`](firmware/brain/) | [`firmware/control`](firmware/control/), and [`firmware/h2-door`](firmware/h2-door/) for the Thread radio |
 | **Status** | Ran a real door every day until the Board swap took over | Runs a real door since December 19, 2026. One board built so far, so expect rough edges |
@@ -48,12 +48,13 @@ You need:
 - a soldering iron and thin wire, and some practice soldering to small pads
 - a computer with [PlatformIO](https://platformio.org/install/cli), the free tool that builds the firmware
   and loads it onto the ESP32
+- Home Assistant, or just a web browser on your network, to control the door
 
 Opening the case varies from door to door. Some are a friction fit and come apart by hand; others are
 glued and take patience and a prying tool. Allow an evening, more if yours is glued.
 
-**1. Get the code, build it and flash it over USB,** before the ESP32 is wired to the door. Nothing needs
-filling in: the door asks for your Wi-Fi later, from your phone.
+**1. Flash the ESP32 over USB, on the bench,** before it is wired to anything. Nothing needs filling in: the door
+asks for your Wi-Fi later, from your phone.
 
 ```
 git clone https://github.com/aijayadams/wayzn-afterlife
@@ -61,23 +62,28 @@ cd wayzn-afterlife/firmware/brain
 pio run -e brain -t upload
 ```
 
-**2. Put it on your Wi-Fi and claim it,** still on the bench if you like: follow the one-page
-[setup guide](docs/PAIRING.md). The ESP32 starts a `wayzn-door-…` network; your phone gives it your Wi-Fi, and
-Home Assistant (or the door page) claims it and gets its key. Doing this before step 3 means you can still
-use the ESP32's BOOT button easily.
+Unplug the USB when it's done.
 
-**3. Wire it to the door's control board:** seven wires and one jumper, all to test points and pads that
-are already there. The diagram and the connection table are in
-[How it works](docs/HOW-IT-WORKS.md#wiring-the-esp32). The ESP32 takes its power from the board, so from
-here on **never plug in its USB while it is wired to the door.**
+**2. Wire it to the door's control board:** seven wires and one jumper, all to test points and pads that are already
+there. The diagram and the connection table are in [How it works](docs/HOW-IT-WORKS.md#wiring-the-esp32). The ESP32
+takes its power from the board, so from here on **never plug in its USB while it is wired to the door.** Leave the
+case open for now.
 
-**4. Power the door and stand clear.** The thermal sensor warms up for 90 seconds. Then, once the doorway
-has been empty for 10 seconds, the door calibrates itself: it opens fully and closes, which takes about
-90 seconds.
+**3. Power the door and stand clear.** The thermal sensor warms up for 90 seconds. Then, once the doorway has been
+empty for 10 seconds, the door calibrates itself: it opens fully and closes, which takes about 90 seconds. Meanwhile
+the new ESP32, which doesn't know any Wi-Fi yet, starts its own `wayzn-door-…` network for setup.
 
-**5. Use it from Home Assistant** with the [`wayzn`](https://github.com/aijayadams/wayzn) integration: install it
-from HACS (as a custom repository) or by hand ([how](docs/PAIRING.md)), and it finds the door by itself. Travel, open width, hold time and the detector's
-thresholds are settings there ([what each one does](docs/API.md)).
+**4. If you use Home Assistant, install the [`wayzn`](https://github.com/aijayadams/wayzn) integration,** from HACS
+(as a custom repository) or by hand ([how](docs/PAIRING.md)).
+
+**5. Put the door on your Wi-Fi and claim it,** with the one-page [setup guide](docs/PAIRING.md): your phone joins
+the door's network and gives it your Wi-Fi, then Home Assistant (or the door page) finds the door, claims it and
+keeps its key. About five minutes.
+
+**6. Check it, then close the case.** Open and close it once from Home Assistant or the door page. Travel, open
+width, hold time and the detector's thresholds are settings there ([what each one does](docs/API.md)). The ESP32's
+BOOT button (setup again, or a factory reset) is inside the case once it's closed, but you only need it if the door
+loses your Wi-Fi for good.
 
 No Home Assistant? The [door control page](https://aijayadams.github.io/wayzn-afterlife/door/) does the same
 from a browser on your network ([how](docs/API.md#from-a-web-page)).
@@ -97,10 +103,11 @@ What the firmware does in each situation, the console and the tests to run befor
 
 <p align="center"><img src="docs/images/board-swap-in-door.jpg" width="760" alt="A Wayzn door unit with its cover off, mounted on a sliding door. Our green control board sits where Wayzn's was, next to the motor: the 12 V and motor cables plug in on its left, the thermal sensor and encoder cables on its right, and two thin antenna cables run from its two radio modules"></p>
 
-**🎉 Since December 19, 2026 our own board runs a real dog door,** with no Wayzn electronics driving it. It fits where
-Wayzn's board was and uses the same cables, motor and sensor. What it does today:
+**🎉 Since December 19, 2026 our own board runs a real dog door,** with no Wayzn electronics driving it, and the dogs
+use it every day. It fits where Wayzn's board was and uses the same cables, motor and sensor. What it does today:
 
-- **Opens and closes** from the button, from Home Assistant, or when the thermal sensor sees something warm that wants out.
+- **Opens and closes** from the button, from Home Assistant, from Apple Home or another Matter app, or when the thermal
+  sensor sees a dog that wants through.
 - **Stops for what's in the way.** It won't close on a warm doorway, and it opens again when the motor suddenly has to
   push harder. A pillow in the doorway was enough.
 - **Finds itself after a power cut** by touching the open end once. It remembers how far the door travels.
@@ -109,25 +116,46 @@ Wayzn's board was and uses the same cables, motor and sensor. What it does today
 
 What each light colour and button press means: [firmware/control](firmware/control/README.md#the-button).
 
-Not done yet: Matter on the real door, moving as fast as Wayzn did, and a test of the motor driver's own current cap (the
-firmware's lower limit is tested). It has only run for a short time in one door, and no dog has used it yet (it has opened for a person's warmth), so for a proven build start with the ESP32 Add-on.
-Every check and its result is on the [bring-up page](docs/CONTROL-BOARD-BRINGUP.md); the design is in
+Not done yet: moving as fast as Wayzn did, and a test of the motor driver's own current cap (the firmware's lower limit
+is tested). It has run in one door for a short time, so for a proven build start with the ESP32 Add-on. Every check and
+its result is on the [bring-up page](docs/CONTROL-BOARD-BRINGUP.md); the design is in
 [CONTROL-BOARD.md](docs/CONTROL-BOARD.md).
 
-The board has two radios, so a Board swap door is meant to answer two ways at once. Wi-Fi works today; Matter is next
+The board has two radios, so a Board swap door answers two ways at once
 ([details](docs/CONTROL-BOARD.md#control-paths-matter-over-thread-and-the-local-api)):
 
-<img src="docs/control-paths.svg#gh-light-mode-only" alt="Two ways to control a Board swap door. Everyday, Matter over Thread: a Matter controller (Home Assistant, tested; Apple or Google Home in principle) talks Matter to a Thread border router, which reaches the board's ESP32-H2 Thread radio; it carries open, close, stop, the position or unknown, and dog in the doorway. Everything, Wi-Fi: Home Assistant with the wayzn integration talks to the ESP32-C5 over the local HTTP API; it carries settings, calibration, detector levels, fault detail, diagnostics and logs. Both paths reach the C5's door logic. The integration path never refuses an open, which automations rely on; Matter may refuse one, for example in its error state.">
-<img src="docs/control-paths-dark.svg#gh-dark-mode-only" alt="Two ways to control a Board swap door. Everyday, Matter over Thread: a Matter controller (Home Assistant, tested; Apple or Google Home in principle) talks Matter to a Thread border router, which reaches the board's ESP32-H2 Thread radio; it carries open, close, stop, the position or unknown, and dog in the doorway. Everything, Wi-Fi: Home Assistant with the wayzn integration talks to the ESP32-C5 over the local HTTP API; it carries settings, calibration, detector levels, fault detail, diagnostics and logs. Both paths reach the C5's door logic. The integration path never refuses an open, which automations rely on; Matter may refuse one, for example in its error state.">
+<img src="docs/control-paths.svg#gh-light-mode-only" alt="Two ways to control a Board swap door. Everyday, Matter over Thread: a Matter controller (Home Assistant and Apple Home, tested; Google Home in principle) talks Matter to a Thread border router, which reaches the board's ESP32-H2 Thread radio; it carries open, close, stop, the position or unknown, and dog in the doorway. Everything, Wi-Fi: Home Assistant with the wayzn integration talks to the ESP32-C5 over the local HTTP API; it carries settings, calibration, detector levels, fault detail, diagnostics and logs. Both paths reach the C5's door logic. The integration path never refuses an open, which automations rely on; Matter may refuse one, for example in its error state.">
+<img src="docs/control-paths-dark.svg#gh-dark-mode-only" alt="Two ways to control a Board swap door. Everyday, Matter over Thread: a Matter controller (Home Assistant and Apple Home, tested; Google Home in principle) talks Matter to a Thread border router, which reaches the board's ESP32-H2 Thread radio; it carries open, close, stop, the position or unknown, and dog in the doorway. Everything, Wi-Fi: Home Assistant with the wayzn integration talks to the ESP32-C5 over the local HTTP API; it carries settings, calibration, detector levels, fault detail, diagnostics and logs. Both paths reach the C5's door logic. The integration path never refuses an open, which automations rely on; Matter may refuse one, for example in its error state.">
 
 - **Wi-Fi:** the same local API and Home Assistant integration as the ESP32 Add-on, for everything, including all
   settings. This path never refuses an open.
-- **Matter over Thread:** open, close, stop, position and "dog in the doorway", from any Matter
-  controller. Tested with a simulated door in Home Assistant. Matter may refuse an open, for example
-  while the door reports an error, so don't build a dog's way out on it.
+- **Matter over Thread:** open, close, stop, position and "dog in the doorway", from any Matter controller with a
+  Thread border router (an Apple TV or HomePod, a Google Nest hub, or Home Assistant's own). Tested with Home
+  Assistant and Apple Home. Matter may refuse an open, for example while the door reports an error, so don't build a
+  dog's way out on it.
 
-To build the firmware: [firmware/README.md](firmware/README.md). To build the board:
-[hardware/control-board](hardware/control-board/).
+### Getting started with the Board swap
+
+You need the board ([hardware/control-board](hardware/control-board/): order it, then fit the parts the fab
+doesn't), a 3.3 V USB-serial adapter for the very first flash, a 12 V bench supply,
+[PlatformIO](https://platformio.org/install/cli) and [ESP-IDF](firmware/h2-door/README.md#build-and-flash), and
+Home Assistant or a web browser.
+
+1. **On the bench, flash the ESP32-C5 once over serial:** 12 V from the bench supply, the adapter on the board's J1
+   header, nothing else plugged in ([how](docs/CONTROL-BOARD-BRINGUP.md)). Everything after this goes over Wi-Fi.
+2. **Still on the bench, put it on your Wi-Fi and claim it** with the [setup guide](docs/PAIRING.md) (install the
+   Home Assistant integration first if you use it).
+3. **Flash the Thread radio (ESP32-H2) through the C5,** over Wi-Fi with the door's key:
+   `WAYZN_DOOR_KEY=<the door key> python tools/h2-pairing/h2test.py flash build` from `firmware/h2-door`
+   ([details](firmware/h2-door/README.md#build-and-flash)).
+4. **Power off, take out Wayzn's board and fit ours** with the same cables: 12 V, motor, thermal sensor, encoder.
+5. **Power the door and stand clear.** The thermal sensor warms up for 90 seconds, then the door finds its ends. The
+   first time it measures the whole travel; after that it only touches the open end.
+6. **Optional: add it to Apple Home, Google Home or another Matter app** by scanning the code Home Assistant or the
+   door page shows ([setup guide](docs/PAIRING.md#optional-apple-home-google-home-and-other-matter-apps-board-swap)).
+
+Later updates to both chips go over Wi-Fi with the door still; [firmware/README.md](firmware/README.md) has the
+commands and the tests to run first.
 
 ## Documentation
 
