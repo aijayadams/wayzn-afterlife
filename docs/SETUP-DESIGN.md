@@ -84,12 +84,16 @@ the access point), claim, sign-in with the token (kept in the browser), door sta
 | Hold | Board swap | ESP32 Add-on |
 |---|---|---|
 | under 3 s | everyday presses (unchanged) | Wayzn's button, handled by the STM (unchanged) |
-| 5 s, let go | claim window 2 min, Matter window 15 min (blinks cyan) | **open question**, below |
-| 15 s, let go | factory reset (flashes red and white) | **open question** |
+| 5 s, let go | claim window 2 min, Matter window 15 min (blinks cyan) | the ESP32's BOOT button: claim window 2 min |
+| 15 s, let go | factory reset (flashes red and white) | the BOOT button: factory reset |
 
-Open question for the Add-on: its button is Wayzn's, wired to the STM, which reports only some events (one of them
-wipes the STM's calibration). Options: the ESP32 module's own BOOT button (inside the case), a long press if the STM
-reports one distinctly, or the tilt (arm up and down three times within 10 s). To try on the bench Add-on.
+On the Add-on the setup holds use the ESP32 dev board's own **BOOT** button (GPIO0, free on the Add-on: it uses 21,
+22 and 25-27), not Wayzn's button, which belongs to the STM. It's inside the case, which suits presses made once
+at setup. GPIO0 is a strapping pin: read as an input with its pull-up after start-up it's an ordinary button, but held
+*while* the board powers up or resets, it starts the ESP32's flash loader instead of the firmware. So a hold only counts
+when it begins after start-up, and the guide says to press it with the door running. The Add-on has no light of its
+own: Wayzn's light is the STM's, so the Add-on shows setup state in the HA integration and on the door's page, and
+the guide says what to look for there.
 
 ## Order of work
 

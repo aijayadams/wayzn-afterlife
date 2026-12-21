@@ -36,7 +36,8 @@ Do it soon after step 1: until the door is claimed, anyone on your home network 
   to the door's page later, or to add it to Home Assistant by hand.
 
 **Claiming again** (a new phone, a lost key, a new Home Assistant): hold the door's button for **5 seconds** until
-the light blinks cyan, then let go. For the next 2 minutes the door can be claimed again, the same way. The old key
+the light blinks cyan, then let go. On the ESP32 Add-on, hold the **BOOT** button on the ESP32 board inside the case
+instead, with the door running (see the note under the table). For the next 2 minutes the door can be claimed again, the same way. The old key
 stops working.
 
 ## 3. Pair it with Matter (Board swap; optional)
@@ -57,7 +58,8 @@ Your app may warn that the device isn't certified: this is a home-built device. 
 
 ## Starting over
 
-To start over, hold the button for **15 seconds** until the light flashes red and white quickly, then let go. This
+To start over, hold the button (ESP32 Add-on: the **BOOT** button) for **15 seconds** until the light flashes red
+and white quickly, then let go. This
 forgets the Wi-Fi, the key and all Matter pairings, and the door goes back to step 1. It keeps what it has learned
 about the door itself (the travel and the motor's normal effort), so it doesn't need calibrating again.
 
@@ -69,6 +71,11 @@ about the door itself (the travel and the motor's normal effort), so it doesn't 
 | Hold 15 s, let go | Flashes red and white | Back to a new door: Wi-Fi, key and Matter pairings forgotten |
 | (nothing) | Blinks blue and white | The door's own setup network is on (step 1) |
 | (nothing) | Blinks yellow, slowly | On your Wi-Fi but not claimed yet (step 2) |
+
+**ESP32 Add-on:** the holds use the **BOOT** button on the ESP32 board inside the case, not the door's own button. Press
+it only while the door is running: held while the door powers up, it starts the ESP32's flash loader instead (power
+the door off and on again to get out of that). The Add-on has no setup light; Home Assistant and the door's page show
+when claiming or a reset has happened.
 
 The everyday presses (open, close, stop) are listed in the [firmware README](../firmware/control/README.md#the-button).
 
