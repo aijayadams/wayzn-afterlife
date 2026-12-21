@@ -151,3 +151,12 @@ To build the firmware: [firmware/README.md](firmware/README.md). To build the bo
 | `hardware/carrier/` | Add-on | A plug-in PCB for the ESP32 Add-on. Parked, since the wiring works |
 | `tools/` | Both | Probing tools (UART and I2C sniffers, SWD dump, power test, Ghidra scripts) and the diagram generators |
 | `captures/`, `photos/` | | Raw logs the docs cite; board photos and scans |
+
+## Licence
+
+- **Software** (firmware, tools, the door page) and documentation: [MIT](LICENSE).
+- **Hardware** (everything in [hardware/](hardware/): schematics, board layouts, the carrier, fab outputs):
+  [CERN-OHL-P v2](hardware/LICENSE), the permissive CERN Open Hardware Licence.
+
+Both let you use, change, make and sell what's here, as long as you keep the notice. Wayzn's own firmware isn't
+part of this repo and isn't covered: it is never published here.
