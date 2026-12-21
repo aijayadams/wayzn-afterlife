@@ -107,6 +107,7 @@
     <div class="conn" id="conn" hidden>
       <div id="connName"></div>
       <button class="link" id="btnChange">Change door</button>
+      <button class="link" id="btnShowKey" style="margin-left:12px">Door key</button>
     </div>
   </header>
 
@@ -116,19 +117,33 @@
     <label class="field">Door address
       <input type="text" id="inHost" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="wayzn-esp.local">
     </label>
-    <label class="field">API token
-      <input type="password" id="inToken" autocomplete="off" placeholder="api_token from your secrets.ini">
+    <label class="field">Door key (leave empty for a new door)
+      <input type="password" id="inToken" autocomplete="off" placeholder="empty: this page claims the door">
     </label>
     <button class="primary" id="btnConnect">Connect</button>
     <button class="link" id="btnDemo" style="margin-left:14px">Try a simulated door</button>
-    <p class="small">The address and token are kept in this browser only, and are sent to your door and nowhere else.
-      You must be on the same network as the door.</p>
+    <p class="small">A new door (or one just factory reset) gives its key to the first page or Home Assistant that
+      asks: leave the key empty and this page claims it. The address and key are kept in this browser only, and are
+      sent to your door and nowhere else. You must be on the same network as the door.
+      See the <a href="https://github.com/aijayadams/wayzn-afterlife/blob/main/docs/PAIRING.md">setup guide</a>.</p>
+  </section>
+
+  <!-- The key, once, after a claim -->
+  <section class="card" id="claimed" hidden>
+    <h2 id="claimedTitle">This door is yours</h2>
+    <p>Its key is saved in this browser. To add the door to Home Assistant too, copy it: the door itself never shows
+      it again.</p>
+    <p><code id="newKey" style="word-break:break-all;font-size:1.05em"></code></p>
+    <p class="small">The key is also the password for updating the door's firmware over Wi-Fi. You can see it again
+      here at any time with <b>Door key</b> at the top.</p>
+    <button class="primary" id="btnCopyKey">Copy the key</button>
+    <button class="link" id="btnClaimedDone" style="margin-left:14px">Go to the door</button>
   </section>
 
   <!-- Trouble -->
   <section class="card" id="trouble" hidden>
     <div class="banner bad" style="margin-top:0"><span id="troubleMsg">Can't reach the door.</span>
-      <button id="btnRetry">Try again</button></div>
+      <button id="btnRetry">Try again</button> <button id="btnClaim" hidden>Claim</button></div>
     <ul class="help" id="troubleHelp"></ul>
   </section>
 
@@ -334,7 +349,7 @@ setInterval(() => sim.tick(), 1000);
 
 // ------------------------------------------------------------------ screens
 function show(which) {
-  for (const id of ["setup", "trouble", "door"]) $(id).hidden = id !== which;
+  for (const id of ["setup", "trouble", "door", "claimed"]) $(id).hidden = id !== which;
   $("conn").hidden = which === "setup";
 }
 function toast(msg) {
@@ -372,10 +387,21 @@ function trouble(kind) {
                + "use Chrome, or open a saved copy of this page from your computer." : "",
       "The door's firmware must be recent enough to answer web pages (firmware/brain from December 2026 or later)."
     ],
-    token: ["The door answered, but it did not accept the token.",
-            "The token is the api_token line in secrets.ini (top of the repo), as it was when the firmware was built."]
+    token: ["The door answered, but it did not accept the key. Someone may have claimed it again since.",
+            "To get a new key: hold the door's setup button for 5 seconds (ESP32 Add-on: the BOOT button on the "
+            + "ESP32 board, while the door is running), then press Claim within 2 minutes. Home Assistant will then "
+            + "need the new key too.",
+            "Doors with older firmware: the key is the api_token line in secrets.ini."],
+    unclaimed: ["The door has been factory reset (or is new) and has no key yet. Press Claim to take it.",
+                "Home Assistant will need the new key too: copy it when it is shown."],
+    refused: ["The door is already claimed and did not give out a new key.",
+              "Hold the door's setup button for 5 seconds (ESP32 Add-on: the BOOT button on the ESP32 board, while "
+              + "the door is running), then press Claim within 2 minutes."],
+    old: ["This door's firmware is older and can't give out a key. Type the api_token from secrets.ini instead."]
   }[kind].filter(Boolean);
-  $("troubleMsg").textContent = kind === "token" ? "The door refused the token." : "Can't reach the door.";
+  $("troubleMsg").textContent = { token: "The door refused the key.", unclaimed: "The door has no key yet.",
+    refused: "The door didn't give out a key.", old: "This door can't be claimed." }[kind] || "Can't reach the door.";
+  $("btnClaim").hidden = !(kind === "token" || kind === "unclaimed" || kind === "refused");
   $("troubleHelp").innerHTML = "";
   for (const t of tips) { const li = document.createElement("li"); li.textContent = t; $("troubleHelp").appendChild(li); }
   show("trouble");
@@ -387,7 +413,11 @@ async function poll() {
   poll.busy = true;
   try {
     const r = await call("/api/status");
-    if (r.status === 401) { clearInterval(timer); trouble("token"); return; }
+    if (r.status === 401) {
+      clearInterval(timer);
+      trouble(r.json && r.json.reason === "not claimed" ? "unclaimed" : "token");
+      return;
+    }
     if (r.status !== 200 || !r.json) throw new Error("status " + r.status);
     fails = 0; last = r.json;
     if ($("door").hidden) show("door");
@@ -504,13 +534,45 @@ $("btnSave").onclick = async () => {
   else $("saveMsg").textContent = "Not saved: nothing was changed on the door.";
 };
 
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) { /* private window: keep it for this visit */ }
+}
+// Ask the door for its key: it gives one while it is new (or factory reset), or for 2 minutes after a 5 s hold of
+// its setup button. A new key replaces the old one on the door.
+async function claim() {
+  clearInterval(timer);
+  let r;
+  try { r = await call("/api/claim", "POST"); } catch (e) { trouble("unreachable"); return; }
+  if (r.status === 200 && r.json && r.json.ok && r.json.token) {
+    cfg = { host: cfg.host, token: r.json.token };
+    save();
+    $("newKey").textContent = cfg.token;
+    $("claimedTitle").textContent = "This door is yours";
+    show("claimed");
+    return;
+  }
+  trouble(r.status === 403 ? "refused" : "old");
+}
 $("btnConnect").onclick = () => {
   const host = $("inHost").value.trim() || "wayzn-esp.local", token = $("inToken").value.trim();
-  if (!token) { toast("Enter the API token."); return; }
   cfg = { host, token };
-  try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) { /* private window: keep it for this visit */ }
+  if (!token) { claim(); return; }
+  save();
   start();
 };
+$("btnClaim").onclick = () => { if (cfg && cfg.host) claim(); else setup(); };
+$("btnCopyKey").onclick = async () => {
+  try { await navigator.clipboard.writeText(cfg.token); toast("Key copied"); }
+  catch (e) { toast("Couldn't copy: select the key and copy it by hand."); }
+};
+$("btnShowKey").onclick = () => {
+  if (!cfg || cfg.demo || !cfg.token) { toast("No key: this is the simulated door."); return; }
+  clearInterval(timer);
+  $("claimedTitle").textContent = "This door's key";
+  $("newKey").textContent = cfg.token;
+  show("claimed");
+};
+$("btnClaimedDone").onclick = () => { $("newKey").textContent = ""; start(); };
 $("btnDemo").onclick = () => { cfg = { demo: true }; start(); };
 $("btnChange").onclick = setup;
 $("btnRetry").onclick = () => { if (cfg) start(); else setup(); };
