@@ -1,10 +1,10 @@
 // Wi-Fi console + OTA for wayzn-brain (forked from tools/uart-sniffer/src/net.h). Header-only; include once.
 //
-// - Joins the Wi-Fi from secrets.ini (WIFI_SSID / WIFI_PSK), hostname wayzn-esp.
+// - Joins the Wi-Fi the owner set up (src/provision.h; a setup network when it has none), hostname wayzn-esp.
 // - Telnet console on port 23 (nc wayzn-esp.local 23): the same output as USB serial,
-//   and it takes the same commands, once the client's first line is `auth <API_TOKEN>` (a wrong
+//   and it takes the same commands, once the client's first line is `auth <the door's token>` (a wrong
 //   first line disconnects it). One client at a time; a new one replaces the old.
-// - ArduinoOTA (password OTA_PASS), handled only while disarmed, so an update can't
+// - ArduinoOTA (password: the door's token; a development build's OTA_PASS), handled only while disarmed, so an update can't
 //   start while motion commands are allowed.
 //
 // All network work runs in its own task on core 0 (with the Wi-Fi stack). The sniffer
@@ -33,12 +33,10 @@
 #define SYSLOG_PORT 5514
 #endif
 
-#ifndef WIFI_SSID
-#error "WIFI_SSID not set: copy secrets.ini.example to secrets.ini (top of the repo)"
-#endif
 #ifndef HOSTNAME
 #define HOSTNAME "wayzn-esp"
 #endif
+#include "provision.h"
 
 namespace net {
 
@@ -136,28 +134,46 @@ static void task(void *) {
   static char auth_line[160];
   static size_t auth_len = 0;
   for (;;) {
-    if (!up && WiFi.status() == WL_CONNECTED) {
+    prov::poll(armed);
+    static bool said_wifi = false;
+    bool linked = WiFi.status() == WL_CONNECTED;
+    if (linked && !said_wifi) {
+      said_wifi = true;
+      out.printf("# wifi %s ip %s  console: nc %s.local 23\n", prov::ssid.c_str(), WiFi.localIP().toString().c_str(),
+                 HOSTNAME);
+      // Clock for syslog timestamps: the router first, a public pool as fallback.
+      configTime(0, 0, WiFi.gatewayIP().toString().c_str(), "pool.ntp.org");
+    }
+    if (!linked) said_wifi = false;
+    // OTA's password: a development build's OTA_PASS, else the door's token (none, and no OTA, until it's claimed).
+#ifndef OTA_PASS
+    static String ota_hash;
+    if (prov::tmd5 != ota_hash) { ota_hash = prov::tmd5; ArduinoOTA.setPasswordHash(ota_hash.c_str()); }
+#endif
+    if (!up && (linked || prov::ap_on)) {
       up = true;
       WiFi.setSleep(false);
       MDNS.begin(HOSTNAME);
       server.begin();
       server.setNoDelay(true);
       ArduinoOTA.setHostname(HOSTNAME);
+#ifdef OTA_PASS
       ArduinoOTA.setPassword(OTA_PASS);
+#endif
       ArduinoOTA.setMdnsEnabled(false);  // MDNS is ours
       ArduinoOTA.onStart([] { out.println("# OTA update starting"); });
       ArduinoOTA.onEnd([] { out.println("# OTA update done, rebooting"); });
       ArduinoOTA.onError([](ota_error_t e) { out.printf("# OTA error %d\n", (int)e); });
       ArduinoOTA.begin();
       MDNS.enableArduino(3232, true);
-      out.printf("# wifi %s ip %s  console: nc %s.local 23\n", WIFI_SSID,
-                 WiFi.localIP().toString().c_str(), HOSTNAME);
-      // Clock for syslog timestamps: the router first, a public pool as fallback.
-      configTime(0, 0, WiFi.gatewayIP().toString().c_str(), "pool.ntp.org");
       if (on_up) on_up();
     }
     if (up) {
+#ifdef OTA_PASS
       if (!armed) ArduinoOTA.handle();
+#else
+      if (!armed && prov::claimed) ArduinoOTA.handle();  // no updates until the owner has claimed the door
+#endif
       if (server.hasClient()) {
         WiFiClient n = server.accept();
         if (client) client.stop();
@@ -209,7 +225,7 @@ static void task(void *) {
             continue;
           }
           auth_line[auth_len] = 0;
-          if (!strcmp(auth_line, "auth " API_TOKEN)) {
+          if (!strncmp(auth_line, "auth ", 5) && prov::check(String(auth_line + 5))) {
             authed = true;
             xSemaphoreTake(txlock, portMAX_DELAY);
             xStreamBufferReset(txbuf);  // under the lock: the door loop writes it
@@ -217,7 +233,7 @@ static void task(void *) {
             xSemaphoreGive(txlock);
             out.println("# telnet client authenticated (send ? for help)");
           } else {
-            client.print("# auth failed\r\n");
+            client.print(prov::claimed ? "# auth failed\r\n" : "# not claimed yet: claim the door first (docs/PAIRING.md)\r\n");
             client.stop();
             Serial.println("# telnet: wrong auth line, disconnected");
             break;
@@ -250,11 +266,8 @@ static void begin(void (*onDisconnect)()) {
   rxbuf = xStreamBufferCreate(1024, 1);
   txlock = xSemaphoreCreateMutex();
   logq = xQueueCreate(48, sizeof(LogLine));
-  WiFi.persistent(false);  // don't write Wi-Fi config to flash on every boot
-  WiFi.mode(WIFI_STA);
-  WiFi.setHostname(HOSTNAME);
-  WiFi.setAutoReconnect(true);
-  WiFi.begin(WIFI_SSID, WIFI_PSK);
+  prov::say = &out;
+  prov::begin(HOSTNAME);  // the stored Wi-Fi, or the setup network
   xTaskCreatePinnedToCore(task, "net", 6144, nullptr, 2, nullptr, 0);
 }
 
