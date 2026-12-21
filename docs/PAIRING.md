@@ -85,4 +85,5 @@ The everyday presses (open, close, stop) are listed in the [firmware README](../
   time it starts. They aren't in the firmware or in this repository.
 - The door's page and API are plain HTTP on your home network. Anyone who can watch traffic on your network could
   read the key, so keep your Wi-Fi password private.
-- Updating the firmware keeps the Wi-Fi, the key and the Matter pairings.
+- Updating the firmware keeps the Wi-Fi, the key and the Matter pairings. Updates over Wi-Fi need the key, and are
+  refused until the door is claimed.

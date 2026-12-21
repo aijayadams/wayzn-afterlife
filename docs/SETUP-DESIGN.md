@@ -52,6 +52,16 @@ The token itself is not kept, only its hash: reading out the flash doesn't give 
 - Existing doors: a build with `secrets.ini` makes its `api_token` the claimed token if NVS has none, so Home
   Assistant keeps working across the update.
 
+## Firmware updates over Wi-Fi
+
+- OTA stays. Its password is the door's token: the door gives ArduinoOTA only a hash (`setPasswordHash`), so the
+  token still isn't stored. `pio run -t upload` and any later Home Assistant update path authenticate with it.
+- **No OTA while unclaimed**, so nobody else on the network can flash a new door before its owner claims it. A new
+  claim or a factory reset changes the OTA password with the token.
+- The OTA password compiled in today (`ota_pass`) goes away in release builds; a build with `secrets.ini` keeps
+  accepting it until the door is claimed, so development and existing doors keep updating across the change.
+- Bench rule while this is built: a build that breaks Wi-Fi is recovered over USB, with the board's power off.
+
 ## Matter pairing code (Board swap)
 
 - First boot: the C5 draws a passcode (27 bits, 1..99999998, not one Matter forbids: 00000000, 11111111 ... 99999999,
