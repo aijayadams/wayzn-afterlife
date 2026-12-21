@@ -14,7 +14,7 @@
 //   door: pos=<...> main=<...> dog=<0|1>
 // If the C5 goes quiet for 15 s, the position becomes unknown: no state is reported that can't be proven fresh.
 //
-// Pairing (main/pairing.h): this door's own code, not Matter's test code. From the C5:
+// Pairing (firmware/matter-door/pairing.h): this door's own code, not Matter's test code. From the C5:
 //   matter esp door pairing        -> door: pairing qr=MT:... manual=<11 digits> window=open|closed fabrics=<n>
 //   matter esp door pairing open   -> pairing open for 15 minutes (then the line above)
 //   matter esp door pairing reset  -> forget the code and every pairing (factory reset); a new code on restart
@@ -509,7 +509,7 @@ extern "C" void app_main()
     set_openthread_platform_config(&ot);
 #endif
 
-    // This door's own pairing code (main/pairing.h), before Matter starts and reads it.
+    // This door's own pairing code (firmware/matter-door/pairing.h), before Matter starts and reads it.
     pairing_ok = pairing.begin();
     if (pairing_ok) esp_matter::set_custom_commissionable_data_provider(&pairing);
     else ESP_LOGE(TAG, "pairing: no code could be made or read: the door can't be paired");

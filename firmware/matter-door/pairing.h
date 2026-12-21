@@ -1,10 +1,10 @@
 // This door's own Matter pairing code (docs/SETUP-DESIGN.md, docs/PAIRING.md), in place of Matter's public test code.
 //
-// On the first start (and after a factory reset) the H2 picks a setup passcode and a discriminator from its hardware
+// On the first start (and after a factory reset) the door picks a setup passcode and a discriminator from its hardware
 // random number generator, makes the SPAKE2+ verifier from the passcode, and keeps all of it in NVS (namespace
 // "doorpair"). The passcode stays on the door: controllers prove they know it through the verifier, and Matter never
-// sends it over the air. The C5 asks for the QR and manual codes over the serial link to show them, behind the
-// door's key, in Home Assistant and on the door page. Pairings made before keep working: they don't use the code.
+// sends it over the air. The QR and manual codes are shown, behind the door's key, in Home Assistant and on the door
+// page (on the Board swap the C5 asks the H2 for them over their serial link). Pairings made before keep working: they don't use the code.
 #pragma once
 #include <esp_log.h>
 #include <esp_random.h>
@@ -19,7 +19,7 @@
 
 class DoorPairing : public chip::DeviceLayer::CommissionableDataProvider {
 public:
-    static constexpr uint32_t kIterations = 1000;  // the PBKDF2 count; Matter's minimum, and quick on the H2
+    static constexpr uint32_t kIterations = 1000;  // the PBKDF2 count; Matter's minimum, and quick on an ESP32
 
     // Load this door's code, or make one. Before esp_matter::start().
     bool begin()

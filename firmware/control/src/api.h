@@ -51,7 +51,7 @@ struct Snapshot {
   bool engaged = true;    // the arm is on the panel; false = swung up, so nothing here moves the door
   bool can_stow = false;  // the arm's reference is set, so it can tell
   uint32_t uptime_s = 0;
-  // Matter pairing, from the Thread radio (H2): its own code (firmware/h2-door/main/pairing.h). Empty = not heard yet.
+  // Matter pairing, from the Thread radio (H2): its own code (firmware/matter-door/pairing.h). Empty = not heard yet.
   char matter_qr[40] = "", matter_manual[16] = "";
   bool matter_window = false;
   int matter_fabrics = -1;

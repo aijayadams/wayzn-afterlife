@@ -35,7 +35,7 @@ the top of `main/app_main.cpp`: the C5 sends `door set pos=.. main=.. dir=.. dog
 `door cmd: open|close|stop|calibrate` for a Matter command and `door: pos=.. main=.. dog=..` on each change. If the
 C5 goes quiet for 15 s the position becomes unknown, since nothing is reported that can't be proven fresh.
 
-**Pairing code:** each door makes its own on first start (`main/pairing.h`: a random passcode and discriminator,
+**Pairing code:** each door makes its own on first start (`../matter-door/pairing.h`: a random passcode and discriminator,
 the SPAKE2+ verifier, kept in NVS namespace `doorpair`), not Matter's public test code. The C5 asks for it with
 `matter esp door pairing` and shows it, behind the door's key, as `GET /api/matter` (docs/API.md), in Home
 Assistant and on the door page. `matter esp door pairing open` opens pairing for 15 minutes; `... pairing reset`

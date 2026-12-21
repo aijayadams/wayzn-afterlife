@@ -12,6 +12,28 @@ Newest first. One entry per session: what was done, what was learned, links.
 - A close with the position unknown runs the calibration instead. That path is host-tested but has not
   yet happened on the door.
 
+## 2026-12-21 (afternoon): Matter on the ESP32 Add-on, and a web server restart
+
+On the bench: an ESP32 dev board on USB alone, no Wayzn board or sensor.
+
+- **One incomplete web request restarted the Add-on (verified, fixed).** `GET /api/st` with the connection held open:
+  Arduino's WebServer waits up to 5 s in a loop that only yields, the idle task starves and the watchdog restarts the
+  board. Every try did it. Requests are now served at idle priority; the same request no longer restarts it. The normal
+  build had the same code. The Board swap's core doesn't watch the idle task and serves requests from their own task,
+  so it shouldn't be affected (inferred from its settings, not tested).
+- **Matter over Wi-Fi works on a classic ESP32, but only just: experimental, not released.** It paired with Apple Home
+  in about 17 s with the door's own code. Usable memory is then about 13 KB, 3 KB at the lowest, and an update over
+  Wi-Fi broke off. Use Home Assistant to bring an Add-on door into Apple Home.
+  - `ESP.getFreeHeap()` misled us: on this chip it counts about 48 KB that only code can use. Count
+    `MALLOC_CAP_8BIT`.
+  - Made room: console buffer 16 KB to 3 KB, Wi-Fi buffers capped, the thermal frame recorder removed. Matter starts
+    only once the door is on Wi-Fi, as it takes the radio from the setup network.
+- **"Matter Accessory" can't be changed from the door.** Apple Home takes the name from Matter's product registry
+  (Espressif, esp-matter issue 246). Bridged devices do keep their own names (matter.js known issues). A trial with the
+  door behind a bridge didn't pair on the Add-on (cause not found); to try on the Board swap.
+- **Removing the door from Apple Home left one of Apple's two pairings behind**, so the door stayed closed to pairing
+  until it was opened by hand. In the setup guide now.
+
 ## 2026-12-21 (morning): Matter pairing with Apple Home
 
 - **Apple Home pairs the door with its own code**, after a fight, and now reliably (two back to back, each about 5 s
@@ -37,7 +59,7 @@ Newest first. One entry per session: what was done, what was learned, links.
 - Fixed: "open pairing" while a controller was part way through pairing closed the window under it.
 - The door page and Home Assistant show the pairing QR code.## 2026-12-21: each door's own Matter code
 
-- **The Thread radio makes its own pairing code** (`firmware/h2-door/main/pairing.h`): a random passcode and
+- **The Thread radio makes its own pairing code** (`firmware/matter-door/pairing.h`): a random passcode and
   discriminator on first start, the SPAKE2+ verifier made on the H2, kept in NVS; Matter's test passcode is gone.
   The C5 reads it from the H2 (`door: pairing qr=... manual=... window=... fabrics=...`, asked every 30 s until
   known) and serves `GET /api/matter` and `POST /api/matter/open` behind the key. A 5 s hold opens pairing for

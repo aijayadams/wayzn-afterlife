@@ -25,6 +25,9 @@
 #include "quick_zero.h"
 #include <ArduinoJson.h>
 #include "api.h"
+#ifdef WAYZN_MATTER
+#include "matter_glue.h"
+#endif
 
 #define OUT net::out
 
@@ -393,9 +396,6 @@ static void onBoot() {
 }
 
 // Close recorder state (functions further down, at "close recorder").
-static bool cap_on = false;             // a close is being captured
-static uint32_t cap_evt = 0, cap_t0 = 0, cap_until = 0, cap_next = 0, cap_sent = 0, cap_lost = 0;
-static void captureStart(const char *why);
 
 // A close the brain didn't command (the door's button; nothing else starts one on its own) gets
 // the rules of a Home Assistant close: it releases the hold; refused (reversed, door stays open)
@@ -439,9 +439,7 @@ static void onPhase(stm::DoorPhase np, int pos) {
     if (recent >= REVERSALS_FAULT) raiseFault("oscillation: " + String(recent) + " reversals in 2 min");
   }
   if (np == stm::PH_OPEN) open_since = millis();
-  if (np == stm::PH_OPENING) captureStart("open");  // the whole open period, through to the close
   if (np == stm::PH_CLOSING && phase != stm::PH_CLOSING) {
-    captureStart("close");
     // Never trust the STM's flag across a new close: re-arm, so an occupied doorway reverses it.
     if (obstr_sent) { obstr_sent = false; OUT.println("# close started: obstruction check re-armed"); }
     onCloseStarted();
@@ -459,8 +457,6 @@ static void onPhase(stm::DoorPhase np, int pos) {
       quickFail(b);
     }
   }
-  // A capture ends 3 s after the door is closed (or after CAP_MAX_MS; see captureShip()).
-  if (cap_on) cap_until = np == stm::PH_CLOSED ? millis() + 3000 : 0;
   if (np == stm::PH_CLOSED && api_hold) { api_hold = false; OUT.println("# api hold released (door closed)"); }
   if (np == stm::PH_FAILED) raiseFault("STM open failed (state 27)");
   phase = np;
@@ -757,94 +753,6 @@ static bool readFrame() {
   return true;
 }
 
-// ---------- open/close recorder ----------
-// The last REC_N frames (15 s) stay in RAM, one byte per pixel ((C + 16) x 4: -16..+47.75 C in
-// the sensor's 0.25 C steps; ~10 KB). Every open (and a close that isn't part of one) ships the
-// 10 s before it and every frame until 3 s after the door is closed, at most CAP_MAX_MS, to syslog
-// as `frame e=<event> t=<ms from capture start> ph=<phase> p=<position> o=<bit0 present, bit1 occupied>
-// <base64 of 64 bytes>`, paced to leave room for event lines. Whole open periods are what a
-// replay of the doorway cooling while open needs (10 Hz, ~1.2 KB/s of syslog while open).
-static constexpr int REC_N = 150, REC_PRE = 100;
-static constexpr uint32_t CAP_MAX_MS = 20UL * 60 * 1000;
-static uint8_t rec[REC_N][64];
-static uint32_t rec_ms[REC_N];
-static char rec_ph[REC_N];
-static int16_t rec_p[REC_N];
-static uint8_t rec_occ[REC_N];
-static uint32_t rec_total = 0;          // frames recorded since boot
-
-static char phaseChar(stm::DoorPhase ph) {
-  switch (ph) {
-    case stm::PH_CLOSING: return 'c';
-    case stm::PH_OPENING: return 'o';
-    case stm::PH_REVERSING: return 'r';
-    case stm::PH_CLOSED: return 'C';
-    case stm::PH_OPEN: return 'O';
-    default: return '?';
-  }
-}
-
-static void recordFrame() {
-  int i = rec_total % REC_N;
-  for (int k = 0; k < 64; k++) {
-    long v = lroundf((frame[k] + 16.0f) * 4.0f);
-    rec[i][k] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
-  }
-  rec_ms[i] = millis();
-  rec_ph[i] = phaseChar(phase);
-  rec_p[i] = (int16_t)P.st.p;
-  rec_occ[i] = (g2.present ? 1 : 0) | (g2.occupied ? 2 : 0);
-  rec_total++;
-}
-
-static void captureStart(const char *why) {
-  if (cap_on) return;  // a close during an open's capture (or a reopen during a close's) extends it
-  cap_on = true;
-  cap_evt++;
-  cap_t0 = millis();
-  cap_until = 0;
-  cap_sent = cap_lost = 0;
-  cap_next = rec_total > (uint32_t)REC_PRE ? rec_total - REC_PRE : 0;
-  OUT.printf("# %s capture e=%u started (frames from %u)\n", why, (unsigned)cap_evt, (unsigned)cap_next);
-}
-
-static void captureShip() {
-  if (!cap_on) return;
-  static const char *B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  if (rec_total - cap_next > (uint32_t)REC_N) {  // fell behind: oldest frames overwritten
-    cap_lost += rec_total - REC_N - cap_next;
-    cap_next = rec_total - REC_N;
-  }
-  for (int n = 0; n < 6 && cap_next < rec_total && net::logSpace() > 16; n++, cap_next++) {
-    int i = cap_next % REC_N;
-    char b[200];
-    int len = snprintf(b, sizeof b, "frame e=%u t=%ld ph=%c p=%d o=%u ", (unsigned)cap_evt,
-                       (long)(rec_ms[i] - cap_t0), rec_ph[i], rec_p[i], rec_occ[i]);
-    const uint8_t *d = rec[i];
-    for (int k = 0; k < 64; k += 3) {
-      uint32_t v = (uint32_t)d[k] << 16 | (k + 1 < 64 ? (uint32_t)d[k + 1] << 8 : 0) | (k + 2 < 64 ? d[k + 2] : 0);
-      b[len++] = B64[(v >> 18) & 63];
-      b[len++] = B64[(v >> 12) & 63];
-      b[len++] = k + 1 < 64 ? B64[(v >> 6) & 63] : '=';
-      b[len++] = k + 2 < 64 ? B64[v & 63] : '=';
-    }
-    b[len] = 0;
-    if (!net::logOnly(b)) break;
-    cap_sent++;
-  }
-  if (!cap_until && millis() - cap_t0 > CAP_MAX_MS) {
-    cap_until = millis();
-    OUT.printf("# capture e=%u: %lu min limit, stopping (door still not closed)\n", (unsigned)cap_evt,
-               (unsigned long)(CAP_MAX_MS / 60000));
-  }
-  // Finished when the door has been closed for 3 s (or the limit passed) and everything recorded up to then is out.
-  if (cap_until && millis() > cap_until && cap_next >= rec_total) {
-    OUT.printf("# capture e=%u done: %u frames shipped, %u lost\n", (unsigned)cap_evt, (unsigned)cap_sent,
-               (unsigned)cap_lost);
-    cap_on = false;
-  }
-}
-
 // The detector learns its background again from the next 2 s of frames (it reads clear meanwhile).
 static void relearnBackground(const char *why) {
   det2.reset();
@@ -943,7 +851,6 @@ static void gridEye() {
     OUT.println("# Grid-EYE: warmed up; learning the empty doorway (2 s)");
   }
   detect();
-  recordFrame();
   if (g2.present) { last_present_seen = millis(); present_seen = true; }
   driftCheck();
   if (ge_raw) {  // every frame, for offline analysis: "# F <ms> t0 .. t63" (C x4, integers)
@@ -1124,27 +1031,90 @@ static const char *haState() {
   }
 }
 
+// Open, close, stop and calibrate, the same for the HTTP API and Matter. `who` goes in the log.
+static void doorOpen(const char *who) {
+  api_hold = true;
+  OUT.printf("# %s: open (hold open until it is closed)\n", who);
+  requestOpen("home assistant", true);
+}
+static bool doorClose(const char *who, String &why) {
+  OUT.printf("# %s: close\n", who);
+  if (phase == stm::PH_CLOSED || phase == stm::PH_CLOSING) { api_hold = false; why = "already closed or closing"; return true; }
+  String no;
+  bool ok = requestClose("home assistant", no);
+  if (ok || no.length() == 0) { api_hold = false; return true; }  // empty = deduped repeat
+  if (no == "doorway not clear") {
+    close_pending = true;
+    close_pending_since = millis();
+    OUT.printf("# %s: close pending: will close once the doorway has been clear for 3 s\n", who);
+    why = "waiting for the doorway to clear";
+    return true;
+  }
+  OUT.printf("# %s: close refused: %s\n", who, no.c_str());
+  why = no;
+  return false;
+}
+static void doorStop(const char *who) {
+  OUT.printf("# %s: stop\n", who);
+  last_motion = "";
+  motion("stop", "home assistant");
+}
+static bool doorCalibrate(const char *who, String &why) {
+  if (calRefused(why)) { OUT.printf("# %s: calibrate refused: %s\n", who, why.c_str()); return false; }
+  api_hold = false;
+  startCal("home assistant");
+  return true;
+}
+
+#ifdef WAYZN_MATTER
+// Matter (matter_glue.h): the door's state for it, its commands, and what it says, all from the door loop. The state
+// line is the Board swap's (firmware/control, matter_sync), so both doors show the same in Apple Home.
+static void matterPoll() {
+  char w[120];
+  while (mglue::said(w, sizeof w)) OUT.println(w[0] == '#' ? w : (String("# matter: ") + w).c_str());
+  while (mglue::next(w, sizeof w)) {
+    String no;
+    if (!strcmp(w, "open")) doorOpen("matter");
+    else if (!strcmp(w, "close")) doorClose("matter", no);
+    else if (!strcmp(w, "stop")) doorStop("matter");
+    else if (!strcmp(w, "calibrate")) doorCalibrate("matter", no);
+  }
+  const char *ha = haState();
+  const bool moving = stm::moving(phase);
+  const bool cal = calibrating || qz_seeking;
+  // Only a zeroed position is a known one (principle 1): inferred or unknown is "unknown" to Matter.
+  const char *pos = pos_know != POS_KNOWN || !strcmp(ha, "unknown") ? "unknown"
+                  : !strcmp(ha, "closed") ? "closed" : !strcmp(ha, "open") ? "open" : "partial";
+  const char *mainst = fault ? "error" : cal ? "calibrating" : moving ? "moving" : "stopped";
+  const char *dir = phase == stm::PH_OPENING || phase == stm::PH_REVERSING ? "open" : phase == stm::PH_CLOSING ? "close" : "-";
+  // What it would take now. Open, always (never lock a dog out); close and calibrate as the API would.
+  char acc[4] = "", *a = acc;
+  *a++ = 'o';
+  if (!fault && !cal && ge_ok && det2.ready && !ge_warming) *a++ = 'c';
+  if (!fault && !cal && !moving) *a++ = 'k';
+  *a = 0;
+  char ln[120];
+  snprintf(ln, sizeof ln, "pos=%s main=%s dir=%s dog=%d acc=%s err=%s", pos, mainst, dir, occupiedAny() ? 1 : 0, acc,
+           fault ? "internal" : "-");
+  static char last[120] = "";
+  static uint32_t sent = 0;
+  if (!strcmp(ln, last) && millis() - sent < 5000) return;
+  strlcpy(last, ln, sizeof last), sent = millis();
+  mglue::set(ln);
+}
+#endif
+
 static void apiPoll() {
   for (api::Request *r; (r = api::next());) {
     String no;
     switch (r->cmd) {
       case api::CMD_OPEN:
-        api_hold = true;
-        OUT.println("# api: open (hold open until HA closes)");
-        requestOpen("home assistant", true);
+        doorOpen("api");
         api::finish(r, true, nullptr);
         break;
       case api::CMD_CLOSE: {
-        OUT.println("# api: close");
-        if (phase == stm::PH_CLOSED || phase == stm::PH_CLOSING) { api_hold = false; api::finish(r, true, "already closed or closing"); break; }
-        bool ok = requestClose("home assistant", no);
-        if (ok || no.length() == 0) { api_hold = false; api::finish(r, true, nullptr); }  // empty = deduped repeat
-        else if (no == "doorway not clear") {
-          close_pending = true;
-          close_pending_since = millis();
-          OUT.println("# api: close pending: will close once the doorway has been clear for 3 s");
-          api::finish(r, true, "waiting for the doorway to clear");
-        } else { OUT.printf("# api: close refused: %s\n", no.c_str()); api::finish(r, false, no.c_str()); }
+        bool ok = doorClose("api", no);
+        api::finish(r, ok, no.length() ? no.c_str() : nullptr);
         break;
       }
       case api::CMD_SETTINGS: {
@@ -1166,16 +1136,11 @@ static void apiPoll() {
         clearFault("home assistant");
         api::finish(r, true, nullptr);
         break;
-      case api::CMD_CALIBRATE:
-        if (calRefused(no)) {
-          OUT.printf("# api: calibrate refused: %s\n", no.c_str());
-          api::finish(r, false, no.c_str());
-        } else {
-          api_hold = false;
-          startCal("home assistant");
-          api::finish(r, true, nullptr);
-        }
+      case api::CMD_CALIBRATE: {
+        bool ok = doorCalibrate("api", no);
+        api::finish(r, ok, ok ? nullptr : no.c_str());
         break;
+      }
       case api::CMD_RELEARN:
         if (stm::moving(phase) || calibrating) {
           OUT.println("# api: relearn refused: door is moving");
@@ -1186,9 +1151,7 @@ static void apiPoll() {
         }
         break;
       case api::CMD_STOP:
-        OUT.println("# api: stop");
-        last_motion = "";
-        motion("stop", "home assistant");
+        doorStop("api");
         api::finish(r, true, nullptr);
         break;
     }
@@ -1591,6 +1554,9 @@ static void help() {
   OUT.println("#   fault clear | cfg (resend setup) | profile [read] | sreset | log on|off | raw <stm line> (expert)");
   OUT.println("#   quick (re-zero at the open end now) | travel set <counts> (the travel it uses; expert/bench)");
   OUT.println("#   setup hold <ms> (as a BOOT-button hold: 5000 claim again, 15000 factory reset)");
+#ifdef WAYZN_MATTER
+  OUT.println("#   matter [status | pairing [open|reset] | fabrics [remove <n>]]");
+#endif
   printStatus();
 }
 
@@ -1655,6 +1621,9 @@ static void command(String c) {
   else if (c == "ge raw on" || c == "ge raw off") ge_raw = c == "ge raw on";
   else if (c == "gebg") relearnBackground("console: doorway must be clear");
   else if (c == "fault clear") clearFault("console");
+#ifdef WAYZN_MATTER
+  else if (c.startsWith("matter")) mglue::command(c.length() > 7 ? c.c_str() + 7 : "status");
+#endif
   else if (c == "cfg") pushConfig(false);
   else if (c == "profile") {
     OUT.printf("# profile: %s", prof_ok ? "stored" : "none stored");
@@ -1698,6 +1667,9 @@ void setup() {
   net::on_up = api::begin;
   net::on_poll = api::poll;
   net::begin(nullptr);
+#ifdef WAYZN_MATTER
+  mglue::begin();
+#endif
   restoreV2Ref();
   restoreRtcState();
   Stm.setRxBufferSize(4096);
@@ -1718,7 +1690,9 @@ void loop() {
   obstruction();
   autoLogic();
   apiPoll();
-  captureShip();
+#ifdef WAYZN_MATTER
+  matterPoll();
+#endif
   supervise();
   pumpQueue();
   net::armed = stm::moving(phase) || calibrating;  // no OTA while the door moves

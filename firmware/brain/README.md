@@ -12,6 +12,9 @@ its shell and reads the Grid-EYE. Principles: AGENTS.md. STM details: docs/STM-F
   mode, `occupied` is the safety level.
 - `src/drift.h`: scene-wide drift watch (relearns the background when drift reads as occupied).
 - `src/api.h`: HTTP API for Home Assistant (docs/API.md).
+- `src/matter_*.cpp`, `../matter-door/`: an **experimental** Matter-over-Wi-Fi build (`pio run -e brain-matter`, USB
+  only), for the bench and not for a door in use: it leaves too little memory ([log](../../docs/LOG.md)). The normal
+  build has no Matter; use Home Assistant to bring an Add-on door into Apple Home.
 - `src/main.cpp`: supervisor, safety, console. `src/net.h`: Wi-Fi console + OTA.
 - Host tests (no hardware; run both from this directory before every flash):
   - `c++ -std=c++17 -O2 -I src test/detector_test.cpp -o /tmp/detector_test && /tmp/detector_test`:
@@ -120,10 +123,7 @@ Behaviour:
   leaves; a dog arriving on a released pixel counts at once. `occupied_threshold` can only make the
   safety level more sensitive than the default (0.4..0.6). Console: `v2 presence ON/off`,
   `v2 occupied ON/off`, `v2 residue: rXcY released (...)` lines; `status` shows the peak cell.
-- Close recorder: the last 15 s of Grid-EYE frames stay in RAM (~10 KB); each open or close ships the
-  10 s before it and every frame until 3 s after the door stops to syslog (`frame e=...` lines, base64,
-  one per frame; `o` = bit 0 present, bit 1 occupied). `tools/close_frames.py` decodes them, and
-  `--export` writes them in the replay format of `test/data`.
 - Syslog: every event line goes as RFC 5424 UDP to `syslog_host:5514` (secrets.ini; empty = off),
   APP-NAME `wayzn-brain`, facility local0; err = fault, warning = STM reboot/reset/refusal, notice =
-  action/door change, info = the rest. Grid-EYE frames are sent only around closes (close recorder). Clock from NTP (router first).
+  action/door change, info = the rest. Thermal frames aren't sent (the close recorder that shipped them
+  was removed in December 2026; the Board swap keeps one). Clock from NTP (router first).

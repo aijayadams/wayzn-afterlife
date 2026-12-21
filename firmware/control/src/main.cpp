@@ -336,7 +336,7 @@ static void h2_line(const char *ln) {
   if (h2_mon) say("h2| %s\n", ln);
   if ((p = strstr(ln, "door cmd: "))) { matter_command(p + 10); return; }
   if (strstr(ln, "door: hello")) door_seen = false;  // the H2 restarted: send it the state now
-  if ((p = strstr(ln, "door: pairing qr="))) {  // the H2's own Matter code (firmware/h2-door/main/pairing.h)
+  if ((p = strstr(ln, "door: pairing qr="))) {  // the H2's own Matter code (firmware/matter-door/pairing.h)
     char qr[40] = "", man[16] = "", win[8] = "";
     int fab = -1;
     const char *mq = strstr(p, "manual="), *w = strstr(p, "window="), *f = strstr(p, "fabrics=");

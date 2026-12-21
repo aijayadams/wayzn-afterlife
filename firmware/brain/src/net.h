@@ -130,7 +130,9 @@ static void task(void *) {
   WiFiServer server(23);
   WiFiClient client;
   WiFiUDP syslog_udp;
-  static uint8_t chunk[1024];
+  constexpr size_t kChunk = 1024;
+  static uint8_t *chunk = (uint8_t *)malloc(kChunk);  // heap, not static RAM (the Matter build has none to spare)
+  while (!chunk) vTaskDelay(pdMS_TO_TICKS(100)), chunk = (uint8_t *)malloc(kChunk);
   static size_t pend_len = 0, pend_off = 0;
   static uint32_t last_progress = 0;
   static bool authed = false;
@@ -194,7 +196,7 @@ static void task(void *) {
         // now (MSG_DONTWAIT), keep the rest for the next pass, and drop a client that has
         // taken nothing for 30 s. (NetworkClient::write retries for up to ~10 s.)
         if (pend_off >= pend_len) {
-          pend_len = xStreamBufferReceive(txbuf, chunk, sizeof chunk, 0);
+          pend_len = xStreamBufferReceive(txbuf, chunk, kChunk, 0);
           pend_off = 0;
         }
         if (pend_len > pend_off) {
@@ -247,19 +249,13 @@ static void task(void *) {
   }
 }
 
-// Syslog-only lines (bulk data such as thermal frames): not echoed to USB or telnet. Returns
-// false if the queue is full. logSpace() lets a producer pace itself and leave room for events.
-static bool logOnly(const char *line) {
-  if (!logq || !SYSLOG_HOST[0]) return false;
-  LogLine ll;
-  strlcpy(ll.s, line, sizeof ll.s);
-  return xQueueSend(logq, &ll, 0) == pdTRUE;
-}
-static int logSpace() { return (logq && SYSLOG_HOST[0]) ? (int)uxQueueSpacesAvailable(logq) : 0; }
-
 static void begin(void (*onDisconnect)()) {
   on_disconnect = onDisconnect;
+#ifdef WAYZN_MATTER
+  txbuf = xStreamBufferCreate(3072, 1);  // Matter leaves little memory: a burst on the console may lose lines
+#else
   txbuf = xStreamBufferCreate(16384, 1);
+#endif
   rxbuf = xStreamBufferCreate(1024, 1);
   txlock = xSemaphoreCreateMutex();
   logq = xQueueCreate(48, sizeof(LogLine));

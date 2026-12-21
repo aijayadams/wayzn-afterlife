@@ -22,6 +22,9 @@
 #include <Arduino.h>
 #include <WebServer.h>
 #include "freertos/queue.h"
+#ifdef WAYZN_MATTER
+#include "matter_glue.h"
+#endif
 
 
 namespace api {
@@ -146,8 +149,9 @@ static void handleStatus() {
   portENTER_CRITICAL(&mux);
   s = snap;
   portEXIT_CRITICAL(&mux);
-  static char b[1500];  // net task only; kept off its 6 KB stack
-  snprintf(b, sizeof b,
+  static char *b = (char *)malloc(1500);  // net task only; kept off its 6 KB stack (heap, not static RAM)
+  if (!b) { cors(); web->send(503, "application/json", "{\"error\":\"no memory\"}"); return; }
+  snprintf(b, 1500,
            "{\"state\":\"%s\",\"detail\":\"%s\",\"position\":\"%s\",\"p\":%d,\"fault\":%s%s%s,"
            "\"presence\":%s,\"occupied\":%s,\"presence_age_ms\":%ld,\"occupied_age_ms\":%ld,\"auto\":%s,\"hold\":%s,\"close_pending\":%s,\"grideye_ok\":%s,"
            "\"status_age_ms\":%lu,\"uptime_s\":%lu,\"motor_current\":%d,\"last_move_peak_current\":%d,\"travel_counts\":%d,"
@@ -207,6 +211,29 @@ static void begin() {
   web->collectHeaders(hdrs, 1);
   web->on("/api/status", HTTP_GET, handleStatus);
   web->on("/api/claim", HTTP_POST, handleClaim);
+#ifdef WAYZN_MATTER
+  web->on("/api/matter", HTTP_GET, [] {
+    // This door's Matter pairing code, behind the key (docs/API.md).
+    if (!authorized()) return;
+    char qr[64], manual[24];
+    bool window = false;
+    int fabrics = -1;
+    if (!mglue::pairing(qr, sizeof qr, manual, sizeof manual, &window, &fabrics)) {
+      web->send(503, "application/json", "{\"ok\":false,\"reason\":\"Matter hasn't started yet\"}");
+      return;
+    }
+    char b[200];
+    snprintf(b, sizeof b, "{\"ok\":true,\"qr\":\"%s\",\"manual\":\"%s\",\"window_open\":%s,\"fabrics\":%d}", qr, manual,
+             window ? "true" : "false", fabrics);
+    web->send(200, "application/json", b);
+  });
+  web->on("/api/matter/open", HTTP_POST, [] {
+    // Open pairing for 15 minutes, to add the door to another home app.
+    if (!authorized()) return;
+    mglue::command("pairing open");
+    web->send(200, "application/json", "{\"ok\":true}");
+  });
+#endif
   web->on("/", HTTP_GET, [] {
     if (prov::ap_on && WiFi.status() != WL_CONNECTED) web->send(200, "text/html", prov::setupPage());
     else web->send_P(200, "text/html", kHome);
@@ -262,7 +289,14 @@ static void begin() {
   updateTxt();
 }
 static void poll() {
-  if (web) web->handleClient();
+  if (!web) return;
+  // WebServer waits for the rest of a half-sent request in a loop that only yields, for up to 5 s. Above idle priority
+  // that starves the idle task and the watchdog restarts the board (one incomplete request did it, 2026-12-21), so
+  // requests are served at idle priority.
+  const UBaseType_t prio = uxTaskPriorityGet(nullptr);
+  vTaskPrioritySet(nullptr, tskIDLE_PRIORITY);
+  web->handleClient();
+  vTaskPrioritySet(nullptr, prio);
 }
 static void init() { reqq = xQueueCreate(4, sizeof(Request *)); }
 

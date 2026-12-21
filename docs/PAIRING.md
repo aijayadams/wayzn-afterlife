@@ -102,6 +102,12 @@ Each door has its own pairing code, made by the door itself.
 
 Your app may warn that the device isn't certified: it's home-built. Choose to add it anyway.
 
+**Apple Home calls it "Matter Accessory".** It only knows the names of certified products. Rename it in Home, from the
+door's settings there.
+
+**Adding it again after removing it?** Open pairing first, as in step 1. The door can still count itself as paired,
+because Apple keeps a second pairing of its own, and then the code does nothing until pairing is open.
+
 <br clear="right">
 
 ## Finding your key later
