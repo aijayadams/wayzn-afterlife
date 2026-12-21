@@ -75,8 +75,8 @@ here on **never plug in its USB while it is wired to the door.**
 has been empty for 10 seconds, the door calibrates itself: it opens fully and closes, which takes about
 90 seconds.
 
-**5. Use it from Home Assistant** with the [`wayzn`](https://github.com/aijayadams/wayzn) integration (it finds
-the door by itself; see the [setup guide](docs/PAIRING.md)). Travel, open width, hold time and the detector's
+**5. Use it from Home Assistant** with the [`wayzn`](https://github.com/aijayadams/wayzn) integration: install it
+from HACS (as a custom repository) or by hand ([how](docs/PAIRING.md)), and it finds the door by itself. Travel, open width, hold time and the detector's
 thresholds are settings there ([what each one does](docs/API.md)).
 
 No Home Assistant? The [door control page](https://aijayadams.github.io/wayzn-afterlife/door/) does the same

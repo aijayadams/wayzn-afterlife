@@ -9,16 +9,23 @@ or a web browser.
 <details>
 <summary><b>Using Home Assistant? Install the <code>wayzn</code> integration first</b></summary>
 
-It isn't part of Home Assistant or the HACS store: it comes from
-[github.com/aijayadams/wayzn](https://github.com/aijayadams/wayzn).
+It isn't built into Home Assistant: it comes from [github.com/aijayadams/wayzn](https://github.com/aijayadams/wayzn).
+It needs Home Assistant 2024.11 or later.
 
-1. On that page press **Code → Download ZIP**, and unzip it.
+**With [HACS](https://hacs.xyz)** (easiest, and it tells you about updates):
+
+1. In Home Assistant open **HACS**, press **⋮** at the top right and choose **Custom repositories**.
+2. Paste `https://github.com/aijayadams/wayzn`, set the type to **Integration**, and press **Add**.
+3. Search HACS for **Wayzn**, open it and press **Download**.
+4. Restart Home Assistant (**Settings → System →** the power icon **→ Restart Home Assistant**).
+
+**Or by hand:**
+
+1. On [github.com/aijayadams/wayzn](https://github.com/aijayadams/wayzn) press **Code → Download ZIP**, and unzip it.
 2. Copy its `custom_components/wayzn` folder into the `custom_components` folder of your Home Assistant
    configuration (make `custom_components` if it isn't there). The **File editor** or **Samba share** add-on is an
    easy way to reach that folder.
-3. Restart Home Assistant (**Settings → System →** the power icon **→ Restart Home Assistant**).
-
-To update it later, copy the folder again and restart.
+3. Restart Home Assistant. To update later, copy the folder again and restart.
 
 </details>
 
