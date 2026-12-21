@@ -10,6 +10,13 @@ What it exposes over Thread:
 |---|---|---|
 | 1 | Closure (Matter 1.5), features Positioning + Calibration, semantic tag Closure.Door | a cover, device class `door`: open, close, stop |
 | 2 | Occupancy Sensor | a binary sensor, device class `occupancy` ("dog in the doorway") |
+| 3 | Window Covering (type Shutter, product Sliding shutter; Lift + PositionAwareLift): the same door again, for controllers that don't know Closure yet (Apple Home in 2026) | a second cover (blinds) |
+
+The device calls itself **Pet Door** by **wayzn-afterlife** (Basic Information names; the vendor and product IDs are
+still Matter's test IDs). On the window covering, 0 % is open and 100 % closed; only fully open or fully closed is a
+known position, anything else (part way, unknown, or no word from the C5 for 15 s) is null. A move to any position up to
+half way opens the door (the bias is open), past half way closes it. SafetyStatus carries ObstacleDetected (blocked),
+HardwareFailure (another fault), ManualOperation (arm swung up) and FailedCommunication (no word from the C5).
 
 How the door states map:
 

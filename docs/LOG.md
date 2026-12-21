@@ -12,7 +12,17 @@ Newest first. One entry per session: what was done, what was learned, links.
 - A close with the position unknown runs the calibration instead. That path is host-tested but has not
   yet happened on the door.
 
-## 2026-12-21: each door's own Matter code
+## 2026-12-21 (morning): Matter pairing with Apple Home
+
+- **Apple Home pairs the door with its own code**, after a fight. Three attempts timed out: the door took the code and
+  Apple's credentials and joined Thread, but its Thread address never answered from the LAN through the Apple TV (the
+  only Thread border router), while another Thread device answered on the same route; Apple's final connection never
+  arrived. The fourth attempt, after the H2 restarted from a reflash, connected one second after joining. The cause is
+  not pinned down; next time it happens, the console's `matter esp ot_cli` (neighbors, routes, ping) is the tool.
+- **Apple Home doesn't know Matter's Closure type yet**: it showed only the dog sensor. The H2 now also presents the
+  door as a Window Covering (sliding shutter) on endpoint 3, and calls itself "Pet Door" by "wayzn-afterlife".
+- Fixed: "open pairing" while a controller was part way through pairing closed the window under it.
+- The door page and Home Assistant show the pairing QR code.## 2026-12-21: each door's own Matter code
 
 - **The Thread radio makes its own pairing code** (`firmware/h2-door/main/pairing.h`): a random passcode and
   discriminator on first start, the SPAKE2+ verifier made on the H2, kept in NVS; Matter's test passcode is gone.

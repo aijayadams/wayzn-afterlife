@@ -1,5 +1,6 @@
 // H2 firmware: the dog door over Thread, as a Matter Closure (tagged Door) plus an occupancy sensor for "dog in the
-// doorway". The H2 owns no door logic and moves nothing: the C5 runs the door and sends its state here as a console
+// doorway", and the same door again as a Window Covering (a sliding shutter) for controllers that don't know Closure
+// yet (Apple Home in 2026). It calls itself "Pet Door" by "wayzn-afterlife". The H2 owns no door logic and moves nothing: the C5 runs the door and sends its state here as a console
 // line on every change and every 5 s; Matter commands go back to the C5 as one line each, which it checks and
 // carries out like an HTTP API command.
 //
@@ -36,6 +37,9 @@
 #include <app/server/Server.h>
 #include <clusters/closure_control/integration.h>
 #include <clusters/occupancy_sensing/integration.h>
+#include <app/clusters/window-covering-server/window-covering-server.h>
+#include <app-common/zap-generated/attributes/Accessors.h>
+#include <platform/DeviceInstanceInfoProvider.h>
 #include <platform/CHIPDeviceLayer.h>
 
 #include <algorithm>
@@ -55,7 +59,7 @@ constexpr uint8_t kNamespaceClosure = 0x44;  // Matter 1.5 semantic tag namespac
 constexpr uint8_t kTagDoor = 6;
 constexpr uint32_t kStaleMs = 15000;
 
-uint16_t door_ep = 0, dog_ep = 0;
+uint16_t door_ep = 0, dog_ep = 0, cover_ep = 0;
 
 // The C5's last word. pos/main/dir as sent; acc: what it would accept.
 struct Mirror {
@@ -97,6 +101,41 @@ const char *main_name(MainStateEnum s)
     case MainStateEnum::kDisengaged: return "disengaged";
     default: return "other";
     }
+}
+
+// The Window Covering view: 0 % is open, 100 % closed. Only fully open or fully closed is a known position; anything
+// else (partway, unknown, not heard from) is null, never a guess.
+void apply_cover(bool known)
+{
+    if (!cover_ep) return;
+    namespace WC = WindowCovering;
+    using P = chip::app::DataModel::Nullable<chip::Percent100ths>;
+    P cur;
+    if (known && !strcmp(m.pos, "closed")) cur.SetNonNull(10000);
+    else if (known && !strcmp(m.pos, "open")) cur.SetNonNull(0);
+    const bool moving = !m.stale && !strcmp(m.main, "moving") && strcmp(m.dir, "-");
+    const bool opening = moving && !strcmp(m.dir, "open");
+    P target = cur;
+    if (moving) target.SetNonNull(opening ? 0 : 10000);
+    const WC::OperationalState op = !moving ? WC::OperationalState::Stall
+                                  : opening ? WC::OperationalState::MovingUpOrOpen : WC::OperationalState::MovingDownOrClose;
+    chip::BitMask<WC::SafetyStatus> safety;
+    if (m.stale) safety.Set(WC::SafetyStatus::kFailedCommunication);
+    else if (!strcmp(m.main, "error")) safety.Set(!strcmp(m.err, "blocked") ? WC::SafetyStatus::kObstacleDetected : WC::SafetyStatus::kHardwareFailure);
+    else if (!strcmp(m.main, "disengaged")) safety.Set(WC::SafetyStatus::kManualOperation);
+
+    static bool first = true;
+    static P last_cur, last_target;
+    static WC::OperationalState last_op;
+    static uint16_t last_safety;
+    if (first || cur != last_cur) WC::LiftPositionSet(cover_ep, cur);
+    if (first || target != last_target) (void)WC::Attributes::TargetPositionLiftPercent100ths::Set(cover_ep, target);
+    if (first || op != last_op) {
+        WC::OperationalStateSet(cover_ep, WC::OperationalStatus::kLift, op);
+        WC::OperationalStateSet(cover_ep, WC::OperationalStatus::kGlobal, op);
+    }
+    if (first || safety.Raw() != last_safety) (void)WC::Attributes::SafetyStatus::Set(cover_ep, safety);
+    first = false, last_cur = cur, last_target = target, last_op = op, last_safety = safety.Raw();
 }
 
 // Push the mirror into the clusters, and log the line the C5 reads (only when something changed).
@@ -143,6 +182,7 @@ void apply()
             (void)c->GenerateMovementCompletedEvent();
     }
     if (auto *occ = OccupancySensing::FindClusterOnEndpoint(dog_ep)) occ->SetOccupancy(!m.stale && m.dog);
+    apply_cover(known);
 
     static char last[64] = "";
     char ln[64];
@@ -199,6 +239,62 @@ public:
     chip::ElapsedS GetWaitingForMotionCountdownTime() override { return 0; }
 } delegate;
 
+// Window Covering commands: the server has already set the target (0 % open, 100 % closed). Anything up to half way
+// counts as open (the failsafe bias is open); past half way, closed. The door only goes fully one way or the other.
+class CoverDelegate : public WindowCovering::WindowCoveringDelegate {
+public:
+    CHIP_ERROR HandleMovement(WindowCovering::WindowCoveringType type) override
+    {
+        if (type != WindowCovering::WindowCoveringType::Lift) return CHIP_NO_ERROR;
+        chip::app::DataModel::Nullable<chip::Percent100ths> t;
+        if (WindowCovering::Attributes::TargetPositionLiftPercent100ths::Get(mEndpoint, t) != Status::Success || t.IsNull())
+            return CHIP_NO_ERROR;
+        const bool open = t.Value() <= 5000;
+        if (!accepts(open ? 'o' : 'c')) {
+            ESP_LOGI(TAG, "cover: %s refused: the door won't take it now", open ? "open" : "close");
+            chip::app::DataModel::Nullable<chip::Percent100ths> cur;
+            (void)WindowCovering::Attributes::CurrentPositionLiftPercent100ths::Get(mEndpoint, cur);
+            (void)WindowCovering::Attributes::TargetPositionLiftPercent100ths::Set(mEndpoint, cur);  // the slider goes back
+            return CHIP_NO_ERROR;
+        }
+        send(open ? "open" : "close");
+        return CHIP_NO_ERROR;
+    }
+    CHIP_ERROR HandleStopMotion() override
+    {
+        send("stop");
+        return CHIP_NO_ERROR;
+    }
+} cover_delegate;
+
+// Basic Information names: "Pet Door" by "wayzn-afterlife" in place of Matter's TEST_PRODUCT / TEST_VENDOR. Everything
+// else (vendor and product IDs, serial, versions) comes from the provider underneath, unchanged.
+class NamedInfo : public chip::DeviceLayer::DeviceInstanceInfoProvider {
+public:
+    chip::DeviceLayer::DeviceInstanceInfoProvider *base = nullptr;
+    static CHIP_ERROR put(char *buf, size_t n, const char *v)
+    {
+        if (strlen(v) >= n) return CHIP_ERROR_BUFFER_TOO_SMALL;
+        strcpy(buf, v);
+        return CHIP_NO_ERROR;
+    }
+    CHIP_ERROR GetVendorName(char *buf, size_t n) override { return put(buf, n, "wayzn-afterlife"); }
+    CHIP_ERROR GetProductName(char *buf, size_t n) override { return put(buf, n, "Pet Door"); }
+    CHIP_ERROR GetVendorId(uint16_t &v) override { return base->GetVendorId(v); }
+    CHIP_ERROR GetProductId(uint16_t &v) override { return base->GetProductId(v); }
+    CHIP_ERROR GetPartNumber(char *buf, size_t n) override { return base->GetPartNumber(buf, n); }
+    CHIP_ERROR GetProductURL(char *buf, size_t n) override { return base->GetProductURL(buf, n); }
+    CHIP_ERROR GetProductLabel(char *buf, size_t n) override { return base->GetProductLabel(buf, n); }
+    CHIP_ERROR GetSerialNumber(char *buf, size_t n) override { return base->GetSerialNumber(buf, n); }
+    CHIP_ERROR GetManufacturingDate(uint16_t &y, uint8_t &mo, uint8_t &d) override { return base->GetManufacturingDate(y, mo, d); }
+    CHIP_ERROR GetManufacturingDateSuffix(chip::MutableCharSpan &s) override { return base->GetManufacturingDateSuffix(s); }
+    CHIP_ERROR GetHardwareVersion(uint16_t &v) override { return base->GetHardwareVersion(v); }
+    CHIP_ERROR GetHardwareVersionString(char *buf, size_t n) override { return base->GetHardwareVersionString(buf, n); }
+    CHIP_ERROR GetRotatingDeviceIdUniqueId(chip::MutableByteSpan &s) override { return base->GetRotatingDeviceIdUniqueId(s); }
+    CHIP_ERROR GetProductFinish(chip::app::Clusters::BasicInformation::ProductFinishEnum *f) override { return base->GetProductFinish(f); }
+    CHIP_ERROR GetProductPrimaryColor(chip::app::Clusters::BasicInformation::ColorEnum *c) override { return base->GetProductPrimaryColor(c); }
+} named_info;
+
 void field(const char *arg, const char *key, char *out, size_t n)
 {
     size_t k = strlen(key);
@@ -228,11 +324,16 @@ esp_err_t door_command(int argc, char **argv)
         if (argc >= 2 && !strcmp(argv[1], "open")) {
             // Not paired yet: Bluetooth too, as a phone needs it to hand over the Thread network. Paired: the door is on
             // Thread already, so a second controller finds it there.
-            bool paired = chip::Server::GetInstance().GetFabricTable().FabricCount() > 0;
-            if (cw.IsCommissioningWindowOpen()) cw.CloseCommissioningWindow();
-            CHIP_ERROR e = cw.OpenBasicCommissioningWindow(chip::System::Clock::Seconds16(900),
-                paired ? chip::CommissioningWindowAdvertisement::kDnssdOnly : chip::CommissioningWindowAdvertisement::kAllSupported);
-            if (e != CHIP_NO_ERROR) printf("door: pairing open failed: %" CHIP_ERROR_FORMAT "\n", e.Format());
+            // A controller part way through pairing: leave it be (closing the window would cut that off).
+            auto &server = chip::Server::GetInstance();
+            bool paired = server.GetFabricTable().FabricCount() > 0;
+            if (server.GetFailSafeContext().IsFailSafeArmed()) printf("door: pairing in progress: left as it is\n");
+            else {
+                if (cw.IsCommissioningWindowOpen()) cw.CloseCommissioningWindow();  // nobody mid-way: restart the 15 minutes
+                CHIP_ERROR e = cw.OpenBasicCommissioningWindow(chip::System::Clock::Seconds16(900),
+                    paired ? chip::CommissioningWindowAdvertisement::kDnssdOnly : chip::CommissioningWindowAdvertisement::kAllSupported);
+                if (e != CHIP_NO_ERROR) printf("door: pairing open failed: %" CHIP_ERROR_FORMAT "\n", e.Format());
+            }
         } else if (argc >= 2 && !strcmp(argv[1], "reset")) {
             printf("door: pairing reset: forgetting the code and every pairing, restarting\n");
             DoorPairing::forget();
@@ -319,7 +420,23 @@ extern "C" void app_main()
     endpoint_t *dog_endpoint = endpoint::occupancy_sensor::create(node, &dog_config, ENDPOINT_FLAG_NONE, nullptr);
     if (!dog_endpoint) { ESP_LOGE(TAG, "occupancy endpoint create failed"); return; }
     dog_ep = endpoint::get_id(dog_endpoint);
-    ESP_LOGI(TAG, "door on endpoint %u, dog sensor on endpoint %u", door_ep, dog_ep);
+
+    // Endpoint 3: the same door as a Window Covering (a sliding shutter, lift only, position-aware), for controllers
+    // without Closure. Starts unknown (null) until the C5 says.
+    endpoint::window_covering::config_t cover_config;
+    cover_config.window_covering.type = (uint8_t)WindowCovering::Type::kShutter;
+    cover_config.window_covering.config_status = (uint8_t)(WindowCovering::ConfigStatus::kOperational) |
+                                                 (uint8_t)(WindowCovering::ConfigStatus::kLiftPositionAware);
+    cover_config.window_covering.feature_flags = cluster::window_covering::feature::lift::get_id() |
+                                                 cluster::window_covering::feature::position_aware_lift::get_id();
+    cover_config.window_covering.delegate = &cover_delegate;
+    endpoint_t *cover_endpoint = endpoint::window_covering::create(node, &cover_config, ENDPOINT_FLAG_NONE, nullptr);
+    if (!cover_endpoint) { ESP_LOGE(TAG, "window covering endpoint create failed"); return; }
+    cover_ep = endpoint::get_id(cover_endpoint);
+    cluster::window_covering::attribute::create_safety_status(cluster::get(cover_endpoint, WindowCovering::Id), 0);
+    cover_delegate.SetEndpoint(cover_ep);
+    WindowCovering::EndProductTypeSet(cover_ep, WindowCovering::EndProductType::kSlidingShutter);
+    ESP_LOGI(TAG, "door on endpoint %u, dog sensor on endpoint %u, door as a window covering on endpoint %u", door_ep, dog_ep, cover_ep);
 
 #if CHIP_DEVICE_CONFIG_ENABLE_THREAD
     esp_openthread_platform_config_t ot = {
@@ -337,6 +454,9 @@ extern "C" void app_main()
 
     if (esp_matter::start(app_event_cb) != ESP_OK) { ESP_LOGE(TAG, "Matter start failed"); return; }
     chip::DeviceLayer::SystemLayer().ScheduleLambda([] {
+        named_info.base = chip::DeviceLayer::GetDeviceInstanceInfoProvider();
+        chip::DeviceLayer::SetDeviceInstanceInfoProvider(&named_info);
+        WindowCovering::SetDefaultDelegate(cover_ep, &cover_delegate);
         printf("door: hello\n");  // the C5 sends the door's state when it sees this
         say_pairing();
         apply();
