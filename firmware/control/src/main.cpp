@@ -567,7 +567,10 @@ static void doorway_task(void *) {
     float amb, px[64];
     if (dw_relearn) dw_relearn = false, dw.relearn();
     if (ge_frame(&amb, px)) {
-      dw.frame(px, millis(), dw_closed, dw_known, dw_still, dw_open_frac);
+      // Not dw_open_frac: presence2.h [7] is off. Lifting the background to the closed scene near closed also hid a
+      // dog standing in the doorway column that cooled most (any warmth, in simulation; 2026-12-20 review). A false
+      // "occupied" only keeps the door open; a missed dog doesn't. Back only capped, and with that case tested.
+      dw.frame(px, millis(), dw_closed, dw_known, dw_still, -1.0f);
       for (int i = 0; i < 64; i++) raw_px[i] = constrain((int)lroundf(px[i] * 4), 0, 255);
       raw_seq = raw_seq + 1;
       rec_frame(px, dw.last.present && !dw.warming, dw.last.occupied);

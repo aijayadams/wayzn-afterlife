@@ -36,6 +36,12 @@ Newest first. One entry per session: what was done, what was learned, links.
   events: e5001's three false "occupied" stretches after the cold open are gone (highest reading while closing 0.65 → 0.52)
   and every labelled dog is caught as before. A first version also ran while the door sat closed, which could hide
   warmth up to an old snapshot; caught on review and limited to a moving panel before it mattered.
+- **The panel rule is off again (verified in simulation, review 2026-12-20 evening).** An independent review found
+  that lifting the background to the closed scene near closed also hides a dog standing in the doorway column that
+  cooled most (col 3): with the position known, a dog at +1.0 to +2.0 °C there was seen in 0 of 20 frames, against 20
+  of 20 without the rule. Our test only put the dog in columns that hadn't cooled. A false "occupied" keeps the door
+  open; a missed dog in the pinch zone doesn't, so the firmware no longer passes the position (flashed 20:21). It
+  comes back only capped per pixel and with that case in the tests.
 - **Two false opens straight after an update (verified).** At 10:13:27 and 10:18:27, 4 s after the restart, presence
   came on with no dog the camera could see. The scene hadn't changed (±0.1 °C against the frames just before), but
   the kept background no longer matched it: the next restart showed the whole view 0.44 °C off. The restart now takes

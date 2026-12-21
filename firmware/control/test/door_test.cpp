@@ -216,8 +216,7 @@ static void panel() {
         if (n > 50) occ += !d.clear(t);
       }
       printf("     position %s, dog %.1f C: occupied in %d of the last 20 frames\n", use_pos ? "known" : "unknown", dog, occ);
-      if (use_pos && !dog) CHECK(occ == 0);   // the panel isn't a dog
-      if (dog) CHECK(occ >= 10);              // a dog is, either way
+      if (dog) CHECK(occ >= 10);              // a dog is, either way (rule [7] is off in the firmware: see main.cpp)
     }
 }
 
