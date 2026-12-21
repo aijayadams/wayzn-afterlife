@@ -116,11 +116,12 @@ flowchart TB
   validated, applied all-or-nothing, saved on the door and logged. The HA side is the `wayzn` integration's local mode
   ([aijayadams/wayzn](https://github.com/aijayadams/wayzn)).
 
-- **Logs**: a telnet console (`nc wayzn-esp.local 23`, first line `auth <api_token>`), and optionally every event
+- **Logs**: a telnet console (`nc wayzn-esp.local 23`, first line `auth <the door key>`), and optionally every event
   line as RFC 5424 syslog over UDP ([firmware/brain/README.md](../firmware/brain/README.md)).
 
-Secrets (Wi-Fi, OTA, API token, syslog host) live only in a gitignored `secrets.ini`
-(template: [secrets.ini.example](../secrets.ini.example), at the top of the repo).
+Nothing personal is built into the firmware: the door gets the Wi-Fi from a phone and makes its own key when it is
+claimed ([setup guide](PAIRING.md)). A developer's optional `secrets.ini` (gitignored; template
+[secrets.ini.example](../secrets.ini.example), at the top of the repo) can still preset them, and a syslog host.
 
 ## Wiring the ESP32
 

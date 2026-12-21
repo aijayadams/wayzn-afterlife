@@ -1,7 +1,14 @@
 # First-time setup and pairing: design
 
-Status: **design, not built.** Released together with the ESP32 Add-on, the Board swap, the `wayzn` integration and
-[PAIRING.md](PAIRING.md) (the user guide), not before. Trialled first on the ESP32 Add-on on the bench.
+Status: **built** for Wi-Fi, the claim, the key and the setup holds, on both the ESP32 Add-on (tested on the bench,
+December 20, 2026: factory reset, setup network from a phone, claim, claim again, OTA with the key only) and the
+Board swap (built; its full test on a reset door is still to do). The `wayzn` integration and the door page claim,
+discover and show the key. **Not built yet:** the per-door Matter passcode (below); the H2 still uses its fixed code.
+The user guide is [PAIRING.md](PAIRING.md).
+
+Known limit: the setup network is open, and comes up after a minute without Wi-Fi (a router restart, say). Someone
+in range could give the door a different Wi-Fi then, taking it off your network (it can't be claimed without the
+button, and it keeps working for the dogs). A setup network that only starts after a button hold would close that.
 
 ## Why
 
@@ -107,8 +114,9 @@ the guide says what to look for there.
 
 ## Order of work
 
-1. Add-on on the bench: NVS Wi-Fi with the access point, claim, the unclaimed 401, `secrets.ini` migration.
-2. The door's page (shared by both firmwares).
-3. Integration: discovery, claim flow, reauth.
-4. Board swap: the same, plus the Matter passcode on the C5 and the verifier on the H2, `/api/matter`.
-5. PAIRING.md checked step by step on a reset Add-on and a reset Board swap; then one release of all of it.
+1. Add-on on the bench: NVS Wi-Fi with the access point, claim, the unclaimed 401, `secrets.ini` migration. **Done.**
+2. The door's page (shared by both firmwares): claim with an empty key, keep and show the key. **Done.**
+3. Integration: discovery, claim flow, reauth, show the key. **Done.**
+4. Board swap: Wi-Fi, claim and holds **done**; the Matter passcode on the C5 and the verifier on the H2,
+   `/api/matter`, still to do.
+5. PAIRING.md checked step by step on a reset Board swap.

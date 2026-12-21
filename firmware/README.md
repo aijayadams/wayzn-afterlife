@@ -40,5 +40,6 @@ flowchart LR
 stall and force limits) the Board swap does itself; see
 [docs/CONTROL-BOARD.md](../docs/CONTROL-BOARD.md).
 
-Both read Wi-Fi and passwords from `secrets.ini` at the top of the repo (gitignored; copy the
-`.example`), and both update over Wi-Fi after the first flash.
+Neither needs settings built in: after the first flash over USB, each door gets your Wi-Fi from your phone and its key
+by a claim ([setup guide](../docs/PAIRING.md)), and updates over Wi-Fi with that key. A developer's optional
+`secrets.ini` at the top of the repo (gitignored; copy the `.example`) is still read if it's there.

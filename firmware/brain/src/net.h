@@ -33,6 +33,9 @@
 #define SYSLOG_PORT 5514
 #endif
 
+#ifndef OTA_PASS
+#define OTA_PASS ""
+#endif
 #ifndef HOSTNAME
 #define HOSTNAME "wayzn-esp"
 #endif
@@ -145,11 +148,11 @@ static void task(void *) {
       configTime(0, 0, WiFi.gatewayIP().toString().c_str(), "pool.ntp.org");
     }
     if (!linked) said_wifi = false;
-    // OTA's password: a development build's OTA_PASS, else the door's token (none, and no OTA, until it's claimed).
-#ifndef OTA_PASS
+    // OTA's password: a development build's OTA_PASS, else the door's key (none, and no OTA, until it's claimed).
+    // An empty OTA_PASS (a build without secrets.ini) counts as none: never an update without a password.
+    static const bool dev_ota = strlen(OTA_PASS) > 0;
     static String ota_hash;
-    if (prov::tmd5 != ota_hash) { ota_hash = prov::tmd5; ArduinoOTA.setPasswordHash(ota_hash.c_str()); }
-#endif
+    if (!dev_ota && prov::tmd5 != ota_hash) { ota_hash = prov::tmd5; ArduinoOTA.setPasswordHash(ota_hash.c_str()); }
     if (!up && (linked || prov::ap_on)) {
       up = true;
       WiFi.setSleep(false);
@@ -157,9 +160,7 @@ static void task(void *) {
       server.begin();
       server.setNoDelay(true);
       ArduinoOTA.setHostname(HOSTNAME);
-#ifdef OTA_PASS
-      ArduinoOTA.setPassword(OTA_PASS);
-#endif
+      if (dev_ota) ArduinoOTA.setPassword(OTA_PASS);
       ArduinoOTA.setMdnsEnabled(false);  // MDNS is ours
       ArduinoOTA.onStart([] { out.println("# OTA update starting"); });
       ArduinoOTA.onEnd([] { out.println("# OTA update done, rebooting"); });
@@ -169,11 +170,7 @@ static void task(void *) {
       if (on_up) on_up();
     }
     if (up) {
-#ifdef OTA_PASS
-      if (!armed) ArduinoOTA.handle();
-#else
-      if (!armed && prov::claimed) ArduinoOTA.handle();  // no updates until the owner has claimed the door
-#endif
+      if (!armed && (dev_ota || prov::claimed)) ArduinoOTA.handle();  // no updates until the owner has claimed the door
       if (server.hasClient()) {
         WiFiClient n = server.accept();
         if (client) client.stop();

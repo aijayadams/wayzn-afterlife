@@ -6,7 +6,8 @@
 // - The door: after a power-up it touches the open end to find its position; the button opens and closes it; it never
 //   closes on a warm doorway (doorway.h) and opens again if one appears. With auto-open on it opens for a dog and
 //   closes after it. Home Assistant drives it through the same local API as the ESP32 Add-on (api.h, docs/API.md).
-// - Joins Wi-Fi (secrets.ini), hostname wayzn-control, mDNS; ArduinoOTA (password OTA_PASS, port 3232).
+// - Joins the Wi-Fi the owner set up (src/provision.h: a setup network when it has none), hostname wayzn-control, mDNS;
+//   ArduinoOTA (password: the door's key, or a development build's OTA_PASS; port 3232).
 // - Console on TCP 23 and UART0 (J1, 115200): first line "auth <api_token>" on TCP; "?" lists commands.
 // - H2 (Thread radio): reset, download mode and a raw TCP bridge to its UART0 (C5 GPIO13 RX / GPIO14 TX) for
 //   esptool, port 3334, enabled from the console only ("h2 bridge on", off again after 10 minutes). Otherwise
@@ -31,14 +32,17 @@
 #include <sys/time.h>
 #include <time.h>
 #include "esp32-hal-periman.h"
+// First-time setup (src/provision.h): the door's own button gives the long holds (inputs_poll), not GPIO0.
+#define PROV_BOOT_PIN -1
+#define PROV_BUTTON_HINT "claimed: hold the door's button 5 s to claim it again"
 #include "api.h"
 #include "door.h"
 #include "doorway.h"
 #include "motion.h"
 #include "tilt.h"
 
-#ifndef WIFI_SSID
-#error "WIFI_SSID not set: copy secrets.ini.example to secrets.ini (top of the repo)"
+#ifndef OTA_PASS
+#define OTA_PASS ""
 #endif
 
 namespace pin {  // hardware/control-board/design.py (U1)
@@ -95,6 +99,22 @@ static void say(const char *fmt, ...) {
     xQueueSend(logq, &l, 0);
   }
 }
+
+// provision.h logs through a Print: lines to say(), without its "# " prefix.
+class SayPrint : public Print {
+  char b[200];
+  size_t n = 0;
+ public:
+  size_t write(uint8_t c) override {
+    if (c == '\r') return 1;
+    if (c != '\n') { if (n < sizeof b - 1) b[n++] = (char)c; return 1; }
+    b[n] = 0;
+    say("%s\n", strncmp(b, "# ", 2) ? b : b + 2);
+    n = 0;
+    return 1;
+  }
+};
+static SayPrint prov_out;
 
 // Status LED: WS2812B-2020 frames on the RMT with our own timing. Not rgbLedWrite(): its 400 ns "0" pulse is
 // above the 2020 part's 220-380 ns T0H, and on this board the LED then read some 0s as 1s (dim colours flashed
@@ -1587,6 +1607,11 @@ static void inputs_poll() {
       say("button: pressed\n");
     } else {
       say("button: released after %lu ms\n", (unsigned long)(t - btn_down));
+      if (t - btn_down >= prov::HOLD_CLAIM_MS) {  // the setup holds: 5 s claim again, 15 s factory reset
+        stopper = false;
+        prov::held(t - btn_down, false);  // a press stops any move, so the door is still
+        return;
+      }
       if (stopper) {
         stopper = false;
       } else if (op_wait != Op::NONE) {
@@ -1598,6 +1623,10 @@ static void inputs_poll() {
         door_say();
       }
     }
+  }
+  if (btn == LOW && t - btn_down >= prov::HOLD_CLAIM_MS) {  // the hold's light: cyan from 5 s, red from 15 s
+    if (t - btn_down >= prov::HOLD_RESET_MS) led(16, 0, 0);
+    else led(0, 10, 10);
   }
   if (op_wait != Op::NONE && ((int32_t)(t - op_until) >= 0 || !client_auth || !client.connected())) {
     op_wait = Op::NONE;
@@ -1816,6 +1845,10 @@ static void command(String line) {
     if (sscanf(line.c_str(), "closed %d", &v) == 1) press_ma = constrain(v, LIMIT_MIN, 800);
     op_speed = 200;
     op_ready(Op::CLOSED, (String("find the closed door, pressing up to ") + press_ma + " mA,").c_str());
+  } else if (line.startsWith("setup hold ")) {  // as if the door's button was let go after this many ms (bench/tests)
+    long ms = line.substring(11).toInt();
+    if (ms <= 0) say("setup hold: give the hold in ms (5000 = claim again for 2 min, 15000 = factory reset)\n");
+    else prov::held((uint32_t)ms, false);
   } else if (line == "start") {  // in place of the button, only with someone watching the door
     if (op_wait == Op::NONE) say("start: nothing is ready\nmove done\n");
     else if (!digitalRead(pin::BTN)) say("start: the button is held\nmove done\n");
@@ -1894,11 +1927,11 @@ static void poll_console() {
     line.trim();
     if (line.isEmpty()) continue;
     if (!client_auth) {
-      if (line == String("auth ") + API_TOKEN) {
+      if (line.startsWith("auth ") && prov::check(line.substring(5))) {
         client_auth = true;
         client.printf("ok, %s\n", HOSTNAME);
       } else {
-        client.print("auth required\n");
+        client.print(prov::claimed ? "auth required\n" : "not claimed yet: claim the door first (docs/PAIRING.md)\n");
         client.stop();
       }
       continue;
@@ -1951,10 +1984,13 @@ static void net_begin() {
   WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t) {
     say("wifi: IPv6 %s, link-local %s\n", WiFi.globalIPv6().toString().c_str(), WiFi.linkLocalIPv6().toString().c_str());
   }, ARDUINO_EVENT_WIFI_STA_GOT_IP6);
-  WiFi.begin(WIFI_SSID, WIFI_PSK);
+  prov::say = &prov_out;
+  prov::begin(HOSTNAME);  // the stored Wi-Fi, or the setup network
 
   ArduinoOTA.setHostname(HOSTNAME);
-  ArduinoOTA.setPassword(OTA_PASS);
+  // OTA's password: a development build's OTA_PASS, else the door's key (none, and no OTA, until it's claimed).
+  // An empty OTA_PASS (a build without secrets.ini) counts as none: never an update without a password.
+  if (strlen(OTA_PASS)) ArduinoOTA.setPassword(OTA_PASS);
   ArduinoOTA.setMdnsEnabled(false);  // MDNS is started below
   ArduinoOTA.onStart([] {
     ota_active = true;
@@ -1974,6 +2010,12 @@ static void net_begin() {
 static void net_poll() {
   static bool up = false;
   static uint32_t since = millis(), last_blink = 0;
+  prov::poll(false);
+  if (!strlen(OTA_PASS)) {
+    static String ota_hash;
+    if (prov::tmd5 != ota_hash) ota_hash = prov::tmd5, ArduinoOTA.setPasswordHash(ota_hash.c_str());
+  }
+  if (prov::ap_on) api_up = true;  // the setup page is served on the setup network too
   bool now_up = WiFi.status() == WL_CONNECTED;
   if (now_up && !up) {
     up = true;
@@ -1994,7 +2036,12 @@ static void net_poll() {
     say("wifi lost\n");
   }
   if (up) {
-    ArduinoOTA.handle();
+    if (strlen(OTA_PASS) || prov::claimed) ArduinoOTA.handle();  // no updates until the owner has claimed the door
+    if (!prov::claimed) {  // unclaimed: blink yellow (docs/PAIRING.md)
+      uint32_t t = millis();
+      if (t - last_blink > 1000) last_blink = t, led(12, 8, 0);
+      else if (t - last_blink > 500) led(0, 0, 0);
+    }
     return;
   }
   if (ota_active) return;

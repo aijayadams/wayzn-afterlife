@@ -1,9 +1,21 @@
 # wayzn-brain local API (for Home Assistant)
 
 Served by the door's ESP32 (`firmware/brain/src/api.h`) on port 80, LAN only, plain HTTP.
-mDNS service `_wayzn-brain._tcp`, host `wayzn-esp.local`. Every request needs
-`Authorization: Bearer <api_token>` (from `secrets.ini` at the top of the repo, gitignored);
-otherwise `401`.
+mDNS services `_wayzn-brain._tcp` and `_wayzn._tcp` (TXT `model=addon|boardswap`, `claimed=0|1`), host
+`wayzn-esp.local`. Every request needs `Authorization: Bearer <the door key>`; otherwise `401` with
+`{"ok":false,"reason":"unauthorized"}`, or `"not claimed"` while the door has no key yet.
+
+## Setup and the key
+
+How an owner gets the key: [PAIRING.md](PAIRING.md). The design: [SETUP-DESIGN.md](SETUP-DESIGN.md).
+
+- `POST /api/claim`, no `Authorization`: `200 {"ok":true,"token":"<52 characters>"}` while the door is unclaimed (new,
+  or after a factory reset), or for 2 minutes after a 5 s hold of the setup button. Otherwise
+  `403 {"ok":false,"reason":"claimed: hold the ... button 5 s to claim it again"}`. A claim replaces the key: the old
+  one gets `401` from then on. Firmware from before this answers `404`; its token is the `api_token` it was built with.
+- `GET /`: on the setup network, the Wi-Fi setup page; otherwise a small page that can claim the door.
+- `POST /setup/wifi` (form fields `ssid` or `other`, and `psk`): only on the setup network, or with the key.
+- The key is also the over-the-air update password and the console's `auth` line.
 
 ## Board swap: the same API on our own control board
 
@@ -133,5 +145,5 @@ Commands are acknowledged in ~0.1-0.2 s (measured); the move itself takes ~5-8 s
 The earlier rule that `occupied_threshold` must not exceed `presence_threshold` is gone: the two are
 different units now, and presence always implies occupied.
 
-Console only (`nc wayzn-esp.local 23`, first line `auth <api_token>`): calibration, fault clear, raw STM commands
+Console only (`nc wayzn-esp.local 23`, first line `auth <the door key>`): calibration, fault clear, raw STM commands
 (`on <score>` / `occ <level>` take the same ranges as the API).

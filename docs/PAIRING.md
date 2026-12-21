@@ -1,89 +1,102 @@
 # Setting up and pairing your door
 
 One page for getting a new or reset door onto your network and into your smart home. It works the same for the
-ESP32 Add-on and the Board swap. Nothing personal is built into the firmware: every door makes its own secrets the
-first time it starts.
+ESP32 Add-on and the Board swap. Nothing personal is built into the firmware: you give the door your Wi-Fi from your
+phone, and the door makes its own key the first time someone claims it.
 
 ## What you need
 
-- The door, powered, with the firmware flashed (the same release build for everyone).
+- The door, powered, with the firmware flashed. The [README](../README.md) says how; you don't need to put any
+  settings in the firmware.
 - A phone or computer with Wi-Fi.
-- Home Assistant with the `wayzn` integration, or just a web browser. Either works for every step below.
+- Home Assistant with the [`wayzn` integration](https://github.com/aijayadams/wayzn), or just a web browser.
+  Either one works for every step below.
 
 ## 1. Put it on your Wi-Fi
 
-A door that doesn't know your Wi-Fi starts its own small network, named `wayzn-door-` and four characters
-(the light blinks blue and white).
+A door that doesn't know your Wi-Fi starts its own small open network, named `wayzn-door-` and four characters.
+It also does this if it can't reach your Wi-Fi for a minute, and keeps trying your Wi-Fi meanwhile.
 
 1. On your phone, join that network.
-2. A setup page opens (if it doesn't, browse to `http://192.168.4.1`).
-3. Pick your home network, type its password, and press **Connect**.
+2. A setup page opens. If it doesn't, browse to `http://192.168.4.1`.
+3. Pick your home network (or type its name), type its password, and press **Connect**.
 
-The door joins your network, its own network goes away, and the light turns steady green. If the password was
-wrong, the door's network comes back after about a minute: join it and try again.
+The door joins your network and its own network goes away. If the password was wrong, the door's network comes
+back after about a minute: join it and try again.
 
 ## 2. Claim the door
 
-Claiming gives the door a key (a long random token) that only you hold. Home Assistant uses it for every request.
+Claiming gives the door a key (a long random password, 52 letters and digits) that only you hold. Home Assistant
+and the door's page use it for everything, and it is also the password for updating the firmware over Wi-Fi.
 
 **A new door, or one that's been reset, can be claimed right away.** No button press is needed for this first claim.
-Do it soon after step 1: until the door is claimed, anyone on your home network could claim it.
+Do it soon after step 1: until the door is claimed, anyone on your home network could claim it. While it is
+unclaimed, the Board swap's light blinks yellow.
 
 - **In Home Assistant:** go to **Settings → Devices & services**. The door appears under **Discovered**. Press
-  **Add**, and the integration claims it and keeps the key for you.
-- **In a browser:** open `http://wayzn-door-XXXX.local` (the name is on the setup page and in your router's device
-  list) and press **Claim this door**. The key is shown **once**: copy it somewhere safe. You'll need it to sign in
-  to the door's page later, or to add it to Home Assistant by hand.
+  **Add** and then **Submit**: the integration claims the door and keeps the key. Or add the **Wayzn** integration
+  by hand, choose local mode, type the door's address and leave the token empty.
+- **In a browser:** open the [door page](https://aijayadams.github.io/wayzn-afterlife/door/), type the door's
+  address (`wayzn-esp.local` for the ESP32 Add-on, `wayzn-control.local` for the Board swap, or its IP address from
+  your router) and leave the key empty. Press **Connect**: the page claims the door and keeps the key in that
+  browser.
 
-**Claiming again** (a new phone, a lost key, a new Home Assistant): hold the door's button for **5 seconds** until
-the light blinks cyan, then let go. On the ESP32 Add-on, hold the **BOOT** button on the ESP32 board inside the case
-instead, with the door running (see the note under the table). For the next 2 minutes the door can be claimed again, the same way. The old key
-stops working.
+**Seeing the key later.** You need it to add the door somewhere else, or to update the firmware over Wi-Fi.
+- In Home Assistant: **Settings → Devices & services → Wayzn → Configure → Show the door key**.
+- On the door page: press **Door key** at the top.
+
+**Claiming again** (a lost key, a new Home Assistant, a new browser): hold the setup button for **5 seconds**, then
+let go. For the next 2 minutes the door can be claimed again, the same way as above. The old key stops working at
+once, so anything that used it (Home Assistant, the door page) asks for the new one.
+- **Board swap:** the setup button is the door's own button. After 5 seconds the light turns cyan; let go then.
+- **ESP32 Add-on:** the setup button is the **BOOT** button on the ESP32 board inside the case. Press it only while
+  the door is running: held while the door powers up, it starts the ESP32's flash loader instead (power the door
+  off and on again to get out of that). The Add-on has no setup light: count the seconds.
 
 ## 3. Pair it with Matter (Board swap; optional)
 
-Matter lets Apple Home, Google Home, Home Assistant and others open and close the door over Thread. Each door has its
-own pairing code; the door never broadcasts it.
+Matter lets Apple Home, Google Home, Home Assistant and others open and close the door over Thread.
 
-1. **Get the code:**
-   - In Home Assistant: open the door's device page and press **Show Matter pairing code**.
-   - Or on the door's page in a browser: sign in with the key and open **Matter**.
-
-   Either shows a QR code and an 11-digit number.
-2. **Open pairing:** a door that has never been paired is ready for 15 minutes after it starts. Otherwise hold the
-   button for 5 seconds until the light blinks cyan. Pairing then stays open for 15 minutes.
-3. In your smart-home app, add a Matter device and scan the QR code (or type the number).
-
-Your app may warn that the device isn't certified: this is a home-built device. Choose to add it anyway.
+**Not finished yet.** The plan is for each door to make its own pairing code, shown in Home Assistant and on the door
+page. Until then the Thread radio uses the fixed code in the [h2-door README](../firmware/h2-door/README.md).
 
 ## Starting over
 
-To start over, hold the button (ESP32 Add-on: the **BOOT** button) for **15 seconds** until the light flashes red
-and white quickly, then let go. This
-forgets the Wi-Fi, the key and all Matter pairings, and the door goes back to step 1. It keeps what it has learned
-about the door itself (the travel and the motor's normal effort), so it doesn't need calibrating again.
+Hold the setup button for **15 seconds**, then let go (Board swap: the light turns red after 15 seconds). This
+forgets the Wi-Fi and the key, and the door goes back to step 1. It keeps what it has learned about the door itself
+(the travel and the motor's normal effort), so it doesn't need calibrating again. A reset is refused while the door
+is moving.
 
 ## Button and light, for setup
 
-| Do this | Light | What happens |
+| Do this | Board swap light | What happens |
 |---|---|---|
-| Hold 5 s, let go | Blinks cyan | Claiming opens for 2 minutes; Matter pairing opens for 15 minutes |
-| Hold 15 s, let go | Flashes red and white | Back to a new door: Wi-Fi, key and Matter pairings forgotten |
-| (nothing) | Blinks blue and white | The door's own setup network is on (step 1) |
-| (nothing) | Blinks yellow, slowly | On your Wi-Fi but not claimed yet (step 2) |
+| Hold 5 s, let go | Cyan while held | Claiming opens for 2 minutes |
+| Hold 15 s, let go | Red while held | Back to a new door: Wi-Fi and key forgotten |
+| (nothing) | Blinks yellow | On your Wi-Fi but not claimed yet (step 2) |
+| (nothing) | Red | No Wi-Fi for a minute: the setup network is on (step 1) |
 
-**ESP32 Add-on:** the holds use the **BOOT** button on the ESP32 board inside the case, not the door's own button. Press
-it only while the door is running: held while the door powers up, it starts the ESP32's flash loader instead (power
-the door off and on again to get out of that). The Add-on has no setup light; Home Assistant and the door's page show
-when claiming or a reset has happened.
+A press shorter than 3 seconds is the everyday open, close and stop: see the
+[firmware README](../firmware/control/README.md#the-button). Holds between 3 and 5 seconds do nothing.
 
-The everyday presses (open, close, stop) are listed in the [firmware README](../firmware/control/README.md#the-button).
+## Updating the firmware
+
+Updates over Wi-Fi keep the Wi-Fi and the key. They need the key, and are refused until the door is claimed. From
+`firmware/brain` (ESP32 Add-on) or `firmware/control` (Board swap):
+
+```
+WAYZN_DOOR_KEY=<the door key> pio run -e brain-ota -t upload --upload-port <door address>
+```
+
+(`control-ota` for the Board swap.) If you lose the key, claim the door again (above) to get a new one.
 
 ## Good to know
 
-- The key and the Matter code are made by the door itself, from its hardware random number generator, the first
-  time it starts. They aren't in the firmware or in this repository.
+- The key is made by the door from its hardware random number generator when it is claimed. It isn't in the
+  firmware or in this repository, and the door keeps only a hash of it.
 - The door's page and API are plain HTTP on your home network. Anyone who can watch traffic on your network could
   read the key, so keep your Wi-Fi password private.
-- Updating the firmware keeps the Wi-Fi, the key and the Matter pairings. Updates over Wi-Fi need the key, and are
-  refused until the door is claimed.
+- The door keeps working while it has no Wi-Fi or isn't claimed: it still opens for a dog by itself.
+- Developers: a `secrets.ini` at the top of the repo (see `secrets.ini.example`) is still read if it's there. Its
+  Wi-Fi and token are copied into the door once, the first time this firmware starts, so an existing door keeps
+  working through the update.

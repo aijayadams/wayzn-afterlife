@@ -29,8 +29,10 @@ its shell and reads the Grid-EYE. Principles: AGENTS.md. STM details: docs/STM-F
   detector) and `presence.h`, the original detector, kept for historical replays only (not built
   into the firmware).
 
-Build: `pio run -e brain -t upload` (USB) or `pio run -e brain-ota -t upload` (Wi-Fi), with `secrets.ini` (top of the repo) filled in from
-`secrets.ini.example` (Wi-Fi, OTA password, API token, optional syslog host).
+Build: `pio run -e brain -t upload` (USB), then set the door up from a phone ([setup guide](../../docs/PAIRING.md)).
+Over Wi-Fi: `WAYZN_DOOR_KEY=<the door key> pio run -e brain-ota -t upload --upload-port <door>`. A developer's optional
+`secrets.ini` (top of the repo, from `secrets.ini.example`) still sets the first Wi-Fi and token, the OTA password
+and a syslog host.
 
 Behaviour:
 - On ESP boot: adopt the STM's state (no reset) if it talks within 25 s; else pulse NRST.
@@ -70,7 +72,10 @@ Behaviour:
   `POST /api/calibrate`; "doorway not clear" becomes a pending close for HA. `gebg` / `POST /api/relearn` do it by hand.
 - `POST /api/calibrate` (HA "Recalibrate"): auto_zero now; refused unless the door is still, the
   doorway clear, the Grid-EYE reading and no fault latched.
-- Telnet console: the first line must be `auth <api_token>`; anything else disconnects.
+- Telnet console: the first line must be `auth <the door key>`; anything else disconnects.
+- Setup (src/provision.h, [design](../../docs/SETUP-DESIGN.md)): Wi-Fi and a hash of the key in NVS; the setup
+  network `wayzn-door-XXXX` when there's no Wi-Fi; `POST /api/claim`; the BOOT button's 5 s and 15 s holds, which
+  the console's `setup hold <ms>` stands in for on the bench.
 - Open with unknown position uses `disengage` (always drives fully open).
 - Quick re-zero after a power cut ([`src/quick_zero.h`](src/quick_zero.h)): once a calibration has
   measured the travel, the brain keeps it (NVS) and next time only finds the open end. `disengage`

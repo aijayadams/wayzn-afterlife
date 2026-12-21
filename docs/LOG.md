@@ -12,6 +12,25 @@ Newest first. One entry per session: what was done, what was learned, links.
 - A close with the position unknown runs the calibration instead. That path is host-tested but has not
   yet happened on the door.
 
+## 2026-12-20: setting up a door without editing files
+
+Nothing personal needs building into the firmware any more ([setup guide](PAIRING.md), [design](SETUP-DESIGN.md)).
+A door with no Wi-Fi starts an open `wayzn-door-XXXX` network with a setup page; a door with no key gives one to the
+first claim (`POST /api/claim`); after that a claim needs a 5 s hold of the setup button (Add-on: BOOT; Board swap:
+the door's button), and 15 s is a factory reset that keeps the learned travel. The key is also the OTA password.
+The `wayzn` integration finds doors (`_wayzn._tcp`), claims them, asks again when the key stops working, and shows
+the key under Configure; the door page claims with an empty key, keeps the key in the browser, and shows it.
+
+- **Verified on the bench Add-on:** factory reset from the BOOT button; the setup network joined from a phone and
+  given the home Wi-Fi; unclaimed (`401 not claimed`, TXT `claimed=0`); claimed with no button; a second claim
+  refused; `setup hold 5000` (the console's stand-in for the button) then a claim by the integration's own config
+  flow code and by the door page; the old key refused after each; an update from a build with no `secrets.ini`,
+  then the old OTA password refused and an update with only the door key accepted.
+- **Verified on the Board swap door:** the update kept its Wi-Fi, key and position, with Home Assistant unaffected;
+  a claim is refused while claimed; TXT `model=boardswap claimed=1`. Not yet run there: a factory reset and setup
+  from new.
+- **Not built:** a per-door Matter pairing code; the H2 still uses its fixed code.
+
 ## 2026-12-20: Matter on the real door, a cold morning, and a dog who pushes
 
 - **ESP32 Add-on: a quick re-zero after a power cut (bench-verified, no motor).** Like the Board swap, it now

@@ -9,8 +9,11 @@
 //   POST /api/relearn  -> the Grid-EYE detector relearns the background (doorway must be clear)
 //   POST /api/auto     body {"on":true|false} -> Grid-EYE auto-open on or off (saved)
 //   POST /api/settings body: any subset of the "settings" object in /api/status -> all or nothing
-// Every request needs `Authorization: Bearer <API_TOKEN>` (secrets.ini). LAN only, plain HTTP.
-// mDNS: _wayzn-brain._tcp on port 80.
+//   POST /api/claim    -> {"ok":true,"token":"..."} (no auth): open while the door is unclaimed, or 2 min after a
+//                         5 s hold of the door's button; else 403 (docs/SETUP-DESIGN.md)
+//   GET  /             -> the setup page on the setup network; elsewhere a small page that can claim the door
+// Every other request needs `Authorization: Bearer <the door's key>`; an unclaimed door answers 401 with
+// "not claimed". LAN only, plain HTTP. mDNS: _wayzn-brain._tcp and _wayzn._tcp (TXT model, claimed) on port 80.
 //
 // Threading: the HTTP server runs in its own task. It never touches door state: it
 // reads a snapshot the door loop publishes, and hands commands to the door loop through a
@@ -21,9 +24,7 @@
 #include <WebServer.h>
 #include "freertos/queue.h"
 
-#ifndef API_TOKEN
-#error "API_TOKEN not set (secrets.ini api_token)"
-#endif
+#include "provision.h"
 
 namespace api {
 
@@ -119,14 +120,38 @@ static void release() {
 // is still what lets a request in.
 static void cors() { web->sendHeader("Access-Control-Allow-Origin", "*"); }
 
+static bool bearerOk() {
+  String h = web->header("Authorization");
+  return h.startsWith("Bearer ") && prov::check(h.substring(7));
+}
 static bool authorized() {
-  static const String want = String("Bearer ") + API_TOKEN;
   cors();
-  if (web->header("Authorization") == want) return true;
+  if (bearerOk()) return true;
   n_denied++;
-  web->send(401, "application/json", "{\"ok\":false,\"reason\":\"unauthorized\"}");
+  web->send(401, "application/json",
+            prov::claimed ? "{\"ok\":false,\"reason\":\"unauthorized\"}" : "{\"ok\":false,\"reason\":\"not claimed\"}");
   return false;
 }
+static void updateTxt() { MDNS.addServiceTxt("wayzn", "tcp", "claimed", prov::claimed ? "1" : "0"); }
+static void handleClaim() {
+  cors();
+  const char *why = "";
+  String t = prov::claim(&why);
+  if (!t.length()) {
+    web->send(403, "application/json", String("{\"ok\":false,\"reason\":\"") + why + "\"}");
+    return;
+  }
+  updateTxt();
+  web->send(200, "application/json", String("{\"ok\":true,\"token\":\"") + t + "\"}");
+}
+static const char kHome[] PROGMEM = R"HTML(<!DOCTYPE html><html><head><meta name=viewport content='width=device-width,initial-scale=1'>
+<title>Dog door</title><style>body{font-family:sans-serif;max-width:28em;margin:2em auto;padding:0 1em}
+button{font-size:1.1em;width:100%;padding:.4em}code{word-break:break-all;font-size:1.1em}</style></head><body>
+<h1>Dog door</h1><p>Add it in Home Assistant (Settings, Devices &amp; services), or claim it here to get its key.</p>
+<button onclick=claim()>Claim this door</button><p id=out></p>
+<script>async function claim(){const r=await fetch('/api/claim',{method:'POST'});const j=await r.json();
+document.getElementById('out').innerHTML=j.ok?'Your key (shown once, copy it now):<br><code>'+j.token+'</code>'
+:'Not claimed: '+j.reason;}</script></body></html>)HTML";
 
 static String jsonEscape(const char *s) {
   String o;
@@ -207,6 +232,20 @@ static void begin() {
   const char *hdrs[] = {"Authorization"};
   web->collectHeaders(hdrs, 1);
   web->on("/api/status", HTTP_GET, handleStatus);
+  web->on("/api/claim", HTTP_POST, handleClaim);
+  web->on("/", HTTP_GET, [] {
+    if (prov::ap_on && WiFi.status() != WL_CONNECTED) web->send(200, "text/html", prov::setupPage());
+    else web->send_P(200, "text/html", kHome);
+  });
+  web->on("/setup/wifi", HTTP_POST, [] {
+    // Only on the setup network (the door has no working Wi-Fi), or with the door's key.
+    if (!prov::ap_on && !bearerOk()) { web->send(403, "text/plain", "only on the setup network"); return; }
+    String s = web->arg("other").length() ? web->arg("other") : web->arg("ssid");
+    if (!s.length() || s.length() > 32 || web->arg("psk").length() > 63) { web->send(400, "text/plain", "network name or password not valid"); return; }
+    prov::saveWifi(s, web->arg("psk"));
+    web->send(200, "text/html", "<!DOCTYPE html><meta name=viewport content='width=device-width'><p>Joining " + s +
+                                    ". This network goes away once the door is on it.</p>");
+  });
   web->on("/api/open", HTTP_POST, [] { handleCmd(CMD_OPEN); });
   web->on("/api/close", HTTP_POST, [] { handleCmd(CMD_CLOSE); });
   web->on("/api/stop", HTTP_POST, [] { handleCmd(CMD_STOP); });
@@ -235,10 +274,18 @@ static void begin() {
       web->send(204);
       return;
     }
+    if (prov::ap_on && !web->uri().startsWith("/api/")) {  // the setup network: every address leads to the setup page
+      web->sendHeader("Location", "http://" + WiFi.softAPIP().toString() + "/");
+      web->send(302, "text/plain", "");
+      return;
+    }
     web->send(404, "application/json", "{\"ok\":false,\"reason\":\"not found\"}");
   });
   web->begin();
   MDNS.addService("wayzn-brain", "tcp", 80);
+  MDNS.addService("wayzn", "tcp", 80);  // the integration's discovery (docs/SETUP-DESIGN.md)
+  MDNS.addServiceTxt("wayzn", "tcp", "model", "boardswap");
+  updateTxt();
 }
 static void poll() {
   if (web) web->handleClient();

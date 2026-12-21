@@ -85,7 +85,7 @@ on the board.
 
 - **First flash:** any 3.3 V serial link on J1 (GND, TXO, RXI): hold BOOT, tap RESET, release BOOT, then
   `pio run -e control -t upload --upload-port <port>`. After that: `pio run -e control-ota -t upload`.
-- **Console:** `nc wayzn-control.local 23`, first line `auth <api_token>`, then:
+- **Console:** `nc wayzn-control.local 23`, first line `auth <the door key>`, then:
 
   | Command | Checks |
   |---|---|

@@ -1,0 +1,249 @@
+// First-time setup (docs/SETUP-DESIGN.md, docs/PAIRING.md): the Wi-Fi network from a setup network the door starts
+// itself, the door's own token (claimed once, no button needed while unclaimed), and a factory reset, both from a
+// long hold of the setup button. Header-only, include once. Identical in firmware/brain and firmware/control.
+// PROV_BOOT_PIN: a button this file reads itself (the Add-on's BOOT button, GPIO0); -1 (Board swap) = the firmware
+// calls held() with its own button's holds.
+//
+// Kept in NVS namespace "setup" (a factory reset clears it): ssid, psk, tsha (SHA-256 of the token), tmd5 (its MD5 in
+// hex, the form ArduinoOTA takes). The token itself is never stored. Namespace "setupm" (kept by a factory reset)
+// remembers that a development build's secrets.ini values were copied in once, so a reset really goes back to a new
+// door even on a build that has them.
+#pragma once
+#include <Arduino.h>
+#include <Preferences.h>
+#include <WiFi.h>
+#include <DNSServer.h>
+#include <MD5Builder.h>
+#include <SHA2Builder.h>
+#include <esp_random.h>
+#include <esp_mac.h>
+
+namespace prov {
+
+static constexpr uint32_t CLAIM_WINDOW_MS = 120000;  // a claimed door can be claimed again this long after a 5 s hold
+static constexpr uint32_t AP_AFTER_MS = 60000;       // no Wi-Fi this long: start the setup network
+static constexpr uint32_t HOLD_CLAIM_MS = 5000, HOLD_RESET_MS = 15000;
+#ifndef PROV_BOOT_PIN
+#define PROV_BOOT_PIN 0  // the ESP32 dev board's BOOT button (low when pressed)
+#endif
+
+static Preferences st;
+static String ssid, psk, tmd5;
+static uint8_t tsha[32];
+static volatile bool claimed = false;
+static uint32_t claim_until = 0;  // 0 = closed (only matters once claimed)
+static bool ap_on = false;
+static DNSServer *dns = nullptr;
+static char ap_name[24] = "wayzn-door";
+static uint32_t sta_since = 0;    // when the station last started trying (or lost its link)
+static bool wifi_changed = false;
+static Print *say = &Serial;      // set to the console tee by the caller
+
+static bool claimOpen();
+static void hash(const String &t, uint8_t out[32]) {
+  SHA256Builder h;
+  h.begin();
+  h.add((const uint8_t *)t.c_str(), t.length());
+  h.calculate();
+  h.getBytes(out);
+}
+static String md5hex(const String &t) {
+  MD5Builder m;
+  m.begin();
+  m.add(t);
+  m.calculate();
+  return m.toString();
+}
+// Is this the door's token? Constant time over the hash.
+static bool check(const String &t) {
+  if (!claimed || !t.length()) return false;
+  uint8_t h[32], d = 0;
+  hash(t, h);
+  for (int i = 0; i < 32; i++) d |= h[i] ^ tsha[i];
+  return d == 0;
+}
+static void setToken(const String &t) {
+  hash(t, tsha);
+  tmd5 = md5hex(t);
+  st.putBytes("tsha", tsha, 32);
+  st.putString("tmd5", tmd5);
+  claimed = true;
+}
+// 32 bytes from the hardware RNG (true random with the radio on), base32 without padding: 52 characters.
+static String newToken() {
+  uint8_t b[32];
+  esp_fill_random(b, sizeof b);
+  static const char *A = "abcdefghijklmnopqrstuvwxyz234567";
+  String s;
+  uint32_t acc = 0;
+  int bits = 0;
+  for (uint8_t v : b) {
+    acc = (acc << 8) | v;
+    bits += 8;
+    while (bits >= 5) { s += A[(acc >> (bits - 5)) & 31]; bits -= 5; }
+  }
+  if (bits) s += A[(acc << (5 - bits)) & 31];
+  return s;
+}
+// A claim: open while unclaimed, or in the window after a 5 s hold. Returns the new token, or "" with why.
+#ifndef PROV_BUTTON_HINT
+#define PROV_BUTTON_HINT "claimed: hold the BOOT button 5 s to claim it again"
+#endif
+static String claim(const char **why) {
+  if (!claimOpen()) {
+    *why = PROV_BUTTON_HINT;
+    return "";
+  }
+  String t = newToken();
+  bool again = claimed;
+  setToken(t);
+  claim_until = 0;
+  say->printf("# setup: door %s; the old token no longer works\n", again ? "claimed again" : "claimed");
+  return t;
+}
+
+static void startAp() {
+  if (ap_on) return;
+  WiFi.mode(ssid.length() ? WIFI_AP_STA : WIFI_AP);
+  WiFi.softAP(ap_name);  // open: it only takes a Wi-Fi network and password, and only while the door has none working
+  if (!dns) dns = new DNSServer();
+  dns->start(53, "*", WiFi.softAPIP());  // every name answers with the door: phones open the setup page by themselves
+  ap_on = true;
+  say->printf("# setup: no Wi-Fi: setup network %s is on (http://%s)\n", ap_name, WiFi.softAPIP().toString().c_str());
+}
+static void stopAp() {
+  if (!ap_on) return;
+  if (dns) dns->stop();
+  WiFi.softAPdisconnect(true);
+  WiFi.mode(WIFI_STA);
+  ap_on = false;
+  say->println("# setup: on Wi-Fi: setup network off");
+}
+static void saveWifi(const String &s, const String &p) {
+  ssid = s, psk = p;
+  st.putString("ssid", s);
+  st.putString("psk", p);
+  wifi_changed = true;  // the net task joins it on its next pass
+  say->printf("# setup: Wi-Fi set to %s\n", s.c_str());
+}
+
+// Before the net task starts.
+static void begin(const char *hostname) {
+  uint8_t mac[6];
+  esp_read_mac(mac, ESP_MAC_WIFI_STA);  // works before Wi-Fi starts
+  snprintf(ap_name, sizeof ap_name, "wayzn-door-%02x%02x", mac[4], mac[5]);
+#if PROV_BOOT_PIN >= 0
+  pinMode(PROV_BOOT_PIN, INPUT_PULLUP);
+#endif
+  st.begin("setup", false);
+  ssid = st.getString("ssid", "");
+  psk = st.getString("psk", "");
+  tmd5 = st.getString("tmd5", "");
+  claimed = st.getBytes("tsha", tsha, 32) == 32 && tmd5.length() == 32;
+  // A development build (secrets.ini) starts from its values, once: the door keeps its network and token across the
+  // update to this firmware, and a factory reset afterwards still gives a new, unclaimed door.
+  Preferences m;
+  m.begin("setupm", false);
+  if (!m.getBool("done", false)) {
+#ifdef WIFI_SSID
+    if (!ssid.length() && strlen(WIFI_SSID)) {
+      ssid = WIFI_SSID, psk = WIFI_PSK;
+      st.putString("ssid", ssid);
+      st.putString("psk", psk);
+    }
+#endif
+#ifdef API_TOKEN
+    if (!claimed && strlen(API_TOKEN)) setToken(API_TOKEN);
+#endif
+    m.putBool("done", true);
+  }
+  m.end();
+  WiFi.persistent(false);
+  WiFi.setHostname(hostname);  // (the caller may enable IPv6 etc. before this)
+  WiFi.setAutoReconnect(true);
+  if (ssid.length()) {
+    WiFi.mode(WIFI_STA);
+    WiFi.begin(ssid.c_str(), psk.c_str());
+    sta_since = millis();
+  } else {
+    startAp();
+  }
+}
+
+// A hold of the setup button ended after held_ms. busy: the door is moving or calibrating (no factory reset then).
+static void held(uint32_t held_ms, bool busy) {
+  uint32_t now = millis();
+  if (held_ms >= HOLD_RESET_MS) {
+    if (busy) { say->println("# setup: factory reset refused: the door is moving"); return; }
+    say->println("# setup: FACTORY RESET (setup button held 15 s): forgetting Wi-Fi and key, restarting");
+    st.clear();
+    delay(200);
+    ESP.restart();
+  } else if (held_ms >= HOLD_CLAIM_MS) {
+    claim_until = now + CLAIM_WINDOW_MS;
+    if (!claim_until) claim_until = 1;
+    say->println("# setup: setup button held 5 s: the door can be claimed again for 2 minutes");
+  }
+}
+static bool claimOpen() { return !claimed || (claim_until && (int32_t)(millis() - claim_until) < 0); }
+
+// Often (the net task, or the door loop). busy: as for held().
+static void poll(bool busy) {
+  uint32_t now = millis();
+  if (wifi_changed) {
+    wifi_changed = false;
+    WiFi.disconnect();
+    WiFi.begin(ssid.c_str(), psk.c_str());
+    sta_since = now;
+  }
+  bool linked = WiFi.status() == WL_CONNECTED;
+  if (linked) {
+    sta_since = now;
+    if (ap_on) stopAp();
+  } else if (!ap_on && now - sta_since > AP_AFTER_MS) {
+    startAp();  // keeps trying the stored network meanwhile
+  }
+  if (ap_on && dns) dns->processNextRequest();
+#if PROV_BOOT_PIN >= 0
+  // BOOT button. A hold counts only when it starts with the firmware running: held at power-up it starts the ESP32's
+  // flash loader instead, and then this never runs.
+  static bool seen_up = false;
+  static uint32_t down_at = 0;
+  bool down = digitalRead(PROV_BOOT_PIN) == LOW;
+  if (!down) seen_up = true;
+  if (!seen_up) return;
+  if (down && !down_at) down_at = now ? now : 1;
+  if (!down && down_at) {
+    uint32_t h = now - down_at;
+    down_at = 0;
+    held(h, busy);
+  }
+#else
+  (void)busy;
+#endif
+}
+
+// The setup page for the setup network: pick a network, type its password.
+static String setupPage() {
+  int n = WiFi.scanNetworks();
+  String opts;
+  for (int i = 0; i < n; i++) {
+    String s = WiFi.SSID(i);
+    if (!s.length() || opts.indexOf(">" + s + "<") >= 0) continue;
+    s.replace("&", "&amp;"), s.replace("<", "&lt;"), s.replace("\"", "&quot;");
+    opts += "<option value=\"" + s + "\">" + s + "</option>";
+  }
+  WiFi.scanDelete();
+  return String("<!DOCTYPE html><html><head><meta name=viewport content='width=device-width,initial-scale=1'>"
+                "<title>Dog door setup</title><style>body{font-family:sans-serif;max-width:28em;margin:2em auto;padding:0 1em}"
+                "input,select,button{font-size:1.1em;width:100%;margin:.4em 0;padding:.4em}</style></head><body>"
+                "<h1>Dog door setup</h1><p>Pick your home Wi-Fi and type its password.</p>"
+                "<form method=post action=/setup/wifi><select name=ssid>") +
+         opts +
+         "</select><input name=other placeholder='or type a network name'>"
+         "<input name=psk type=password placeholder='Wi-Fi password'><button>Connect</button></form>"
+         "<p>The door joins it and this network goes away. If the password was wrong, it comes back within about a "
+         "minute. Then add the door in Home Assistant, or open http://" + String(WiFi.getHostname()) + ".local.</p></body></html>";
+}
+
+}  // namespace prov

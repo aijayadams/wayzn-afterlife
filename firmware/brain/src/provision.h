@@ -1,6 +1,8 @@
 // First-time setup (docs/SETUP-DESIGN.md, docs/PAIRING.md): the Wi-Fi network from a setup network the door starts
-// itself, the door's own token (claimed once, no button needed while unclaimed), and a factory reset, both from the
-// ESP32's BOOT button. Header-only; include once, before net.h. Runs in the net task (begin() before it starts).
+// itself, the door's own token (claimed once, no button needed while unclaimed), and a factory reset, both from a
+// long hold of the setup button. Header-only, include once. Identical in firmware/brain and firmware/control.
+// PROV_BOOT_PIN: a button this file reads itself (the Add-on's BOOT button, GPIO0); -1 (Board swap) = the firmware
+// calls held() with its own button's holds.
 //
 // Kept in NVS namespace "setup" (a factory reset clears it): ssid, psk, tsha (SHA-256 of the token), tmd5 (its MD5 in
 // hex, the form ArduinoOTA takes). The token itself is never stored. Namespace "setupm" (kept by a factory reset)
@@ -21,7 +23,9 @@ namespace prov {
 static constexpr uint32_t CLAIM_WINDOW_MS = 120000;  // a claimed door can be claimed again this long after a 5 s hold
 static constexpr uint32_t AP_AFTER_MS = 60000;       // no Wi-Fi this long: start the setup network
 static constexpr uint32_t HOLD_CLAIM_MS = 5000, HOLD_RESET_MS = 15000;
-static constexpr int PIN_BOOT = 0;                   // the ESP32 dev board's BOOT button (low when pressed)
+#ifndef PROV_BOOT_PIN
+#define PROV_BOOT_PIN 0  // the ESP32 dev board's BOOT button (low when pressed)
+#endif
 
 static Preferences st;
 static String ssid, psk, tmd5;
@@ -35,6 +39,7 @@ static uint32_t sta_since = 0;    // when the station last started trying (or lo
 static bool wifi_changed = false;
 static Print *say = &Serial;      // set to the console tee by the caller
 
+static bool claimOpen();
 static void hash(const String &t, uint8_t out[32]) {
   SHA256Builder h;
   h.begin();
@@ -81,9 +86,12 @@ static String newToken() {
   return s;
 }
 // A claim: open while unclaimed, or in the window after a 5 s hold. Returns the new token, or "" with why.
+#ifndef PROV_BUTTON_HINT
+#define PROV_BUTTON_HINT "claimed: hold the BOOT button 5 s to claim it again"
+#endif
 static String claim(const char **why) {
-  if (claimed && (!claim_until || (int32_t)(millis() - claim_until) >= 0)) {
-    *why = "claimed: hold the BOOT button 5 s to claim it again";
+  if (!claimOpen()) {
+    *why = PROV_BUTTON_HINT;
     return "";
   }
   String t = newToken();
@@ -124,7 +132,9 @@ static void begin(const char *hostname) {
   uint8_t mac[6];
   esp_read_mac(mac, ESP_MAC_WIFI_STA);  // works before Wi-Fi starts
   snprintf(ap_name, sizeof ap_name, "wayzn-door-%02x%02x", mac[4], mac[5]);
-  pinMode(PIN_BOOT, INPUT_PULLUP);
+#if PROV_BOOT_PIN >= 0
+  pinMode(PROV_BOOT_PIN, INPUT_PULLUP);
+#endif
   st.begin("setup", false);
   ssid = st.getString("ssid", "");
   psk = st.getString("psk", "");
@@ -149,7 +159,7 @@ static void begin(const char *hostname) {
   }
   m.end();
   WiFi.persistent(false);
-  WiFi.setHostname(hostname);
+  WiFi.setHostname(hostname);  // (the caller may enable IPv6 etc. before this)
   WiFi.setAutoReconnect(true);
   if (ssid.length()) {
     WiFi.mode(WIFI_STA);
@@ -160,7 +170,24 @@ static void begin(const char *hostname) {
   }
 }
 
-// Every net-task pass. busy: the door is moving or calibrating (no factory reset then).
+// A hold of the setup button ended after held_ms. busy: the door is moving or calibrating (no factory reset then).
+static void held(uint32_t held_ms, bool busy) {
+  uint32_t now = millis();
+  if (held_ms >= HOLD_RESET_MS) {
+    if (busy) { say->println("# setup: factory reset refused: the door is moving"); return; }
+    say->println("# setup: FACTORY RESET (setup button held 15 s): forgetting Wi-Fi and key, restarting");
+    st.clear();
+    delay(200);
+    ESP.restart();
+  } else if (held_ms >= HOLD_CLAIM_MS) {
+    claim_until = now + CLAIM_WINDOW_MS;
+    if (!claim_until) claim_until = 1;
+    say->println("# setup: setup button held 5 s: the door can be claimed again for 2 minutes");
+  }
+}
+static bool claimOpen() { return !claimed || (claim_until && (int32_t)(millis() - claim_until) < 0); }
+
+// Often (the net task, or the door loop). busy: as for held().
 static void poll(bool busy) {
   uint32_t now = millis();
   if (wifi_changed) {
@@ -177,29 +204,23 @@ static void poll(bool busy) {
     startAp();  // keeps trying the stored network meanwhile
   }
   if (ap_on && dns) dns->processNextRequest();
+#if PROV_BOOT_PIN >= 0
   // BOOT button. A hold counts only when it starts with the firmware running: held at power-up it starts the ESP32's
   // flash loader instead, and then this never runs.
   static bool seen_up = false;
   static uint32_t down_at = 0;
-  bool down = digitalRead(PIN_BOOT) == LOW;
+  bool down = digitalRead(PROV_BOOT_PIN) == LOW;
   if (!down) seen_up = true;
   if (!seen_up) return;
   if (down && !down_at) down_at = now ? now : 1;
   if (!down && down_at) {
-    uint32_t held = now - down_at;
+    uint32_t h = now - down_at;
     down_at = 0;
-    if (held >= HOLD_RESET_MS) {
-      if (busy) { say->println("# setup: factory reset refused: the door is moving"); return; }
-      say->println("# setup: FACTORY RESET (BOOT held 15 s): forgetting Wi-Fi and token, restarting");
-      st.clear();
-      delay(200);
-      ESP.restart();
-    } else if (held >= HOLD_CLAIM_MS) {
-      claim_until = now + CLAIM_WINDOW_MS;
-      if (!claim_until) claim_until = 1;
-      say->println("# setup: BOOT held 5 s: the door can be claimed again for 2 minutes");
-    }
+    held(h, busy);
   }
+#else
+  (void)busy;
+#endif
 }
 
 // The setup page for the setup network: pick a network, type its password.

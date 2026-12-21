@@ -23,7 +23,9 @@ One button, on the front of the case. It acts when you let go.
 | There is a fault (light blinking red) | The fault is cleared, and the door opens if it isn't open |
 | The arm is back down after being swung up (light blinking white) | The door is back in use. It doesn't move; the next press does that |
 | The arm is swung up (light steady white) | The arm retracts again, if it didn't get all the way |
-| Held for more than 3 seconds | Nothing |
+| Held 3 to 5 seconds | Nothing |
+| Held 5 seconds (light turns cyan), let go | The door can be claimed again for 2 minutes ([setup guide](../../docs/PAIRING.md)) |
+| Held 15 seconds (light turns red), let go | Factory reset: Wi-Fi and key forgotten, the door's learned travel kept |
 
 ## The light
 
@@ -70,5 +72,6 @@ c++ -std=c++17 -O2 -Wall -I src test/door_test.cpp -o /tmp/door_test && /tmp/doo
 c++ -std=c++17 -O2 -I src ../brain/test/detector_test.cpp -o /tmp/det && (cd ../brain && /tmp/det)
 ```
 
-Build: `pio run -e control`; over Wi-Fi: `pio run -e control-ota -t upload`. Wi-Fi and passwords
-come from `secrets.ini` at the top of the repo (gitignored; copy the `.example`).
+Build: `pio run -e control`; over Wi-Fi: `WAYZN_DOOR_KEY=<the door key> pio run -e control-ota -t upload`. The door
+gets its Wi-Fi and key from the [setup guide](../../docs/PAIRING.md); a developer's optional `secrets.ini` (top of
+the repo, from the `.example`) is still read if it's there. Console: `setup hold <ms>` acts as a hold of the button.

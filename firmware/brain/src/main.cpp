@@ -1590,6 +1590,7 @@ static void help() {
   OUT.println("#   ge (frame + deltas) | ge on|off (stream) | ge raw on|off (all frames) | on <presence score> | occ <occupied level> | gebg (relearn)");
   OUT.println("#   fault clear | cfg (resend setup) | profile [read] | sreset | log on|off | raw <stm line> (expert)");
   OUT.println("#   quick (re-zero at the open end now) | travel set <counts> (the travel it uses; expert/bench)");
+  OUT.println("#   setup hold <ms> (as a BOOT-button hold: 5000 claim again, 15000 factory reset)");
   printStatus();
 }
 
@@ -1619,6 +1620,11 @@ static void command(String c) {
     int32_t k = c.substring(11).toInt();
     if (k != 0 && k < qz::kMinTravel) OUT.printf("# travel set: 0 (forget) or >= %d\n", (int)qz::kMinTravel);
     else { s_cal_k = k; prefs.putInt("calk", k); OUT.printf("# travel for the quick re-zero: %d\n", (int)k); }
+  }
+  else if (c.startsWith("setup hold ")) {  // bench: as if the setup (BOOT) button was let go after this many ms
+    long ms = c.substring(11).toInt();
+    if (ms <= 0) OUT.println("# setup hold: give the hold in ms (5000 = claim again for 2 min, 15000 = factory reset)");
+    else prov::held((uint32_t)ms, calibrating || qz_seeking || stm::moving(phase));
   }
   else if (c == "quick") {  // expert/bench: a quick re-zero now, without waiting for a clear doorway
     if (!qz::usable(s_cal_k, prof_ok, qz_wiped, qz_failed))

@@ -52,24 +52,19 @@ You need:
 Opening the case varies from door to door. Some are a friction fit and come apart by hand; others are
 glued and take patience and a prying tool. Allow an evening, more if yours is glued.
 
-**1. Get the code and fill in your settings.** Wi-Fi, the update password and the API token are built
-into the firmware from a file that git ignores:
+**1. Get the code, build it and flash it over USB,** before the ESP32 is wired to the door. Nothing needs
+filling in: the door asks for your Wi-Fi later, from your phone.
 
 ```
 git clone https://github.com/aijayadams/wayzn-afterlife
-cd wayzn-afterlife
-cp secrets.ini.example secrets.ini
-```
-
-Edit `secrets.ini`: your Wi-Fi name and password, an update password and a long random
-API token.
-
-**2. Build and flash over USB,** before the ESP32 is wired to the door:
-
-```
-cd firmware/brain
+cd wayzn-afterlife/firmware/brain
 pio run -e brain -t upload
 ```
+
+**2. Put it on your Wi-Fi and claim it,** still on the bench if you like: follow the one-page
+[setup guide](docs/PAIRING.md). The ESP32 starts a `wayzn-door-…` network; your phone gives it your Wi-Fi, and
+Home Assistant (or the door page) claims it and gets its key. Doing this before step 3 means you can still
+use the ESP32's BOOT button easily.
 
 **3. Wire it to the door's control board:** seven wires and one jumper, all to test points and pads that
 are already there. The diagram and the connection table are in
@@ -78,23 +73,20 @@ here on **never plug in its USB while it is wired to the door.**
 
 **4. Power the door and stand clear.** The thermal sensor warms up for 90 seconds. Then, once the doorway
 has been empty for 10 seconds, the door calibrates itself: it opens fully and closes, which takes about
-90 seconds. Check that it answers:
+90 seconds.
 
-```
-curl -H "Authorization: Bearer <your api token>" http://wayzn-esp.local/api/status
-```
-
-**5. Add it to Home Assistant** with the [`wayzn`](https://github.com/aijayadams/wayzn) integration: choose
-*Local (wayzn-brain on the door)* and give it the door's address and the API token. Travel, open width,
-hold time and the detector's thresholds are settings there ([what each one does](docs/API.md)).
+**5. Use it from Home Assistant** with the [`wayzn`](https://github.com/aijayadams/wayzn) integration (it finds
+the door by itself; see the [setup guide](docs/PAIRING.md)). Travel, open width, hold time and the detector's
+thresholds are settings there ([what each one does](docs/API.md)).
 
 No Home Assistant? The [door control page](https://aijayadams.github.io/wayzn-afterlife/door/) does the same
 from a browser on your network ([how](docs/API.md#from-a-web-page)).
 
-**Later updates go over Wi-Fi,** with the door still:
+**Later updates go over Wi-Fi,** with the door still. They need the door's key (Home Assistant shows it under
+*Configure → Show the door key*; the door page under *Door key*):
 
 ```
-pio run -e brain-ota -t upload
+WAYZN_DOOR_KEY=<the door key> pio run -e brain-ota -t upload --upload-port wayzn-esp.local
 ```
 
 What the firmware does in each situation, the console and the tests to run before a flash are in
