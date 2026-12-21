@@ -90,14 +90,15 @@ The door is yours. Open and close it from Home Assistant or the door page, and i
 The Board swap also speaks Matter over Thread, so any Matter app can open and close it, alongside Home Assistant.
 Each door has its own pairing code, made by the door itself.
 
-<img src="images/setup/6-page-matter.png" width="360" align="right" alt="The door page's Matter pairing card: an 11-digit code, Pairing open now, paired with 1 controller, and an Open for 15 minutes button">
+<img src="images/setup/6-page-matter.png" width="360" align="right" alt="The door page's Matter pairing card: a QR code, an 11-digit code, Pairing open now, paired with 1 controller, and an Open for 15 minutes button">
 
 1. **Get the code and open pairing:**
    - Door page: open **Matter pairing** and press **Open for 15 minutes**.
    - Home Assistant: the gear on your door → **Show the Matter pairing code**, tick **Open pairing for 15 minutes**,
      submit.
    - Or hold the door's button for 5 seconds.
-2. In your app, add a **Matter** device, choose to **enter the code** (often under "more options"), and type it.
+2. In your app, add a **Matter** device and scan the QR code on the door page, or choose to **enter the code**
+   (often under "more options") and type the 11 digits.
 
 Your app may warn that the device isn't certified: it's home-built. Choose to add it anyway.
 
