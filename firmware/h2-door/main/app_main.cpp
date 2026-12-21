@@ -42,6 +42,12 @@
 #include <platform/CHIPDeviceLayer.h>
 
 #include <algorithm>
+#include <lwip/netif.h>
+#include <nvs.h>
+#include <esp_ieee802154.h>
+#include <app/clusters/basic-information/CodegenIntegration.h>
+#include <app/data-model-provider/OperationTypes.h>
+#include <lib/core/TLV.h>
 #include <esp_timer.h>
 #include <cstring>
 
@@ -267,6 +273,79 @@ public:
 } cover_delegate;
 
 
+// Diagnostics for pairing over Thread. "door net": the IPv6 addresses the IP stack (lwIP, where Matter listens) holds,
+// with their state; an address that isn't valid there drops incoming packets even when OpenThread has it.
+void say_net()
+{
+    struct netif *n;
+    NETIF_FOREACH(n) {
+        for (int i = 0; i < LWIP_IPV6_NUM_ADDRESSES; i++) {
+            const u8_t st = netif_ip6_addr_state(n, i);
+            if (ip6_addr_isinvalid(st)) continue;
+            printf("door: net %c%c%u %s state=0x%02x%s%s%s\n", n->name[0], n->name[1], n->num, ip6addr_ntoa(netif_ip6_addr(n, i)), st,
+                   ip6_addr_istentative(st) ? " tentative" : "", ip6_addr_ispreferred(st) ? " preferred" : ip6_addr_isdeprecated(st) ? " deprecated" : "",
+                   ip6_addr_isduplicated(st) ? " duplicated" : "");
+        }
+    }
+}
+
+// The name a controller shows (Apple Home names the tile from the Node Label, not from the product name). Set to
+// "Pet Door" once, through the cluster's own write, so it is stored like any write; a rename from a controller then
+// stays. A full reset (door pairing reset) clears the flag with the rest of the "doorpair" storage, and the label
+// with Matter's own.
+// Bluetooth and Thread share the H2's one radio. ESP-IDF's default gives Thread the lowest priority while it is only
+// listening (IEEE802154_IDLE), so while a phone holds its Bluetooth link open during pairing, Thread frames that arrive
+// unannounced (the commissioner's CASE Sigma1) can be lost while replies to the door's own sends get through. Thread
+// listening is raised to LOW; the levels can be changed from the console ("door coex <idle> <txrx> <txrx_at>", each
+// 1 high, 2 middle, 3 low, 4 idle) to tune it.
+void coex_set(int idle, int txrx, int txrx_at)
+{
+    esp_ieee802154_coex_config_t c = {};
+    c.idle = (ieee802154_coex_event_t)idle;
+    c.txrx = (ieee802154_coex_event_t)txrx;
+    c.txrx_at = (ieee802154_coex_event_t)txrx_at;
+    esp_ieee802154_set_coex_config(c);
+    c = esp_ieee802154_get_coex_config();
+    printf("door: coex idle=%d txrx=%d txrx_at=%d (1 high, 2 middle, 3 low, 4 idle)\n", c.idle, c.txrx, c.txrx_at);
+}
+
+void say_fabrics()
+{
+    for (const auto &f : chip::Server::GetInstance().GetFabricTable()) {
+        printf("door: fabric index=%u id=%016llX node=%016llX vendor=0x%04X\n", f.GetFabricIndex(), (unsigned long long)f.GetFabricId(),
+               (unsigned long long)f.GetNodeId(), f.GetVendorId());
+    }
+}
+
+void name_once()
+{
+    nvs_handle_t h;
+    if (nvs_open("doorpair", NVS_READWRITE, &h) != ESP_OK) return;
+    uint8_t done = 0;
+    if (nvs_get_u8(h, "named", &done) != ESP_OK || !done) {
+        auto *bi = BasicInformation::GetClusterInstance();
+        uint8_t buf[48];
+        chip::TLV::TLVWriter w;
+        w.Init(buf);
+        chip::TLV::TLVReader r;
+        chip::Access::SubjectDescriptor subject;
+        chip::app::DataModel::WriteAttributeRequest req(
+            chip::app::ConcreteDataAttributePath(0, BasicInformation::Id, BasicInformation::Attributes::NodeLabel::Id), subject);
+        bool ok = bi && w.PutString(chip::TLV::AnonymousTag(), "Pet Door") == CHIP_NO_ERROR && w.Finalize() == CHIP_NO_ERROR;
+        if (ok) {
+            r.Init(buf, w.GetLengthWritten());
+            ok = r.Next() == CHIP_NO_ERROR;
+        }
+        if (ok) {
+            chip::app::AttributeValueDecoder dec(r, subject);
+            ok = bi->WriteAttribute(req, dec).IsSuccess();
+        }
+        if (ok) { nvs_set_u8(h, "named", 1); nvs_commit(h); }
+        printf("door: name %s\n", ok ? "set to Pet Door" : "could not be set");
+    }
+    nvs_close(h);
+}
+
 void field(const char *arg, const char *key, char *out, size_t n)
 {
     size_t k = strlen(key);
@@ -291,6 +370,17 @@ esp_err_t door_command(int argc, char **argv)
         n.heard = true, n.stale = false, n.at_ms = now_ms();
         m = n;
         apply();
+    } else if (argc >= 1 && !strcmp(argv[0], "net")) {
+        say_net();
+    } else if (argc >= 4 && !strcmp(argv[0], "coex")) {
+        coex_set(atoi(argv[1]), atoi(argv[2]), atoi(argv[3]));
+    } else if (argc >= 1 && !strcmp(argv[0], "fabrics")) {
+        if (argc >= 3 && !strcmp(argv[1], "remove")) {
+            CHIP_ERROR e = chip::Server::GetInstance().GetFabricTable().Delete((chip::FabricIndex)atoi(argv[2]));
+            printf("door: fabric %s: %s\n", argv[2], e == CHIP_NO_ERROR ? "removed" : e.AsString());
+        }
+        say_fabrics();
+        say_pairing();
     } else if (argc >= 1 && !strcmp(argv[0], "pairing")) {
         auto &cw = chip::Server::GetInstance().GetCommissioningWindowManager();
         if (argc >= 2 && !strcmp(argv[1], "open")) {
@@ -317,7 +407,7 @@ esp_err_t door_command(int argc, char **argv)
         printf("door: pos=%s main=%s dir=%s dog=%d acc=%s err=%s, %s\n", m.pos, m.main, m.dir, m.dog, m.acc, m.err,
                m.stale ? "stale" : "fresh");
     } else {
-        printf("door: set pos=.. main=.. dir=.. dog=.. acc=.. err=.. | status | pairing [open|reset]\n");
+        printf("door: set pos=.. main=.. dir=.. dog=.. acc=.. err=.. | status | pairing [open|reset] | net | coex <idle> <txrx> <txrx_at> | fabrics [remove <index>]\n");
     }
     return ESP_OK;
 }
@@ -428,6 +518,8 @@ extern "C" void app_main()
     chip::DeviceLayer::SystemLayer().ScheduleLambda([] {
         WindowCovering::SetDefaultDelegate(cover_ep, &cover_delegate);
         printf("door: hello\n");  // the C5 sends the door's state when it sees this
+        name_once();
+        coex_set(IEEE802154_LOW, IEEE802154_MIDDLE, IEEE802154_HIGH);
         say_pairing();
         apply();
         watch(nullptr, nullptr);

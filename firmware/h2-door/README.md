@@ -46,6 +46,13 @@ Assistant and on the door page. `matter esp door pairing open` opens pairing for
 forgets the code and every pairing (the door's 15 s factory reset sends it). It still uses Matter's test vendor and
 product IDs (0xFFF1, 0x8000) and test attestation, so apps call it uncertified.
 
+**Pairing diagnostics** (also `matter esp door ...`): `fabrics` lists the controllers it is paired with, and
+`fabrics remove <index>` drops one a controller left behind; `net` lists the IPv6 addresses Matter's IP stack holds;
+`coex <idle> <txrx> <txrx_at>` sets how Thread shares the radio with Bluetooth (1 high, 2 middle, 3 low, 4 idle). The
+H2 starts with Thread listening at LOW rather than ESP-IDF's IDLE: at IDLE, a phone's open Bluetooth link during
+pairing made Apple's final connection over Thread get lost (docs/LOG.md, 2026-12-21). `matter esp ot_cli <command>`
+is OpenThread's own CLI (`state`, `neighbor table`, `srp client host`, `ping <address>`).
+
 ## Build and flash
 
 ESP-IDF v5.5.5 (the version esp-matter 1.6 lists; ESP-IDF 6 doesn't build its components) and the

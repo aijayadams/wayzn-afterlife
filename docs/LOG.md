@@ -14,11 +14,24 @@ Newest first. One entry per session: what was done, what was learned, links.
 
 ## 2026-12-21 (morning): Matter pairing with Apple Home
 
-- **Apple Home pairs the door with its own code**, after a fight. Three attempts timed out: the door took the code and
-  Apple's credentials and joined Thread, but its Thread address never answered from the LAN through the Apple TV (the
-  only Thread border router), while another Thread device answered on the same route; Apple's final connection never
-  arrived. The fourth attempt, after the H2 restarted from a reflash, connected one second after joining. The cause is
-  not pinned down; next time it happens, the console's `matter esp ot_cli` (neighbors, routes, ping) is the tool.
+- **Apple Home pairs the door with its own code**, after a fight, and now reliably (two back to back, each about 5 s
+  after the phone's setup). Seven attempts had timed out the same way: the door took the code and Apple's credentials,
+  joined Thread and registered with the Apple TV (the only border router), but nothing started from the LAN reached it,
+  so Apple's final connection (CASE Sigma1) never arrived, while the door's own pings out and their replies got through.
+  - **Cause (inferred, strong):** the H2 has one radio for Bluetooth and Thread, and ESP-IDF's default gives Thread
+    the lowest priority while it is only listening (`IEEE802154_IDLE`). During pairing the phone holds its Bluetooth
+    link open, so unannounced Thread frames lose the radio; replies to the door's own sends are heard at a higher
+    priority. With no Bluetooth link the LAN reached the door every time (verified: two silent leave-and-rejoin tests,
+    and after pairing). The two earlier successes connected within 2 s of joining, before the losses added up.
+  - **Fix:** the H2 raises Thread's listening priority to LOW at start (`coex_set`, tunable with
+    `matter esp door coex <idle> <txrx> <txrx_at>`).
+  - **Ruled out (verified):** the routes to Thread on the LAN (correct, through the Apple TV's current address), the
+    door becoming a Thread router (failed the same way kept as a child), and the Apple TV remembering a stale
+    location (rejoin tests). A Wi-Fi access point's multicast enhancement was turned off on the way; the result didn't
+    depend on it.
+- **Apple still calls it "Matter Accessory"**, though it shows "WAL" and "Pet Door" as maker and model. The H2 sets
+  its Node Label to "Pet Door" once (Home Assistant and others show it), but Apple seems to name from Matter's
+  product registry, where a test vendor ID isn't listed (inferred). Rename it once in Apple Home.
 - **Apple Home doesn't know Matter's Closure type yet**: it showed only the dog sensor. The H2 now also presents the
   door as a Window Covering (sliding shutter) on endpoint 3, and calls itself "Pet Door" by "WAL".
 - Fixed: "open pairing" while a controller was part way through pairing closed the window under it.
