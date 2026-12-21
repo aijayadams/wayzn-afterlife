@@ -6,9 +6,10 @@ Board swap (built; its full test on a reset door is still to do). The `wayzn` in
 discover and show the key. **Not built yet:** the per-door Matter passcode (below); the H2 still uses its fixed code.
 The user guide is [PAIRING.md](PAIRING.md).
 
-Known limit: the setup network is open, and comes up after a minute without Wi-Fi (a router restart, say). Someone
-in range could give the door a different Wi-Fi then, taking it off your network (it can't be claimed without the
-button, and it keeps working for the dogs). A setup network that only starts after a button hold would close that.
+The setup network is open, so it only comes up when it's needed: a door with no network stored; a stored network
+the door has never joined, after a minute (a mistyped password); or a 5 s hold of the setup button while the door
+can't reach its Wi-Fi. A door that loses a network it has joined before keeps retrying it and never opens the setup
+network by itself, so nobody nearby can move it to another network during an outage.
 
 ## Why
 

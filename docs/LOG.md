@@ -30,6 +30,9 @@ the key under Configure; the door page claims with an empty key, keeps the key i
   a claim is refused while claimed; TXT `model=boardswap claimed=1`. Not yet run there: a factory reset and setup
   from new.
 - **Not built:** a per-door Matter pairing code; the H2 still uses its fixed code.
+- **Later the same evening:** the setup network no longer comes up after a minute without Wi-Fi. Only a door with
+  no network, a network it has never joined (a wrong password), or a 5 s hold while offline starts it; an outage just
+  means retrying. Both boards updated; on the bench a hold while on Wi-Fi opened claiming and no setup network.
 
 ## 2026-12-20: Matter on the real door, a cold morning, and a dog who pushes
 

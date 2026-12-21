@@ -14,15 +14,18 @@ phone, and the door makes its own key the first time someone claims it.
 
 ## 1. Put it on your Wi-Fi
 
-A door that doesn't know your Wi-Fi starts its own small open network, named `wayzn-door-` and four characters.
-It also does this if it can't reach your Wi-Fi for a minute, and keeps trying your Wi-Fi meanwhile.
+A door that doesn't know any Wi-Fi starts its own small open network, named `wayzn-door-` and four characters.
+
+A door that has been on your Wi-Fi before never starts it by itself: if your Wi-Fi goes down, the door keeps trying
+it and rejoins when it's back. To give it a different network (a new router, a new password), hold the setup button
+for 5 seconds while the door can't reach its old one: the setup network comes up until the door is on Wi-Fi again.
 
 1. On your phone, join that network.
 2. A setup page opens. If it doesn't, browse to `http://192.168.4.1`.
 3. Pick your home network (or type its name), type its password, and press **Connect**.
 
 The door joins your network and its own network goes away. If the password was wrong, the door's network comes
-back after about a minute: join it and try again.
+back after about a minute (only until the door has joined a network once): join it and try again.
 
 ## 2. Claim the door
 
@@ -71,10 +74,10 @@ is moving.
 
 | Do this | Board swap light | What happens |
 |---|---|---|
-| Hold 5 s, let go | Cyan while held | Claiming opens for 2 minutes |
+| Hold 5 s, let go | Cyan while held | Claiming opens for 2 minutes; if the door can't reach its Wi-Fi, the setup network comes up too |
 | Hold 15 s, let go | Red while held | Back to a new door: Wi-Fi and key forgotten |
 | (nothing) | Blinks yellow | On your Wi-Fi but not claimed yet (step 2) |
-| (nothing) | Red | No Wi-Fi for a minute: the setup network is on (step 1) |
+| (nothing) | Red | No Wi-Fi for a minute (still trying it) |
 
 A press shorter than 3 seconds is the everyday open, close and stop: see the
 [firmware README](../firmware/control/README.md#the-button). Holds between 3 and 5 seconds do nothing.

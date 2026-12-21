@@ -21,7 +21,7 @@
 namespace prov {
 
 static constexpr uint32_t CLAIM_WINDOW_MS = 120000;  // a claimed door can be claimed again this long after a 5 s hold
-static constexpr uint32_t AP_AFTER_MS = 60000;       // no Wi-Fi this long: start the setup network
+static constexpr uint32_t AP_AFTER_MS = 60000;       // a network never joined, not joined this long: setup network again
 static constexpr uint32_t HOLD_CLAIM_MS = 5000, HOLD_RESET_MS = 15000;
 #ifndef PROV_BOOT_PIN
 #define PROV_BOOT_PIN 0  // the ESP32 dev board's BOOT button (low when pressed)
@@ -33,6 +33,10 @@ static uint8_t tsha[32];
 static volatile bool claimed = false;
 static uint32_t claim_until = 0;  // 0 = closed (only matters once claimed)
 static bool ap_on = false;
+// The stored network has been joined at least once (NVS "wok"). The setup network comes up by itself only for a door
+// with no network, or one whose network has never worked (a mistyped password); a door that loses a network it has
+// joined before just keeps retrying it, and the setup network takes a 5 s hold of the setup button.
+static bool wifi_ok = false;
 static DNSServer *dns = nullptr;
 static char ap_name[24] = "wayzn-door";
 static uint32_t sta_since = 0;    // when the station last started trying (or lost its link)
@@ -123,6 +127,8 @@ static void saveWifi(const String &s, const String &p) {
   ssid = s, psk = p;
   st.putString("ssid", s);
   st.putString("psk", p);
+  wifi_ok = false;
+  st.putBool("wok", false);
   wifi_changed = true;  // the net task joins it on its next pass
   say->printf("# setup: Wi-Fi set to %s\n", s.c_str());
 }
@@ -139,6 +145,7 @@ static void begin(const char *hostname) {
   ssid = st.getString("ssid", "");
   psk = st.getString("psk", "");
   tmd5 = st.getString("tmd5", "");
+  wifi_ok = st.getBool("wok", false);
   claimed = st.getBytes("tsha", tsha, 32) == 32 && tmd5.length() == 32;
   // A development build (secrets.ini) starts from its values, once: the door keeps its network and token across the
   // update to this firmware, and a factory reset afterwards still gives a new, unclaimed door.
@@ -183,6 +190,7 @@ static void held(uint32_t held_ms, bool busy) {
     claim_until = now + CLAIM_WINDOW_MS;
     if (!claim_until) claim_until = 1;
     say->println("# setup: setup button held 5 s: the door can be claimed again for 2 minutes");
+    if (WiFi.status() != WL_CONNECTED) startAp();  // and, while it can't reach its Wi-Fi, the setup network
   }
 }
 static bool claimOpen() { return !claimed || (claim_until && (int32_t)(millis() - claim_until) < 0); }
@@ -197,11 +205,12 @@ static void poll(bool busy) {
     sta_since = now;
   }
   bool linked = WiFi.status() == WL_CONNECTED;
+  if (linked && !wifi_ok) { wifi_ok = true; st.putBool("wok", true); }
   if (linked) {
     sta_since = now;
     if (ap_on) stopAp();
-  } else if (!ap_on && now - sta_since > AP_AFTER_MS) {
-    startAp();  // keeps trying the stored network meanwhile
+  } else if (!ap_on && !wifi_ok && now - sta_since > AP_AFTER_MS) {
+    startAp();  // a network that has never worked (a wrong password?): keeps trying it meanwhile
   }
   if (ap_on && dns) dns->processNextRequest();
 #if PROV_BOOT_PIN >= 0
