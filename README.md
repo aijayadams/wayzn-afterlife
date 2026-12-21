@@ -19,6 +19,9 @@ answers on your own network instead:
 Questions and build help: [Discord](https://discord.gg/PcHCGrkvbK). Bugs:
 [issues](https://github.com/aijayadams/wayzn-afterlife/issues).
 
+**Setting up a door:** the one-page [pairing guide](docs/PAIRING.md) covers Wi-Fi, claiming it for Home Assistant
+and Matter pairing.
+
 ## Two ways to do it
 
 Pick one; neither needs the other first. Older posts and the [lab log](docs/LOG.md) use earlier names: "Phase A" is the
