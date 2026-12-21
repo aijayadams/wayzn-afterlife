@@ -22,6 +22,7 @@
 #include "presence2.h"
 #include "drift.h"
 #include "closed_end.h"
+#include "quick_zero.h"
 #include <ArduinoJson.h>
 #include "api.h"
 
@@ -56,6 +57,9 @@ static constexpr float CAL_END_FRAC = 0.85f;
 // 13:21, 2026-11-24 13:52, 14:02, 14:32), while closes after a measured calibration end at -68..-71,
 // 28-53 %. So the stall spot is zeroed this many counts further closed. Set from HA (door-specific).
 static int32_t s_stall_allow = 0;
+// The travel the last accepted calibration measured (the STM's K), kept in NVS for the quick re-zero after a
+// power cut (src/quick_zero.h). 0 = none measured yet: the next power cut runs the full calibration.
+static int32_t s_cal_k = 0;
 static int32_t s_open_counts = -6136;            // set_open_to (8 in = 45.2 %)
 static constexpr float COUNTS_PER_INCH = 767.0f; // the imp's set_open_to mapping (8 in = -6136, 12 in = -9204)
 static bool s_log = false;       // print every STM status line
@@ -111,6 +115,7 @@ static void loadSettings(ge2::Detector &d) {
   s_open_counts = prefs.getInt("opento", -6136);
   s_expected_travel = prefs.getInt("etravel", 0);
   s_stall_allow = prefs.getInt("stallal", 0);
+  s_cal_k = prefs.getInt("calk", 0);
   prof_ok = prefs.getBytes("prof", prof_tab, sizeof prof_tab) == sizeof prof_tab && profValid(prof_tab);
   setOccupiedThreshold(d.p, clampSetting("occupied_threshold", prefs.getFloat("occ", 0.6f), OCC_MIN, OCC_MAX));
   setPresenceThreshold(d.p, clampSetting("presence_threshold", prefs.getFloat("on2", 1.0f), PRES_MIN, PRES_MAX));
@@ -202,6 +207,11 @@ static constexpr uint32_t RECAL_CLEAR_MS = 10000, RECAL_RETRY_MS = 180000;
 static int recal_tries = 0;
 static uint32_t recal_next = 0;
 static bool cal_bad = false;        // the STM is zeroed, but by a calibration we rejected
+// Quick re-zero (src/quick_zero.h): seeking the open end; the first close after it still to be checked;
+// a wipe (button) or a failed check since the last calibration (the full calibration runs instead).
+static bool qz_seeking = false, qz_check = false, qz_wiped = false, qz_failed = false;
+static int qz_p0 = 0;
+static uint32_t qz_t0 = 0;
 static bool open_after_cal = false; // an open came in during a calibration: run it at the end
 static void calEnded();
 static uint32_t cal_start = 0;
@@ -288,6 +298,7 @@ static void cancelMotion();
 static void clearFault(const char *who);
 static void startCal(const char *why);
 static bool calRefused(String &no);
+static void quickFail(const char *why);
 
 // Door state that must survive a software reset (OTA, crash, watchdog), in RTC memory: the HA
 // hold, a latched fault, the obstruction flag and post-reversal hold, and the detector's last
@@ -359,6 +370,8 @@ static void onBoot() {
   // rest, and which of the two the drifted door was resting on isn't known.
   cend.reset();
   cend_line = "";
+  if (qz_seeking || qz_check) OUT.println("# quick re-zero: void (STM rebooted)");
+  qz_seeking = qz_check = false;
   pos_know = closed_stall ? POS_INFERRED : POS_UNKNOWN;
   if (closed_stall) pos_why = "STM rebooted at the closed stall";
   OUT.printf("# STM BOOT #%u (last U=%X p=%d): position %s\n", (unsigned)stm_boots, s.U, s.p,
@@ -434,6 +447,18 @@ static void onPhase(stm::DoorPhase np, int pos) {
     onCloseStarted();
   }
   if (np == stm::PH_CLOSED) rev_keep = false;
+  if (qz_check && np == stm::PH_REVERSING && cur_U == 0x12) quickFail("the first close reversed on effort");
+  if (qz_check && np == stm::PH_CLOSED) {
+    if (qz::firstCloseOk(true, pos, false)) {
+      qz_check = false;
+      recal_tries = 0;
+      OUT.printf("# quick re-zero: checked, the first close ended on the seal at p=%d (as after a calibration)\n", pos);
+    } else {
+      char b[80];
+      snprintf(b, sizeof b, "the first close ended at p=%d, not on the seal (%d..%d)", pos, qz::kCloseLo + 1, qz::kCloseHi);
+      quickFail(b);
+    }
+  }
   // A capture ends 3 s after the door is closed (or after CAP_MAX_MS; see captureShip()).
   if (cap_on) cap_until = np == stm::PH_CLOSED ? millis() + 3000 : 0;
   if (np == stm::PH_CLOSED && api_hold) { api_hold = false; OUT.println("# api hold released (door closed)"); }
@@ -479,6 +504,12 @@ static void onStatus() {
       OUT.printf("# calibration: done, K=%d (%.1f in) p=%d%s\n", s.K, s.K / COUNTS_PER_INCH, s.p,
                  s_expected_travel > 0 ? " (travel as expected)" : " (no Expected travel set: not checked)");
       prof_want = true;  // the STM relearned its profile: keep a copy
+      qz_wiped = qz_failed = false;
+      if (s.K != s_cal_k && s.K >= qz::kMinTravel) {
+        s_cal_k = s.K;
+        prefs.putInt("calk", s_cal_k);
+        OUT.printf("# calibration: travel K=%d kept for the quick re-zero after a power cut\n", (int)s_cal_k);
+      }
     }
     calEnded();
   }
@@ -577,6 +608,7 @@ static void handleStmByte(char c) {
       OUT.println("# STM: calibration wiped by the button (~)");
       pos_know = POS_UNKNOWN;
       pos_why = "calibration wiped (button)";
+      qz_wiped = true;  // the next re-zero is the full calibration
       pushConfig(false);
       break;
     case stm::REPLY:  // only `c` (motor current) is queried automatically
@@ -678,6 +710,7 @@ static void requestOpen(const char *why, bool force) {
 
 static bool requestClose(const char *why, String &no) {
   if (fault) { no = "fault latched: " + fault_why; return false; }
+  if (qz_seeking) { no = "finding the open end (quick re-zero)"; return false; }
   if (pos_know == POS_UNKNOWN) {
     // The calibration ends closed: run it instead of refusing (same checks as a requested one; a
     // "doorway not clear" refusal becomes a pending close for HA).
@@ -1300,6 +1333,7 @@ static void startCal(const char *why) {
   obstr_sent = rev_keep = false;
   calibrating = true;
   cal_bad = false;
+  qz_seeking = qz_check = false;
   cend.reset();
   cal_start = millis();
   zero_inferred = false;
@@ -1348,9 +1382,64 @@ static void calStall(uint32_t now) {
   }
 }
 
+// Quick re-zero, step 1: an STM with no position drives to its open end stop on `disengage` (state 1B).
+static void startQuick(const char *why) {
+  send("clear_obstruction");
+  motion("disengage", why, true);
+  obstr_sent = rev_keep = false;
+  qz_seeking = true;
+  qz_check = false;
+  qz_p0 = P.st.p;
+  qz_t0 = millis();
+  cend.reset();
+  zero_inferred = false;
+  OUT.printf("# quick re-zero (%s): finding the open end (travel K=%d remembered; full calibration only if this fails)\n",
+             why, (int)s_cal_k);
+}
+static void quickFail(const char *why) {
+  qz_seeking = qz_check = false;
+  qz_failed = true;
+  cal_bad = true;  // whatever the STM was told is not to be trusted
+  pos_know = POS_UNKNOWN;
+  static char buf[120];
+  snprintf(buf, sizeof buf, "quick re-zero failed: %s", why);
+  pos_why = buf;
+  recal_next = millis() + RECAL_CLEAR_MS;
+  OUT.printf("# quick re-zero: FAILED (%s): full calibration once the doorway is clear\n", why);
+}
+// Step 2: at rest at the end stop, declare the position there.
+static void quickPoll(uint32_t now) {
+  if (!qz_seeking || now - qz_t0 < 2000 || stm::moving(phase) || !q.empty()) return;
+  const stm::Status &s = P.st;
+  int moved = s.p - qz_p0;
+  if (cur_U != 0x1D && cur_U != 0x1B) {
+    if (now - qz_t0 > MOVE_TIMEOUT_MS) quickFail("the end-seek never came to rest disengaged");
+    return;
+  }
+  if (cur_U == 0x1B) return;  // still seeking
+  if (!qz::seekOk(moved, s_cal_k)) {
+    char b[80];
+    snprintf(b, sizeof b, "the end-seek moved %d counts, more than one travel (%d)", moved, (int)s_cal_k);
+    quickFail(b);
+    return;
+  }
+  qz_seeking = false;
+  qz_check = true;
+  int zp = qz::openEnd(s_cal_k);
+  send(String("set_dooroffset ") + s_cal_k);
+  send(String("zero ") + zp + " 15");
+  pos_why = "quick re-zero at the open end (remembered travel)";
+  OUT.printf("# quick re-zero: at the open end after %d counts: declared p=%d (open), K=%d; the next close is checked\n",
+             moved, zp, (int)s_cal_k);
+  if (s_auto_close) {
+    String no;
+    if (!requestClose("quick re-zero done", no)) OUT.printf("# quick re-zero: close not started yet (%s)\n", no.c_str());
+  }
+}
+
 static void recoverPosition(uint32_t now) {
   if (pos_know == POS_KNOWN) { recal_tries = 0; recal_next = 0; return; }
-  if (!tx_on || !have_status || configuring || calibrating || fault || stm::moving(phase)) return;
+  if (!tx_on || !have_status || configuring || calibrating || qz_seeking || fault || stm::moving(phase)) return;
   if (pos_know != POS_UNKNOWN) return;  // inferred: the zero is on its way after setup
   if (!recal_next) {
     recal_next = now + RECAL_CLEAR_MS;
@@ -1364,12 +1453,17 @@ static void recoverPosition(uint32_t now) {
   }
   recal_tries++;
   recal_next = now + RECAL_RETRY_MS;
+  if (recal_tries == 1 && qz::usable(s_cal_k, prof_ok, qz_wiped, qz_failed)) {
+    startQuick("position unknown after a start");
+    return;
+  }
   startCal(recal_tries == 1 ? "position unknown after a start" : "position unknown, retry");
 }
 
 static void supervise() {
   uint32_t now = millis();
   recoverPosition(now);
+  quickPoll(now);
   calStall(now);
   profPoll(now);
   if (close_pending) {
@@ -1495,6 +1589,7 @@ static void help() {
   OUT.println("# wayzn-brain. cmds: status | open | close | stop | cal | auto on|off | hold <s>");
   OUT.println("#   ge (frame + deltas) | ge on|off (stream) | ge raw on|off (all frames) | on <presence score> | occ <occupied level> | gebg (relearn)");
   OUT.println("#   fault clear | cfg (resend setup) | profile [read] | sreset | log on|off | raw <stm line> (expert)");
+  OUT.println("#   quick (re-zero at the open end now) | travel set <counts> (the travel it uses; expert/bench)");
   printStatus();
 }
 
@@ -1520,6 +1615,18 @@ static void command(String c) {
   else if (c == "open") requestOpen("command", true);
   else if (c == "close") { if (!requestClose("command", no)) OUT.printf("# close refused: %s\n", no.c_str()); }
   else if (c == "stop") { last_motion = ""; motion("stop", "command"); calibrating = false; }
+  else if (c.startsWith("travel set ")) {  // expert/bench: the travel a calibration would have measured
+    int32_t k = c.substring(11).toInt();
+    if (k != 0 && k < qz::kMinTravel) OUT.printf("# travel set: 0 (forget) or >= %d\n", (int)qz::kMinTravel);
+    else { s_cal_k = k; prefs.putInt("calk", k); OUT.printf("# travel for the quick re-zero: %d\n", (int)k); }
+  }
+  else if (c == "quick") {  // expert/bench: a quick re-zero now, without waiting for a clear doorway
+    if (!qz::usable(s_cal_k, prof_ok, qz_wiped, qz_failed))
+      OUT.printf("# quick refused: travel %d, profile %s%s%s\n", (int)s_cal_k, prof_ok ? "stored" : "none",
+                 qz_wiped ? ", wiped by the button" : "", qz_failed ? ", a quick re-zero failed since the last calibration" : "");
+    else if (calibrating || qz_seeking || stm::moving(phase) || configuring || fault) OUT.println("# quick refused: not idle");
+    else startQuick("command");
+  }
   else if (c == "cal") {
     String why;
     if (calRefused(why)) OUT.printf("# cal refused: %s\n", why.c_str());

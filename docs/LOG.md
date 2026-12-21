@@ -14,6 +14,11 @@ Newest first. One entry per session: what was done, what was learned, links.
 
 ## 2026-12-20: Matter on the real door, a cold morning, and a dog who pushes
 
+- **ESP32 Add-on: a quick re-zero after a power cut (bench-verified, no motor).** Like the Board swap, it now
+  keeps the travel a calibration measured and next time only finds the open end: `disengage` sends an STM with no
+  position to its end stop (1B, then 1D at rest), and the brain declares `zero -K 15`. On the bench the STM took it
+  (`U=F Z=3 p=-13588 K=13588`). A close that couldn't reach the seal (no motor) reversed on effort; the brain dropped
+  the position, refused another quick re-zero and asked for the full calibration. Not yet run on a door.
 - **Matter over Thread drives and reports the real door (verified).** The H2 mirrors the door's state from the C5, and
   Home Assistant's Matter door closed it. Open and stop from Matter are not yet tested on the door.
 - **A cold morning (verified, capture e5001).** With the door open ~10 min the scene cooled ~1.5 °C, the doorway column

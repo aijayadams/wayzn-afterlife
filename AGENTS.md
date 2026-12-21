@@ -52,9 +52,13 @@ The door is in service with dogs using it. These rules apply to every session th
 - **After a power cycle,** check in this order (syslog or the console shows each step):
   1. Cold start: the Grid-EYE warms up for 90 s. The doorway reads occupied, there is no auto-open and
      no calibration in that time.
-  2. The STM has no position, so the brain runs `auto_zero` once the doorway has been clear 10 s.
-  3. The run ends either measured (`zero` from the STM) or at the closed stall (zeroed as closed,
-     `position: inferred`, with `stall_allowance` applied).
+  2. The STM has no position. Once the doorway has been clear 10 s the brain runs the quick re-zero
+     (finds the open end, using the travel kept from the last calibration) or, with no travel kept,
+     `auto_zero`.
+  3. Quick: the log says `quick re-zero: at the open end`, and the next close is checked
+     (`checked, the first close ended on the seal`). Full: the run ends either measured (`zero` from
+     the STM) or at the closed stall (zeroed as closed, `position: inferred`, with `stall_allowance`
+     applied).
   4. `/api/status`: `state` closed, `fault` null, `grideye_ok` true, `last_move_effort` well under 100.
   5. With the owner's go-ahead, one open and close: the close ends near -72 at roughly 30-55 % effort
      with no reversal.

@@ -13,6 +13,7 @@
 #include "presence2.h"
 #include "drift.h"
 #include "closed_end.h"
+#include "quick_zero.h"
 
 static int fails = 0;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -287,8 +288,31 @@ static void closedEndUnit() {
   CHECK(q.drift == CE::kOutMax);
 }
 
+// The quick re-zero's decisions (src/quick_zero.h).
+static void quickZeroUnit() {
+  // Used only with a measured travel and a stored profile, and not after a wipe or a failed check.
+  CHECK(qz::usable(13588, true, false, false));
+  CHECK(!qz::usable(0, true, false, false));
+  CHECK(!qz::usable(1500, true, false, false));
+  CHECK(!qz::usable(13588, false, false, false));
+  CHECK(!qz::usable(13588, true, true, false));
+  CHECK(!qz::usable(13588, true, false, true));
+  // The seek: from closed it moves one travel (either sign); from partly or fully open, less; never much more.
+  CHECK(qz::seekOk(-13500, 13588) && qz::seekOk(13588, 13588) && qz::seekOk(0, 13588) && qz::seekOk(-5369, 13588));
+  CHECK(qz::seekOk(-14700, 13588));   // within 5 % + 500
+  CHECK(!qz::seekOk(-15000, 13588));  // a slipping count, or not the end stop
+  CHECK(qz::openEnd(13588) == -13588);
+  // The first close: on the seal, as after a calibration (-68..-71), is good.
+  CHECK(qz::firstCloseOk(true, -69, false) && qz::firstCloseOk(true, -95, false) && qz::firstCloseOk(true, -60, false));
+  CHECK(!qz::firstCloseOk(true, -52, false));   // reached the -50 target without a stall: short of the seal
+  CHECK(!qz::firstCloseOk(true, -100, false));  // outside the STM's closed window
+  CHECK(!qz::firstCloseOk(false, -300, false)); // didn't come to rest closed
+  CHECK(!qz::firstCloseOk(true, -70, true));    // reversed on its own effort limit
+}
+
 int main(int argc, char **argv) {
   unit();
+  quickZeroUnit();
   driftUnit();
   closedEndUnit();
   for (int i = 1; i < argc; i++) { replay(argv[i]); replayFrames(argv[i]); }

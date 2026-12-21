@@ -72,8 +72,20 @@ Behaviour:
   doorway clear, the Grid-EYE reading and no fault latched.
 - Telnet console: the first line must be `auth <api_token>`; anything else disconnects.
 - Open with unknown position uses `disengage` (always drives fully open).
-- Position recovery: when the STM has no position after a start (power cut, STM reboot), the
-  brain runs `auto_zero` itself once the doorway has been clear 10 s. Nothing is sent to the STM
+- Quick re-zero after a power cut ([`src/quick_zero.h`](src/quick_zero.h)): once a calibration has
+  measured the travel, the brain keeps it (NVS) and next time only finds the open end. `disengage`
+  makes an STM with no position drive gently to its open end stop, where the brain declares the
+  position (`set_dooroffset K`, `zero -K 15`): seconds, no push into the closed end. The next close
+  is checked: it must end on the seal (-99..-60, as a close after a calibration does, -68..-71).
+  One that arrives at the -50 target unstalled, ends elsewhere or reverses on effort drops the
+  position and the full calibration runs. It also runs with no travel stored, after the STM's
+  button wiped its calibration, and on request (`cal`, HA Recalibrate). Bench-tested 2026-12-20
+  with no motor (the seek, the declared position and the failed check all as designed); on a door,
+  where the end-seek's stop lands against a calibration's is not measured yet (inferred: the same
+  stall rule finds the same end stop). Console: `quick` runs one now, `travel set <counts>` sets the
+  remembered travel (expert, bench).
+- Position recovery otherwise: when the STM has no position after a start (power cut, STM reboot), the full
+  calibration (`auto_zero`) runs by itself once the doorway has been clear 10 s. Nothing is sent to the STM
   during the run (it takes any command as the end stop, giving a wrong zero); an open waits for
   the end. The measured travel is checked against `expected_travel` (a setting, from HA; 2 %);
   a wrong one is rejected and the calibration retried. 3 failures latch a fault (door open).
