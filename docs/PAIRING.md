@@ -4,7 +4,23 @@ Two steps and about five minutes: put the door on your Wi-Fi, then claim it. It'
 the Board swap, and nothing personal goes into the firmware.
 
 **You need:** the door powered up with the firmware flashed ([how](../README.md)), a phone, and either Home Assistant
-with the [`wayzn` integration](https://github.com/aijayadams/wayzn) or a web browser.
+or a web browser.
+
+<details>
+<summary><b>Using Home Assistant? Install the <code>wayzn</code> integration first</b></summary>
+
+It isn't part of Home Assistant or the HACS store: it comes from
+[github.com/aijayadams/wayzn](https://github.com/aijayadams/wayzn).
+
+1. On that page press **Code → Download ZIP**, and unzip it.
+2. Copy its `custom_components/wayzn` folder into the `custom_components` folder of your Home Assistant
+   configuration (make `custom_components` if it isn't there). The **File editor** or **Samba share** add-on is an
+   easy way to reach that folder.
+3. Restart Home Assistant (**Settings → System →** the power icon **→ Restart Home Assistant**).
+
+To update it later, copy the folder again and restart.
+
+</details>
 
 ## Step 1: put it on your Wi-Fi
 
@@ -34,8 +50,8 @@ after step 1.
 
 2. Press **Add**, then **Submit**. Leave the token box empty: Home Assistant gets the key from the door and keeps it.
 
-Not listed? Press **Add integration**, pick **Wayzn**, choose local mode, type the door's address and leave the token
-empty.
+Not listed? Check the integration is installed (above), then press **Add integration**, pick **Wayzn**, choose
+local mode, type the door's address and leave the token empty.
 
 ### Or with a web browser
 
