@@ -36,3 +36,6 @@ CONFIG_ESP_MATTER_MAX_DYNAMIC_ENDPOINT_COUNT=4
 # This door's own pairing code (main/pairing.h), not Matter's test passcode
 CONFIG_CUSTOM_COMMISSIONABLE_DATA_PROVIDER=y
 # CONFIG_EXAMPLE_COMMISSIONABLE_DATA_PROVIDER is not set
+
+# The door's names (and any other Matter library setting)
+CONFIG_CHIP_PROJECT_CONFIG="main/CHIPProjectConfig.h"

@@ -1,6 +1,6 @@
 // H2 firmware: the dog door over Thread, as a Matter Closure (tagged Door) plus an occupancy sensor for "dog in the
 // doorway", and the same door again as a Window Covering (a sliding shutter) for controllers that don't know Closure
-// yet (Apple Home in 2026). It calls itself "Pet Door" by "wayzn-afterlife". The H2 owns no door logic and moves nothing: the C5 runs the door and sends its state here as a console
+// yet (Apple Home in 2026). It calls itself "Pet Door" by "WAL" (main/CHIPProjectConfig.h). The H2 owns no door logic and moves nothing: the C5 runs the door and sends its state here as a console
 // line on every change and every 5 s; Matter commands go back to the C5 as one line each, which it checks and
 // carries out like an HTTP API command.
 //
@@ -39,7 +39,6 @@
 #include <clusters/occupancy_sensing/integration.h>
 #include <app/clusters/window-covering-server/window-covering-server.h>
 #include <app-common/zap-generated/attributes/Accessors.h>
-#include <platform/DeviceInstanceInfoProvider.h>
 #include <platform/CHIPDeviceLayer.h>
 
 #include <algorithm>
@@ -267,33 +266,6 @@ public:
     }
 } cover_delegate;
 
-// Basic Information names: "Pet Door" by "wayzn-afterlife" in place of Matter's TEST_PRODUCT / TEST_VENDOR. Everything
-// else (vendor and product IDs, serial, versions) comes from the provider underneath, unchanged.
-class NamedInfo : public chip::DeviceLayer::DeviceInstanceInfoProvider {
-public:
-    chip::DeviceLayer::DeviceInstanceInfoProvider *base = nullptr;
-    static CHIP_ERROR put(char *buf, size_t n, const char *v)
-    {
-        if (strlen(v) >= n) return CHIP_ERROR_BUFFER_TOO_SMALL;
-        strcpy(buf, v);
-        return CHIP_NO_ERROR;
-    }
-    CHIP_ERROR GetVendorName(char *buf, size_t n) override { return put(buf, n, "wayzn-afterlife"); }
-    CHIP_ERROR GetProductName(char *buf, size_t n) override { return put(buf, n, "Pet Door"); }
-    CHIP_ERROR GetVendorId(uint16_t &v) override { return base->GetVendorId(v); }
-    CHIP_ERROR GetProductId(uint16_t &v) override { return base->GetProductId(v); }
-    CHIP_ERROR GetPartNumber(char *buf, size_t n) override { return base->GetPartNumber(buf, n); }
-    CHIP_ERROR GetProductURL(char *buf, size_t n) override { return base->GetProductURL(buf, n); }
-    CHIP_ERROR GetProductLabel(char *buf, size_t n) override { return base->GetProductLabel(buf, n); }
-    CHIP_ERROR GetSerialNumber(char *buf, size_t n) override { return base->GetSerialNumber(buf, n); }
-    CHIP_ERROR GetManufacturingDate(uint16_t &y, uint8_t &mo, uint8_t &d) override { return base->GetManufacturingDate(y, mo, d); }
-    CHIP_ERROR GetManufacturingDateSuffix(chip::MutableCharSpan &s) override { return base->GetManufacturingDateSuffix(s); }
-    CHIP_ERROR GetHardwareVersion(uint16_t &v) override { return base->GetHardwareVersion(v); }
-    CHIP_ERROR GetHardwareVersionString(char *buf, size_t n) override { return base->GetHardwareVersionString(buf, n); }
-    CHIP_ERROR GetRotatingDeviceIdUniqueId(chip::MutableByteSpan &s) override { return base->GetRotatingDeviceIdUniqueId(s); }
-    CHIP_ERROR GetProductFinish(chip::app::Clusters::BasicInformation::ProductFinishEnum *f) override { return base->GetProductFinish(f); }
-    CHIP_ERROR GetProductPrimaryColor(chip::app::Clusters::BasicInformation::ColorEnum *c) override { return base->GetProductPrimaryColor(c); }
-} named_info;
 
 void field(const char *arg, const char *key, char *out, size_t n)
 {
@@ -454,8 +426,6 @@ extern "C" void app_main()
 
     if (esp_matter::start(app_event_cb) != ESP_OK) { ESP_LOGE(TAG, "Matter start failed"); return; }
     chip::DeviceLayer::SystemLayer().ScheduleLambda([] {
-        named_info.base = chip::DeviceLayer::GetDeviceInstanceInfoProvider();
-        chip::DeviceLayer::SetDeviceInstanceInfoProvider(&named_info);
         WindowCovering::SetDefaultDelegate(cover_ep, &cover_delegate);
         printf("door: hello\n");  // the C5 sends the door's state when it sees this
         say_pairing();

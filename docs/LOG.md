@@ -20,7 +20,7 @@ Newest first. One entry per session: what was done, what was learned, links.
   arrived. The fourth attempt, after the H2 restarted from a reflash, connected one second after joining. The cause is
   not pinned down; next time it happens, the console's `matter esp ot_cli` (neighbors, routes, ping) is the tool.
 - **Apple Home doesn't know Matter's Closure type yet**: it showed only the dog sensor. The H2 now also presents the
-  door as a Window Covering (sliding shutter) on endpoint 3, and calls itself "Pet Door" by "wayzn-afterlife".
+  door as a Window Covering (sliding shutter) on endpoint 3, and calls itself "Pet Door" by "WAL".
 - Fixed: "open pairing" while a controller was part way through pairing closed the window under it.
 - The door page and Home Assistant show the pairing QR code.## 2026-12-21: each door's own Matter code
 
