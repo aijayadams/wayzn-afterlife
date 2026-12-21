@@ -236,6 +236,20 @@
       </details>
     </div>
 
+    <div class="card" id="matterCard" hidden>
+      <details id="dMatter">
+        <summary>Matter pairing</summary>
+        <p class="small">To add this door to Apple Home, Google Home or Home Assistant's Matter, choose "add a Matter
+          device", then "enter the code" (or "more options"), and type this code. Pairing must be open.</p>
+        <p><code id="matterManual" style="font-size:1.5em;letter-spacing:.05em"></code></p>
+        <div class="row">
+          <span class="what">Pairing<span class="hint" id="matterState"></span></span>
+          <button id="btnMatterOpen">Open for 15 minutes</button>
+        </div>
+        <p class="small">QR payload (for apps that take it as text): <code id="matterQr"></code></p>
+      </details>
+    </div>
+
     <div class="card">
       <details>
         <summary>Maintenance</summary>
@@ -337,6 +351,9 @@ const sim = {
     if (path === "/api/clear_fault") { s.fault = null; return ok; }
     if (path === "/api/calibrate") { s.cal = 90; s.known = false; s.hold = false; return ok; }
     if (path === "/api/relearn") return ok;
+    if (path === "/api/matter") return { status: 200, json: { ok: true, qr: "MT:Y.K9042C00KA0648G00", manual: "34970112332",
+                                                              window_open: !!s.matter_open, fabrics: 1 } };
+    if (path === "/api/matter/open") { s.matter_open = true; return ok; }
     if (path === "/api/auto") { s.settings.auto_open = !!body.on; return ok; }
     if (path === "/api/settings") {
       if ("hold_s" in body && (body.hold_s < 3 || body.hold_s > 600))
@@ -369,6 +386,8 @@ function start() {
   show("door"); $("state").textContent = "Connecting…"; $("sub").textContent = "";
   poll();
   timer = setInterval(() => { if (!document.hidden) poll(); }, 1000);
+  $("matterCard").hidden = true;
+  setTimeout(matter, 1500);
 }
 function setup() {
   clearInterval(timer);
@@ -493,6 +512,23 @@ async function act(path, body, okMsg) {
     return !!j.ok;
   } catch (e) { toast("Can't reach the door."); return false; }
 }
+// Matter pairing (Board swap only: other doors answer 404 and the card stays hidden).
+async function matter() {
+  try {
+    const r = await call("/api/matter");
+    if (r.status === 404 || r.status === 401) { $("matterCard").hidden = true; return; }
+    $("matterCard").hidden = false;
+    const j = r.json || {};
+    if (!j.ok) { $("matterState").textContent = j.reason || "not ready yet"; $("matterManual").textContent = "…"; return; }
+    $("matterManual").textContent = j.manual.replace(/^(\d{4})(\d{3})(\d{4})$/, "$1-$2-$3");
+    $("matterQr").textContent = j.qr;
+    $("matterState").textContent = (j.window_open ? "Open now" : "Closed") + " · paired with " + j.fabrics +
+      (j.fabrics === 1 ? " controller" : " controllers");
+  } catch (e) { /* the status poll reports a door that can't be reached */ }
+}
+$("btnMatterOpen").onclick = async () => { if (await act("/api/matter/open", undefined, "Matter pairing open for 15 minutes")) setTimeout(matter, 800); };
+$("dMatter").addEventListener("toggle", () => { if ($("dMatter").open) matter(); });
+setInterval(() => { if (cfg && !document.hidden && $("dMatter").open) matter(); }, 5000);
 $("btnOpen").onclick = () => act("/api/open", undefined, "Opening");
 $("btnClose").onclick = () => act("/api/close", undefined, "Closing");
 $("btnStop").onclick = () => act("/api/stop", undefined, "Stopped");
