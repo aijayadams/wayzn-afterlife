@@ -32,8 +32,12 @@ door status | dog on|off | fault stall|clear | travel <seconds> | forget
 Every change is logged as one line, which the C5 shows on the status LED:
 `door: pos=<closed|open|partial|unknown> pct=<0-100|-> main=<stopped|moving|waiting|calibrating|error> dog=<0|1>`.
 
-It uses Matter's test identity (vendor 0xFFF1, product 0x8000, passcode 20202021, discriminator 3840;
-QR `MT:Y.K9042C00KA0648G00`, manual code 3497-011-2332). Fine on a bench; never for a door in service.
+**Pairing code:** each door makes its own on first start (`main/pairing.h`: a random passcode and discriminator,
+the SPAKE2+ verifier, kept in NVS namespace `doorpair`), not Matter's public test code. The C5 asks for it with
+`matter esp door pairing` and shows it, behind the door's key, as `GET /api/matter` (docs/API.md), in Home
+Assistant and on the door page. `matter esp door pairing open` opens pairing for 15 minutes; `... pairing reset`
+forgets the code and every pairing (the door's 15 s factory reset sends it). It still uses Matter's test vendor and
+product IDs (0xFFF1, 0x8000) and test attestation, so apps call it uncertified.
 
 ## Build and flash
 

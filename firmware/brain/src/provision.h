@@ -42,6 +42,8 @@ static char ap_name[24] = "wayzn-door";
 static uint32_t sta_since = 0;    // when the station last started trying (or lost its link)
 static bool wifi_changed = false;
 static Print *say = &Serial;      // set to the console tee by the caller
+// Board swap: the holds also reach the Thread radio (Matter pairing opens on 5 s; forgotten on 15 s). Null elsewhere.
+static void (*on_hold_claim)() = nullptr, (*on_factory_reset)() = nullptr;
 
 static bool claimOpen();
 static void hash(const String &t, uint8_t out[32]) {
@@ -183,6 +185,7 @@ static void held(uint32_t held_ms, bool busy) {
   if (held_ms >= HOLD_RESET_MS) {
     if (busy) { say->println("# setup: factory reset refused: the door is moving"); return; }
     say->println("# setup: FACTORY RESET (setup button held 15 s): forgetting Wi-Fi and key, restarting");
+    if (on_factory_reset) on_factory_reset();
     st.clear();
     delay(200);
     ESP.restart();
@@ -190,6 +193,7 @@ static void held(uint32_t held_ms, bool busy) {
     claim_until = now + CLAIM_WINDOW_MS;
     if (!claim_until) claim_until = 1;
     say->println("# setup: setup button held 5 s: the door can be claimed again for 2 minutes");
+    if (on_hold_claim) on_hold_claim();
     if (WiFi.status() != WL_CONNECTED) startAp();  // and, while it can't reach its Wi-Fi, the setup network
   }
 }

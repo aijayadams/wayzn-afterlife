@@ -25,3 +25,6 @@ firmware-dumps/
 
 # Local capture logs (tools/uart-sniffer/capture.py)
 captures/
+
+# editor (clangd) index
+.cache/

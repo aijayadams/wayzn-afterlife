@@ -321,6 +321,14 @@ static char h2_ring[H2_LINES][H2_LINE_LEN + 1];
 static uint32_t h2_ring_count = 0;  // lines ever stored; the newest is at (count - 1) % H2_LINES
 static bool h2_mon = false;
 static void matter_command(const char *what);
+static char matter_qr[40] = "", matter_manual[16] = "";  // the H2's own pairing code; empty until it says
+static bool matter_window = false;
+static int matter_fabrics = -1;
+static void h2_send(const char *line) {
+  if (h2_client || h2_bridge_until || !h2.baudRate()) return;  // flashing the H2, or its UART not up yet
+  h2.print(line);
+  h2.print("\n");
+}
 static void h2_line(const char *ln) {
   const char *p;
   if (strstr(ln, "door set ") || !strcmp(ln, "Done") || !strncmp(ln, "> ", 2)) return;  // the H2's shell echoing our state line
@@ -328,6 +336,21 @@ static void h2_line(const char *ln) {
   if (h2_mon) say("h2| %s\n", ln);
   if ((p = strstr(ln, "door cmd: "))) { matter_command(p + 10); return; }
   if (strstr(ln, "door: hello")) door_seen = false;  // the H2 restarted: send it the state now
+  if ((p = strstr(ln, "door: pairing qr="))) {  // the H2's own Matter code (firmware/h2-door/main/pairing.h)
+    char qr[40] = "", man[16] = "", win[8] = "";
+    int fab = -1;
+    const char *mq = strstr(p, "manual="), *w = strstr(p, "window="), *f = strstr(p, "fabrics=");
+    sscanf(p + 17, "%39s", qr);
+    if (mq) sscanf(mq + 7, "%15s", man);
+    if (w) sscanf(w + 7, "%7[a-z]", win);
+    if (f) fab = atoi(f + 8);
+    bool was_open = matter_window;
+    strlcpy(matter_qr, strcmp(qr, "-") ? qr : "", sizeof matter_qr);
+    strlcpy(matter_manual, strcmp(man, "-") ? man : "", sizeof matter_manual);
+    matter_window = !strcmp(win, "open"), matter_fabrics = fab;
+    if (matter_window != was_open) say("matter: pairing %s (%d paired)\n", matter_window ? "open for 15 minutes" : "closed", fab);
+    return;
+  }
   bool changed = false;
   if ((p = strstr(ln, "LED set power: "))) lamp_on = atoi(p + 15) != 0, changed = true;
   else if ((p = strstr(ln, "LED set brightness: "))) lamp_level = constrain(atoi(p + 20), 0, 255), changed = true;
@@ -1324,8 +1347,12 @@ static const char *api_commands(char dir, Ended *how) {
         if (dir) refuse("door is moving");
         else dw_relearn = true;
         break;
+      case api::CMD_MATTER_OPEN:
+        if (!matter_qr[0]) refuse("the Thread radio hasn't answered yet");
+        else h2_send("matter esp door pairing open");
+        break;
     }
-    static const char *const names[] = {"open", "close", "stop", "auto", "settings", "clear_fault", "calibrate", "relearn"};
+    static const char *const names[] = {"open", "close", "stop", "auto", "settings", "clear_fault", "calibrate", "relearn", "matter_open"};
     say("%s: %s%s%s%s\n", q->matter ? "matter" : "api", names[q->cmd], q->cmd == api::CMD_AUTO ? (q->arg ? " on" : " off") : "", ok ? "" : " refused",
         why ? (String(": ") + why).c_str() : "");
     api::finish(q, ok, why);
@@ -1362,7 +1389,11 @@ static void matter_sync(char dir) {
   snprintf(ln, sizeof ln, "matter esp door set pos=%s main=%s dir=%s dog=%d acc=%s err=%s", pos, mainst,
            dir == 'a' ? "open" : dir == 'b' ? "close" : "-", !d.clear, *acc ? acc : "-", err);
   static char last[120] = "";
-  static uint32_t sent = 0;
+  static uint32_t sent = 0, asked = 0;
+  if (!matter_qr[0] && millis() - asked > 30000) {  // the pairing code: the H2 says it at start; ask if we missed it
+    asked = millis();
+    h2_send("matter esp door pairing");
+  }
   if (!strcmp(ln, last) && millis() - sent < 5000 && door_seen) return;
   strlcpy(last, ln, sizeof last), sent = millis();
   h2.print(ln);
@@ -1404,6 +1435,8 @@ static void api_publish(char dir) {
   s.presence_th = s_presence, s.occupied_th = s_occupied;
   s.p = homed ? pos_x() - door_closed : 0;  // as the ESP32 Add-on: about 0 closed, negative towards open
   s.uptime_s = t / 1000, s.ms = t ? t : 1;
+  strlcpy(s.matter_qr, matter_qr, sizeof s.matter_qr), strlcpy(s.matter_manual, matter_manual, sizeof s.matter_manual);
+  s.matter_window = matter_window, s.matter_fabrics = matter_fabrics;
   api::publish(s);
   api::release();
   matter_sync(dir);
@@ -1985,6 +2018,12 @@ static void net_begin() {
     say("wifi: IPv6 %s, link-local %s\n", WiFi.globalIPv6().toString().c_str(), WiFi.linkLocalIPv6().toString().c_str());
   }, ARDUINO_EVENT_WIFI_STA_GOT_IP6);
   prov::say = &prov_out;
+  prov::on_hold_claim = [] { h2_send("matter esp door pairing open"); };  // a 5 s hold also opens Matter pairing
+  prov::on_factory_reset = [] {  // and 15 s forgets every Matter pairing and the code, as well as Wi-Fi and the key
+    h2_send("matter esp door pairing reset");
+    h2.flush();
+    delay(300);
+  };
   prov::begin(HOSTNAME);  // the stored Wi-Fi, or the setup network
 
   ArduinoOTA.setHostname(HOSTNAME);

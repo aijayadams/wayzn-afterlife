@@ -85,6 +85,24 @@ The door is yours. Open and close it from Home Assistant or the door page, and i
 
 <br clear="right">
 
+## Optional: Apple Home, Google Home and other Matter apps (Board swap)
+
+The Board swap also speaks Matter over Thread, so any Matter app can open and close it, alongside Home Assistant.
+Each door has its own pairing code, made by the door itself.
+
+<img src="images/setup/6-page-matter.png" width="360" align="right" alt="The door page's Matter pairing card: an 11-digit code, Pairing open now, paired with 1 controller, and an Open for 15 minutes button">
+
+1. **Get the code and open pairing:**
+   - Door page: open **Matter pairing** and press **Open for 15 minutes**.
+   - Home Assistant: the gear on your door → **Show the Matter pairing code**, tick **Open pairing for 15 minutes**,
+     submit.
+   - Or hold the door's button for 5 seconds.
+2. In your app, add a **Matter** device, choose to **enter the code** (often under "more options"), and type it.
+
+Your app may warn that the device isn't certified: it's home-built. Choose to add it anyway.
+
+<br clear="right">
+
 ## Finding your key later
 
 You need the key to add the door somewhere else, or to update its firmware.
@@ -135,7 +153,7 @@ network comes back, and you do step 1 again.
 <summary><b>Starting over (factory reset)</b></summary>
 
 Hold the setup button for **15 seconds**, then let go (Board swap: the light turns red). The door forgets its Wi-Fi
-and key and starts again from step 1. It keeps what it learned about your door (how far it travels, how hard the
+and key and starts again from step 1. A Board swap also forgets every Matter pairing and makes a new Matter code. It keeps what it learned about your door (how far it travels, how hard the
 motor normally works), so it doesn't need calibrating again. A reset is refused while the door is moving.
 
 </details>
@@ -146,8 +164,8 @@ motor normally works), so it doesn't need calibrating again. A reset is refused 
 | Do this | Board swap light | What happens |
 |---|---|---|
 | Press (under 3 s) | | Open, close or stop: see the [firmware README](../firmware/control/README.md#the-button) |
-| Hold 5 s, let go | Cyan while held | Claiming opens for 2 minutes. If the door can't reach its Wi-Fi, its own network comes up too |
-| Hold 15 s, let go | Red while held | Factory reset: Wi-Fi and key forgotten |
+| Hold 5 s, let go | Cyan while held | Claiming opens for 2 minutes, and Matter pairing for 15. If the door can't reach its Wi-Fi, its own network comes up too |
+| Hold 15 s, let go | Red while held | Factory reset: Wi-Fi, key and Matter pairings forgotten |
 | | Blinks yellow | On your Wi-Fi but not claimed yet |
 | | Red | No Wi-Fi for a minute (it keeps trying) |
 
@@ -170,17 +188,11 @@ Lost the key? Claim the door again (above) to get a new one.
 </details>
 
 <details>
-<summary><b>Matter (Board swap)</b></summary>
-
-Matter lets Apple Home, Google Home, Home Assistant and others drive the door over Thread. **Not finished:** the
-plan is a pairing code made by each door, shown in Home Assistant and on the door page. Until then the Thread radio
-uses the fixed code in the [h2-door README](../firmware/h2-door/README.md).
-
-</details>
-
-<details>
 <summary><b>Good to know</b></summary>
 
+- The Matter code is made by the door's Thread radio, also from its random number generator, the first time it
+  starts. The door keeps only what proves the code (a SPAKE2+ verifier) for Matter's use, and gives the code itself
+  only to someone holding the key.
 - The door makes its key from its hardware random number generator when it is claimed. It isn't in the firmware or
   this repository, and the door stores only a scrambled copy (a hash).
 - The door page and the door's API are plain HTTP on your home network: anyone who can watch your network traffic

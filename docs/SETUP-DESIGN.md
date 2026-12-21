@@ -3,7 +3,9 @@
 Status: **built** for Wi-Fi, the claim, the key and the setup holds, on both the ESP32 Add-on (tested on the bench,
 December 20, 2026: factory reset, setup network from a phone, claim, claim again, OTA with the key only) and the
 Board swap (built; its full test on a reset door is still to do). The `wayzn` integration and the door page claim,
-discover and show the key. **Not built yet:** the per-door Matter passcode (below); the H2 still uses its fixed code.
+discover and show the key. **Matter (December 21):** the H2 makes its own passcode (built on the H2 itself rather
+than the C5 as planned below: only the H2 needs it); `GET /api/matter`, `POST /api/matter/open`, shown in Home
+Assistant and on the door page; on the door, with its existing pairings kept.
 The user guide is [PAIRING.md](PAIRING.md).
 
 The setup network is open, so it only comes up when it's needed: a door with no network stored; a stored network

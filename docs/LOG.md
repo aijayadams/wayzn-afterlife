@@ -12,6 +12,19 @@ Newest first. One entry per session: what was done, what was learned, links.
 - A close with the position unknown runs the calibration instead. That path is host-tested but has not
   yet happened on the door.
 
+## 2026-12-21: each door's own Matter code
+
+- **The Thread radio makes its own pairing code** (`firmware/h2-door/main/pairing.h`): a random passcode and
+  discriminator on first start, the SPAKE2+ verifier made on the H2, kept in NVS; Matter's test passcode is gone.
+  The C5 reads it from the H2 (`door: pairing qr=... manual=... window=... fabrics=...`, asked every 30 s until
+  known) and serves `GET /api/matter` and `POST /api/matter/open` behind the key. A 5 s hold opens pairing for
+  15 minutes; the 15 s factory reset forgets every pairing and the code.
+- **Door page:** a Matter pairing card. **Integration:** Configure → Show the Matter pairing code, with a box to open
+  pairing.
+- **Verified on the door:** after both updates the H2 gives its own code (not 3497-011-2332), keeps its two
+  pairings (`fabrics: 2`), and Home Assistant's Matter door entity updates as before. Not yet tried: pairing a new
+  controller with the new code. The integration also became installable from HACS (custom repository).
+
 ## 2026-12-20: setting up a door without editing files
 
 Nothing personal needs building into the firmware any more ([setup guide](PAIRING.md), [design](SETUP-DESIGN.md)).

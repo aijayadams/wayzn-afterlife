@@ -12,6 +12,12 @@
 // To the C5 (printed): "door cmd: open|close|stop|calibrate", "door: hello" at start, and on each change
 //   door: pos=<...> main=<...> dog=<0|1>
 // If the C5 goes quiet for 15 s, the position becomes unknown: no state is reported that can't be proven fresh.
+//
+// Pairing (main/pairing.h): this door's own code, not Matter's test code. From the C5:
+//   matter esp door pairing        -> door: pairing qr=MT:... manual=<11 digits> window=open|closed fabrics=<n>
+//   matter esp door pairing open   -> pairing open for 15 minutes (then the line above)
+//   matter esp door pairing reset  -> forget the code and every pairing (factory reset); a new code on restart
+// The pairing line is also printed at start, and whenever a window opens or closes or a fabric comes or goes.
 
 #include <esp_err.h>
 #include <esp_log.h>
@@ -19,6 +25,9 @@
 
 #include <esp_matter.h>
 #include <esp_matter_console.h>
+#include <esp_matter_providers.h>
+#include <setup_payload/OnboardingCodesUtil.h>
+#include "pairing.h"
 #if CHIP_DEVICE_CONFIG_ENABLE_THREAD
 #include <platform/ESP32/OpenthreadLauncher.h>
 #endif
@@ -58,6 +67,23 @@ struct Mirror {
 } m;
 
 int64_t now_ms() { return esp_timer_get_time() / 1000; }
+
+DoorPairing pairing;
+bool pairing_ok = false;
+
+// On the Matter thread.
+void say_pairing()
+{
+    char qr[64] = "", manual[24] = "";
+    chip::MutableCharSpan q(qr, sizeof qr - 1), mc(manual, sizeof manual - 1);
+    chip::RendezvousInformationFlags how(chip::RendezvousInformationFlag::kBLE);
+    bool ok = pairing_ok && GetQRCode(q, how) == CHIP_NO_ERROR && GetManualPairingCode(mc, how) == CHIP_NO_ERROR;
+    if (ok) qr[q.size()] = 0, manual[mc.size()] = 0;
+    auto &server = chip::Server::GetInstance();
+    printf("door: pairing qr=%s manual=%s window=%s fabrics=%u\n", ok ? qr : "-", ok ? manual : "-",
+           server.GetCommissioningWindowManager().IsCommissioningWindowOpen() ? "open" : "closed",
+           (unsigned)server.GetFabricTable().FabricCount());
+}
 ClosureControlCluster *cluster() { return GetClusterInstance(door_ep); }
 
 const char *main_name(MainStateEnum s)
@@ -197,11 +223,28 @@ esp_err_t door_command(int argc, char **argv)
         n.heard = true, n.stale = false, n.at_ms = now_ms();
         m = n;
         apply();
+    } else if (argc >= 1 && !strcmp(argv[0], "pairing")) {
+        auto &cw = chip::Server::GetInstance().GetCommissioningWindowManager();
+        if (argc >= 2 && !strcmp(argv[1], "open")) {
+            // Not paired yet: Bluetooth too, as a phone needs it to hand over the Thread network. Paired: the door is on
+            // Thread already, so a second controller finds it there.
+            bool paired = chip::Server::GetInstance().GetFabricTable().FabricCount() > 0;
+            if (cw.IsCommissioningWindowOpen()) cw.CloseCommissioningWindow();
+            CHIP_ERROR e = cw.OpenBasicCommissioningWindow(chip::System::Clock::Seconds16(900),
+                paired ? chip::CommissioningWindowAdvertisement::kDnssdOnly : chip::CommissioningWindowAdvertisement::kAllSupported);
+            if (e != CHIP_NO_ERROR) printf("door: pairing open failed: %" CHIP_ERROR_FORMAT "\n", e.Format());
+        } else if (argc >= 2 && !strcmp(argv[1], "reset")) {
+            printf("door: pairing reset: forgetting the code and every pairing, restarting\n");
+            DoorPairing::forget();
+            esp_matter::factory_reset();
+            return ESP_OK;
+        }
+        say_pairing();
     } else if (argc >= 1 && !strcmp(argv[0], "status")) {
         printf("door: pos=%s main=%s dir=%s dog=%d acc=%s err=%s, %s\n", m.pos, m.main, m.dir, m.dog, m.acc, m.err,
                m.stale ? "stale" : "fresh");
     } else {
-        printf("door: set pos=.. main=.. dir=.. dog=.. acc=.. err=.. | status\n");
+        printf("door: set pos=.. main=.. dir=.. dog=.. acc=.. err=.. | status | pairing [open|reset]\n");
     }
     return ESP_OK;
 }
@@ -209,13 +252,14 @@ esp_err_t door_command(int argc, char **argv)
 void app_event_cb(const ChipDeviceEvent *event, intptr_t)
 {
     switch (event->Type) {
-    case chip::DeviceLayer::DeviceEventType::kCommissioningComplete: ESP_LOGI(TAG, "Commissioning complete"); break;
+    case chip::DeviceLayer::DeviceEventType::kCommissioningComplete: ESP_LOGI(TAG, "Commissioning complete"); say_pairing(); break;
     case chip::DeviceLayer::DeviceEventType::kFailSafeTimerExpired: ESP_LOGI(TAG, "Commissioning failed, fail safe timer expired"); break;
-    case chip::DeviceLayer::DeviceEventType::kCommissioningWindowOpened: ESP_LOGI(TAG, "Commissioning window opened"); break;
-    case chip::DeviceLayer::DeviceEventType::kCommissioningWindowClosed: ESP_LOGI(TAG, "Commissioning window closed"); break;
-    case chip::DeviceLayer::DeviceEventType::kFabricCommitted: ESP_LOGI(TAG, "Fabric is committed"); break;
+    case chip::DeviceLayer::DeviceEventType::kCommissioningWindowOpened: ESP_LOGI(TAG, "Commissioning window opened"); say_pairing(); break;
+    case chip::DeviceLayer::DeviceEventType::kCommissioningWindowClosed: ESP_LOGI(TAG, "Commissioning window closed"); say_pairing(); break;
+    case chip::DeviceLayer::DeviceEventType::kFabricCommitted: ESP_LOGI(TAG, "Fabric is committed"); say_pairing(); break;
     case chip::DeviceLayer::DeviceEventType::kFabricRemoved:
         ESP_LOGI(TAG, "Fabric removed");
+        say_pairing();
         if (chip::Server::GetInstance().GetFabricTable().FabricCount() == 0) {
             auto &cw = chip::Server::GetInstance().GetCommissioningWindowManager();
             if (!cw.IsCommissioningWindowOpen())
@@ -286,9 +330,15 @@ extern "C" void app_main()
     set_openthread_platform_config(&ot);
 #endif
 
+    // This door's own pairing code (main/pairing.h), before Matter starts and reads it.
+    pairing_ok = pairing.begin();
+    if (pairing_ok) esp_matter::set_custom_commissionable_data_provider(&pairing);
+    else ESP_LOGE(TAG, "pairing: no code could be made or read: the door can't be paired");
+
     if (esp_matter::start(app_event_cb) != ESP_OK) { ESP_LOGE(TAG, "Matter start failed"); return; }
     chip::DeviceLayer::SystemLayer().ScheduleLambda([] {
         printf("door: hello\n");  // the C5 sends the door's state when it sees this
+        say_pairing();
         apply();
         watch(nullptr, nullptr);
     });

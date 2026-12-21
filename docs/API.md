@@ -17,6 +17,15 @@ How an owner gets the key: [PAIRING.md](PAIRING.md). The design: [SETUP-DESIGN.m
 - `POST /setup/wifi` (form fields `ssid` or `other`, and `psk`): only on the setup network, or with the key.
 - The key is also the over-the-air update password and the console's `auth` line.
 
+## Matter pairing (Board swap)
+
+- `GET /api/matter`: `200 {"ok":true,"qr":"MT:...","manual":"<11 digits>","window_open":false,"fabrics":1}`, the
+  door's own pairing code (made by its Thread radio, `firmware/h2-door/main/pairing.h`), whether pairing is open, and
+  how many controllers it is paired with. `503` with a reason until the radio has said its code. The ESP32 Add-on
+  has no Matter radio: `404`.
+- `POST /api/matter/open`: opens pairing for 15 minutes (as a 5 s hold of the door's button does). Over Bluetooth
+  and the network while unpaired; over the network (Thread) once paired, for a second controller.
+
 ## Board swap: the same API on our own control board
 
 The [control board firmware](../firmware/control/) serves this same API, field for field, so the `wayzn` integration and

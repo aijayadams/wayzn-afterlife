@@ -51,9 +51,14 @@ struct Snapshot {
   bool engaged = true;    // the arm is on the panel; false = swung up, so nothing here moves the door
   bool can_stow = false;  // the arm's reference is set, so it can tell
   uint32_t uptime_s = 0;
+  // Matter pairing, from the Thread radio (H2): its own code (firmware/h2-door/main/pairing.h). Empty = not heard yet.
+  char matter_qr[40] = "", matter_manual[16] = "";
+  bool matter_window = false;
+  int matter_fabrics = -1;
 };
 
-enum Cmd : uint8_t { CMD_OPEN, CMD_CLOSE, CMD_STOP, CMD_AUTO, CMD_SETTINGS, CMD_CLEAR_FAULT, CMD_CALIBRATE, CMD_RELEARN };
+enum Cmd : uint8_t { CMD_OPEN, CMD_CLOSE, CMD_STOP, CMD_AUTO, CMD_SETTINGS, CMD_CLEAR_FAULT, CMD_CALIBRATE, CMD_RELEARN,
+                    CMD_MATTER_OPEN };
 struct Request {
   Cmd cmd;
   bool arg;
@@ -233,6 +238,23 @@ static void begin() {
   web->collectHeaders(hdrs, 1);
   web->on("/api/status", HTTP_GET, handleStatus);
   web->on("/api/claim", HTTP_POST, handleClaim);
+  web->on("/api/matter", HTTP_GET, [] {
+    // This door's Matter pairing code, behind the key (docs/API.md).
+    if (!authorized()) return;
+    Snapshot s;
+    portENTER_CRITICAL(&mux);
+    s = snap;
+    portEXIT_CRITICAL(&mux);
+    if (!s.matter_qr[0]) {
+      web->send(503, "application/json", "{\"ok\":false,\"reason\":\"the Thread radio hasn't given its pairing code yet\"}");
+      return;
+    }
+    char b[200];
+    snprintf(b, sizeof b, "{\"ok\":true,\"qr\":\"%s\",\"manual\":\"%s\",\"window_open\":%s,\"fabrics\":%d}", s.matter_qr,
+             s.matter_manual, s.matter_window ? "true" : "false", s.matter_fabrics);
+    web->send(200, "application/json", b);
+  });
+  web->on("/api/matter/open", HTTP_POST, [] { handleCmd(CMD_MATTER_OPEN); });
   web->on("/", HTTP_GET, [] {
     if (prov::ap_on && WiFi.status() != WL_CONNECTED) web->send(200, "text/html", prov::setupPage());
     else web->send_P(200, "text/html", kHome);
