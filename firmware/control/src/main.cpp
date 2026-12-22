@@ -2085,7 +2085,7 @@ static void net_poll() {
   }
   if (ota_active) return;
   uint32_t t = millis();
-  if (t - since > 60000) {  // a minute without Wi-Fi: red, keep trying
+  if (t - since > 60000 && !prov::settingUp()) {  // a minute without its Wi-Fi: red, keep trying
     if (t - last_blink > 1000) {
       last_blink = t;
       led(16, 0, 0);

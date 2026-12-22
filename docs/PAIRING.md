@@ -33,7 +33,8 @@ It needs Home Assistant 2024.11 or later.
 
 <img src="images/setup/1-phone-setup.png" width="320" align="right" alt="The door's setup page on a phone: a list of Wi-Fi networks, a box to type a network name, a password box and a Connect button">
 
-1. On your phone, open the Wi-Fi settings and join **`wayzn-door-`…** (the door's own network, no password).
+1. On your phone, open the Wi-Fi settings and join **`wayzn-door-`…** (the door's own network, no password). It appears
+   about 10 seconds after the door starts.
 2. The setup page opens by itself. If it doesn't, go to `http://192.168.4.1`.
 3. Pick your Wi-Fi, type its password, press **Connect**.
 
@@ -174,6 +175,7 @@ motor normally works), so it doesn't need calibrating again. A reset is refused 
 | Hold 5 s, let go | Cyan while held | Claiming opens for 2 minutes, and Matter pairing for 15. If the door can't reach its Wi-Fi, its own network comes up too |
 | Hold 15 s, let go | Red while held | Factory reset: Wi-Fi, key and Matter pairings forgotten |
 | | Blinks yellow | On your Wi-Fi but not claimed yet |
+| | Blinks blue | Waiting to be set up, or connecting to your Wi-Fi |
 | | Red | No Wi-Fi for a minute (it keeps trying) |
 
 Holds between 3 and 5 seconds do nothing. The ESP32 Add-on has no setup light.

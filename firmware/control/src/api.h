@@ -259,6 +259,10 @@ static void begin() {
     if (prov::ap_on && WiFi.status() != WL_CONNECTED) web->send(200, "text/html", prov::setupPage());
     else web->send_P(200, "text/html", kHome);
   });
+  web->on("/setup/scan", HTTP_POST, [] {
+    if (!prov::ap_on) { web->send(403, "text/plain", "only on the setup network"); return; }
+    web->send(200, "text/html", prov::scanPage());
+  });
   web->on("/setup/wifi", HTTP_POST, [] {
     // Only on the setup network (the door has no working Wi-Fi), or with the door's key.
     if (!prov::ap_on && !bearerOk()) { web->send(403, "text/plain", "only on the setup network"); return; }

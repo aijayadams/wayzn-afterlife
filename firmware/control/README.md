@@ -58,7 +58,7 @@ The light shows through the case. The first row that applies wins.
 | Blinking amber | It wants to close and is waiting for a clear doorway | Step away, or press the button to keep it open |
 | Steady amber | The door is moving | |
 | Steady purple | New firmware is being installed | Leave it powered |
-| Blinking blue | Connecting to Wi-Fi. The button and the doorway sensor work without it | |
+| Blinking blue | Connecting to Wi-Fi, or waiting to be set up on its own `wayzn-door-…` network. The button and the doorway sensor work without it | |
 | Steady red, dim | No Wi-Fi for over a minute. The button and the doorway sensor still work | Check the network |
 | Steady green, dim | All is well | |
 

@@ -22,6 +22,7 @@ namespace prov {
 
 static constexpr uint32_t CLAIM_WINDOW_MS = 120000;  // a claimed door can be claimed again this long after a 5 s hold
 static constexpr uint32_t AP_AFTER_MS = 60000;       // a network never joined, not joined this long: setup network again
+static constexpr uint32_t SCAN_MAX_MS = 15000;       // the setup network comes up without a list if a scan takes longer
 static constexpr uint32_t HOLD_CLAIM_MS = 5000, HOLD_RESET_MS = 15000;
 #ifndef PROV_BOOT_PIN
 #define PROV_BOOT_PIN 0  // the ESP32 dev board's BOOT button (low when pressed)
@@ -33,6 +34,14 @@ static uint8_t tsha[32];
 static volatile bool claimed = false;
 static uint32_t claim_until = 0;  // 0 = closed (only matters once claimed)
 static bool ap_on = false;
+// The networks nearby are looked up before the setup network starts, and the page shows that list. A scan takes the one
+// radio off the setup network's channel for seconds (longest on the C5, with 5 GHz too), so none runs while a phone
+// loads the page; only its "Look again" button starts one.
+static bool ap_pending = false, scanning = false;
+static volatile uint32_t scan_ask = 0;  // millis() of a "Look again", 0 = none
+static uint32_t scan_since = 0;
+static String nets;                     // the list, as <option>s; the net task writes it, the web server reads it
+static SemaphoreHandle_t nets_mutex = nullptr;
 // The stored network has been joined at least once (NVS "wok"). The setup network comes up by itself only for a door
 // with no network, or one whose network has never worked (a mistyped password); a door that loses a network it has
 // joined before just keeps retrying it, and the setup network takes a 5 s hold of the setup button.
@@ -108,14 +117,52 @@ static String claim(const char **why) {
   return t;
 }
 
-static void startAp() {
-  if (ap_on) return;
-  WiFi.mode(ssid.length() ? WIFI_AP_STA : WIFI_AP);
+static bool settingUp() { return ap_on || ap_pending; }
+static void raiseAp() {
+  ap_pending = false;
+  WiFi.mode(WIFI_AP_STA);
   WiFi.softAP(ap_name);  // open: it only takes a Wi-Fi network and password, and only while the door has none working
   if (!dns) dns = new DNSServer();
   dns->start(53, "*", WiFi.softAPIP());  // every name answers with the door: phones open the setup page by themselves
   ap_on = true;
   say->printf("# setup: no Wi-Fi: setup network %s is on (http://%s)\n", ap_name, WiFi.softAPIP().toString().c_str());
+}
+static void startScan() {
+  if (ssid.length()) {  // the radio can't scan while it is trying to join
+    WiFi.setAutoReconnect(false);
+    WiFi.disconnect();
+  }
+  WiFi.scanDelete();
+  WiFi.scanNetworks(true, false, false, 120);  // in the background, 120 ms a channel (networks announce every ~100 ms)
+  scanning = true;
+  scan_since = millis();
+}
+// The scan is over (or took too long): keep its list, then start the setup network and go back to trying the Wi-Fi.
+static void scanPoll() {
+  int n = WiFi.scanComplete();
+  if (n == WIFI_SCAN_RUNNING && millis() - scan_since < SCAN_MAX_MS) return;
+  scanning = false;
+  String opts;
+  for (int i = 0; i < n; i++) {
+    String s = WiFi.SSID(i);
+    s.replace("&", "&amp;"), s.replace("<", "&lt;"), s.replace("\"", "&quot;");
+    if (!s.length() || opts.indexOf(">" + s + "<") >= 0) continue;
+    opts += "<option value=\"" + s + "\">" + s + "</option>";
+  }
+  WiFi.scanDelete();
+  say->printf("# setup: %d networks found in %lu ms\n", n, (unsigned long)(millis() - scan_since));
+  if (opts.length()) {  // a failed scan keeps the last list
+    xSemaphoreTake(nets_mutex, portMAX_DELAY);
+    nets = opts;
+    xSemaphoreGive(nets_mutex);
+  }
+  if (ap_pending) raiseAp();
+  if (ssid.length() && !wifi_changed) wifi_changed = true;  // join again
+}
+static void startAp() {
+  if (settingUp()) return;
+  ap_pending = true;
+  startScan();
 }
 static void stopAp() {
   if (!ap_on) return;
@@ -143,6 +190,7 @@ static void begin(const char *hostname) {
 #if PROV_BOOT_PIN >= 0
   pinMode(PROV_BOOT_PIN, INPUT_PULLUP);
 #endif
+  nets_mutex = xSemaphoreCreateMutex();
   st.begin("setup", false);
   ssid = st.getString("ssid", "");
   psk = st.getString("psk", "");
@@ -202,8 +250,14 @@ static bool claimOpen() { return !claimed || (claim_until && (int32_t)(millis() 
 // Often (the net task, or the door loop). busy: as for held().
 static void poll(bool busy) {
   uint32_t now = millis();
-  if (wifi_changed) {
+  if (scan_ask && !scanning && now - scan_ask > 500) {  // once the page that asked has been sent
+    scan_ask = 0;
+    if (ap_on) startScan();
+  }
+  if (scanning) scanPoll();
+  if (wifi_changed && !scanning) {
     wifi_changed = false;
+    WiFi.setAutoReconnect(true);
     WiFi.disconnect();
     WiFi.begin(ssid.c_str(), psk.c_str());
     sta_since = now;
@@ -213,7 +267,7 @@ static void poll(bool busy) {
   if (linked) {
     sta_since = now;
     if (ap_on) stopAp();
-  } else if (!ap_on && !wifi_ok && now - sta_since > AP_AFTER_MS) {
+  } else if (!settingUp() && !wifi_ok && now - sta_since > AP_AFTER_MS) {
     startAp();  // a network that has never worked (a wrong password?): keeps trying it meanwhile
   }
   if (ap_on && dns) dns->processNextRequest();
@@ -238,15 +292,9 @@ static void poll(bool busy) {
 
 // The setup page for the setup network: pick a network, type its password.
 static String setupPage() {
-  int n = WiFi.scanNetworks();
-  String opts;
-  for (int i = 0; i < n; i++) {
-    String s = WiFi.SSID(i);
-    if (!s.length() || opts.indexOf(">" + s + "<") >= 0) continue;
-    s.replace("&", "&amp;"), s.replace("<", "&lt;"), s.replace("\"", "&quot;");
-    opts += "<option value=\"" + s + "\">" + s + "</option>";
-  }
-  WiFi.scanDelete();
+  xSemaphoreTake(nets_mutex, portMAX_DELAY);
+  String opts = nets;
+  xSemaphoreGive(nets_mutex);
   return String("<!DOCTYPE html><html><head><meta name=viewport content='width=device-width,initial-scale=1'>"
                 "<title>Dog door setup</title><style>body{font-family:sans-serif;max-width:28em;margin:2em auto;padding:0 1em}"
                 "input,select,button{font-size:1.1em;width:100%;margin:.4em 0;padding:.4em}</style></head><body>"
@@ -255,8 +303,18 @@ static String setupPage() {
          opts +
          "</select><input name=other placeholder='or type a network name'>"
          "<input name=psk type=password placeholder='Wi-Fi password'><button>Connect</button></form>"
+         "<form method=post action=/setup/scan><button>My Wi-Fi isn't listed: look again</button></form>"
          "<p>The door joins it and this network goes away. If the password was wrong, it comes back within about a "
          "minute. Then add the door in Home Assistant, or open http://" + String(WiFi.getHostname()) + ".local.</p></body></html>";
+}
+// "Look again": the scan starts once this page is out.
+static String scanPage() {
+  scan_ask = millis() | 1;
+  return "<!DOCTYPE html><html><head><meta name=viewport content='width=device-width,initial-scale=1'>"
+         "<meta http-equiv=refresh content='12;url=/'><title>Dog door setup</title></head>"
+         "<body style='font-family:sans-serif;max-width:28em;margin:2em auto;padding:0 1em'><h1>Looking for networks</h1>"
+         "<p>The list comes back in about 12 seconds. If your phone leaves the <b>" + String(ap_name) +
+         "</b> network meanwhile, join it again.</p></body></html>";
 }
 
 }  // namespace prov
