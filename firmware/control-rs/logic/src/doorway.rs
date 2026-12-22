@@ -17,6 +17,15 @@ pub const STALE_MS: u32 = 500;
 /// The sensor's own noise makes this many identical frames impossible: it is frozen.
 const FROZEN_FRAMES: u32 = 20;
 
+/// The last 5 cm of a close (767 counts per inch) don't ask the sensor: the arriving panel fills its view, and only the
+/// motor current stops the door there.
+pub const NEARLY_SHUT: i32 = 1510;
+
+/// Positions are counts from open, larger is more closed; `None` while not known.
+pub fn nearly_shut(pos: Option<i32>, closed: Option<i32>) -> bool {
+    matches!((pos, closed), (Some(pos), Some(closed)) if pos >= closed - NEARLY_SHUT)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
     NotReading,
@@ -66,6 +75,7 @@ pub struct Doorway {
     pub relearns: u32,
     pub restored: Option<RestoreCheck>,
     start: Start,
+    door_open: bool,
     drift: DriftWatch,
     prev: Option<Pixels>,
     same: u32,
@@ -80,6 +90,7 @@ impl Default for Doorway {
             relearns: 0,
             restored: None,
             start: Start::Cold(None),
+            door_open: false,
             drift: DriftWatch::default(),
             prev: None,
             same: 0,
@@ -121,10 +132,10 @@ impl Doorway {
             }
             Start::Done => {}
         }
+        self.door_open = matches!(panel, Panel::Known { closed: false, .. });
         self.last = self.det.update(t, panel);
         // Relearn on drift only while closed or lost: when open, a stuck "occupied" just keeps it open.
-        let open = matches!(panel, Panel::Known { closed: false, .. });
-        if self.drift.update(t, self.last.occupied, now) && still && !open {
+        if self.drift.update(t, self.last.occupied, now) && still && !self.door_open {
             self.relearn();
             self.relearns += 1;
         }
@@ -151,7 +162,7 @@ impl Doorway {
     }
 
     pub fn relearn(&mut self) {
-        self.det.reset();
+        self.det.reset(self.door_open); // open: what the closed door looks like is still true, and the next close needs it
         self.drift.reset();
         self.last = Reading::default();
     }

@@ -42,7 +42,7 @@ void *det_new(int res_frames, float occ_peak) {
   return d;
 }
 void det_free(void *p) { delete (ge2::Detector *)p; }
-void det_reset(void *p) { ((ge2::Detector *)p)->reset(); }
+void det_reset(void *p, bool keep_ref) { ((ge2::Detector *)p)->reset(keep_ref); }
 void det_update(void *p, const float *t, bool closed, bool known, float frac, ReadingOut *o, float *bg, float *var) {
   auto &d = *(ge2::Detector *)p;
   out(d, d.update(t, closed, known, frac), o, bg, var);
@@ -60,6 +60,8 @@ const char *dw_state(void *p, uint32_t now, uint32_t *relearns, float *shift) {
   *relearns = d.relearns, *shift = d.restore_shift;
   return d.state(now);
 }
+void dw_relearn(void *p) { ((Doorway *)p)->relearn(); }
+bool cpp_nearly_shut(int pos, int closed, bool homed) { return nearly_shut(pos, closed, homed); }
 float cpp_pixel_c(uint8_t lo, uint8_t hi) { return ge2::pixelC(lo, hi); }
 // ---- door.h
 struct DoorOut { bool hold, stowed, arm_up, waiting, waiting_to_close; const char *fault, *note; };

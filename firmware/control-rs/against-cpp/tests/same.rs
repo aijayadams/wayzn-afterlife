@@ -14,7 +14,7 @@ use door_logic::{
     Pixels,
     detector::{Detector, Panel, Params, Reading, pixel_c},
     door::{Act, DoorIn, DoorLogic, Ended},
-    doorway::Doorway,
+    doorway::{Doorway, nearly_shut},
     motion::{Leg, LegConfig, LegControl, Normal},
     tilt::ArmTilt,
 };
@@ -72,7 +72,7 @@ unsafe extern "C" {
     fn tilt_update(p: Ptr, a: *const f32, now: u32, angle: *mut f32) -> bool;
     fn det_new(res_frames: i32, occ_peak: f32) -> Ptr;
     fn det_free(p: Ptr);
-    fn det_reset(p: Ptr);
+    fn det_reset(p: Ptr, keep_ref: bool);
     fn det_update(
         p: Ptr,
         t: *const f32,
@@ -99,6 +99,8 @@ unsafe extern "C" {
         var: *mut f32,
     );
     fn dw_state(p: Ptr, now: u32, relearns: *mut u32, shift: *mut f32) -> *const c_char;
+    fn dw_relearn(p: Ptr);
+    fn cpp_nearly_shut(pos: i32, closed: i32, homed: bool) -> bool;
     fn cpp_pixel_c(lo: u8, hi: u8) -> f32;
     fn door_new(auto_open: bool, auto_close: bool, hold_s: u32) -> Ptr;
     fn door_free(p: Ptr);
@@ -289,8 +291,8 @@ impl Pair {
         Self { rs: Detector::new(p), cpp: unsafe { det_new(res_frames.into(), occ_peak) } }
     }
     fn reset(&mut self) {
-        self.rs.reset();
-        unsafe { det_reset(self.cpp) };
+        self.rs.reset(false);
+        unsafe { det_reset(self.cpp, false) };
     }
     fn update(&mut self, t: &Pixels, closed: bool, known: bool, frac: Option<f32>, what: &str) -> Reading {
         let (mut o, mut bg, mut var) = (ReadingOut::default(), [0.0; 64], [0.0; 64]);
@@ -367,6 +369,56 @@ fn recordings() {
     assert!(frames > 30_000 && occupied > 5000 && present > 1000 && residue > 100);
 }
 
+/// A cold morning on a real door: a view that changed for good, the doorway learned again with the door open, and the
+/// panel coming back into view (`firmware/control/test/door_test.cpp`, `morning`).
+#[test]
+fn cold_morning() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../control/test/data/warm-view.txt.gz");
+    let (cpp, mut rs) = (unsafe { dw_new() }, Doorway::default());
+    let (mut frames, mut occupied, mut learned) = (0, 0, false);
+    for line in BufReader::new(flate2::read::GzDecoder::new(File::open(path).unwrap())).lines() {
+        let line = line.unwrap();
+        let mut n = line.split_whitespace();
+        let (ms, phase) = (n.next().unwrap().parse::<u32>().unwrap(), n.next().unwrap());
+        let frac = (n.next().unwrap().parse::<f32>().unwrap() / -5366.0).clamp(0.0, 1.0);
+        let t: Vec<f32> = n.map(|v| v.parse::<f32>().unwrap() / 4.0 - 16.0).collect();
+        let t = Pixels::try_from(t).unwrap();
+        if !learned && ms >= 767_000 {
+            learned = true;
+            rs.relearn();
+            unsafe { dw_relearn(cpp) };
+        }
+        let (closed, still) = (phase == "C", phase == "C" || phase == "O");
+        let (mut o, mut bg, mut var) = (ReadingOut::default(), [0.0; 64], [0.0; 64]);
+        unsafe { dw_frame(cpp, t.as_ptr(), ms, closed, true, still, frac, &mut o, bg.as_mut_ptr(), var.as_mut_ptr()) };
+        rs.frame(&t, ms, Panel::Known { closed, open_frac: Some(frac) }, still);
+        let what = format!("at {ms} ms");
+        same_reading(&rs.last, &o, &what);
+        if rs.det.ready() {
+            same_bits(&rs.det.background(), &bg, &what);
+            same_bits(&rs.det.noise(), &var, &what);
+        }
+        assert_eq!(rs.det.snapshot().is_some(), o.has_ref, "{what}");
+        frames += 1;
+        occupied += rs.last.occupied as u32;
+    }
+    unsafe { dw_free(cpp) };
+    println!("{frames} frames, occupied {occupied}");
+    assert!(frames > 13_000 && occupied > 1000);
+}
+
+#[test]
+fn last_5_cm() {
+    for pos in 0..8000 {
+        for closed in [0, 1510, 5366] {
+            for homed in [false, true] {
+                let rs = nearly_shut(homed.then_some(pos), (closed > 0).then_some(closed));
+                assert_eq!(rs, unsafe { cpp_nearly_shut(pos, closed, homed) }, "{pos} {closed} {homed}");
+            }
+        }
+    }
+}
+
 /// Made-up scenes: dogs, drift, the panel cooling the view, a frozen sensor, restarts, the clock wrapping.
 #[test]
 fn scenes() {
@@ -390,6 +442,10 @@ fn scenes() {
                 15..18 => drift_step = 0.0,
                 18 => frozen = 30,
                 19..21 => known = !known,
+                22 => {
+                    rs.relearn();
+                    unsafe { dw_relearn(cpp) };
+                }
                 21 => {
                     let (bg, var) = (rs.det.background(), rs.det.noise());
                     if rs.det.ready() {
@@ -439,7 +495,7 @@ fn scenes() {
                 same_bits(&rs.det.background(), &bg, &what);
                 same_bits(&rs.det.noise(), &var, &what);
             }
-            covered += (known && !closed && frac < 0.3 && open_frac.is_some() && rs.det.snapshot().is_some()) as u32;
+            covered += (known && !closed && frac < 0.6 && open_frac.is_some() && rs.det.snapshot().is_some()) as u32;
             for later in [0, 499, 500] {
                 let (mut n, mut shift) = (0, 0.0);
                 let at = now.wrapping_add(later);

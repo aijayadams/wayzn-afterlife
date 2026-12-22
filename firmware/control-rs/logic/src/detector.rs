@@ -51,6 +51,8 @@ pub struct Params {
     pub noise_ref: f32,
     /// \[7\] Open fraction below which the closed scene is expected.
     pub near_closed: f32,
+    /// The most it may cover per pixel in one close (C).
+    pub near_cap: f32,
     /// Noise learning rate (frame-difference variance), while clear.
     pub var_rate: f32,
     // [6] residue release
@@ -64,6 +66,8 @@ pub struct Params {
     pub res_max: f32,
     /// ... nor one whose 5 s trend ever reached this.
     pub res_max_trend: f32,
+    /// Still for this many frames: residue whatever its peak (3-4 min after it came). 0 = off.
+    pub res_long: u16,
     pub a_slow: f32,
     pub a_slower: f32,
     /// Presence weights, 0..1.
@@ -93,13 +97,15 @@ impl Default for Params {
             recover_frames: 1800,
             noref_rate: 0.002,
             noise_ref: 0.26,
-            near_closed: 0.3,
+            near_closed: 0.6,
+            near_cap: 0.4,
             var_rate: 0.0005,
             res_frames: 900,
             res_rewarm: 0.15,
             res_step: 0.4,
             res_max: 1.1,
             res_max_trend: 0.75,
+            res_long: 1200,
             a_slow: 0.02,
             a_slower: 0.002,
             w: [1.0; 64],
@@ -155,6 +161,8 @@ struct Pixel {
     s: f32,
     s2: f32,
     s3: f32,
+    /// \[7\] How much has been covered in this close.
+    cover: f32,
     /// \[6\] Since it became warm on the 5 s trend.
     warmth: Option<Warmth>,
 }
@@ -194,7 +202,8 @@ impl Pixel {
         w.hi_trend = w.hi_trend.max(s2n);
         let rewarmed = s2n > self.s3 / f + p.res_rewarm || sn > s2n + p.res_step;
         w.still = if rewarmed { 0 } else { w.still.saturating_add(1) };
-        w.still >= p.res_frames && w.hi < p.res_max && w.hi_trend < p.res_max_trend
+        (w.still >= p.res_frames && w.hi < p.res_max && w.hi_trend < p.res_max_trend)
+            || (p.res_long > 0 && w.still >= p.res_long)
     }
 }
 
@@ -253,9 +262,11 @@ impl Detector {
         }
     }
 
-    /// Forgets everything but the parameters.
-    pub fn reset(&mut self) {
-        *self = Self::new(self.p.clone());
+    /// Forgets everything but the parameters. keep_snapshot: what the closed door looks like stays (learning the empty
+    /// doorway again with the door open).
+    pub fn reset(&mut self, keep_snapshot: bool) {
+        let snapshot = self.snapshot.filter(|_| keep_snapshot);
+        *self = Self { snapshot, ..Self::new(self.p.clone()) };
     }
 
     /// Whether the background has been learned.
@@ -345,22 +356,29 @@ impl Detector {
         r
     }
 
-    /// \[7\] Near closed with a snapshot, while the panel is off the frame: cover warmth up to the closed scene, less
-    /// the room's own cooling. Warmth above that (a dog) counts in full. Never with the door closed: there the snapshot
+    /// \[7\] Closing (or opening) with the panel in view and a snapshot: cover warmth up to the closed scene, less the
+    /// room's own cooling, by at most `near_cap`. Warmth above that (a dog) counts in full. Never with the door closed: there the snapshot
     /// ages, and the recovery takes over.
     fn cover_returning_panel(&mut self, t: &Pixels, panel: Panel) {
-        let (Panel::Known { closed: false, open_frac: Some(open) }, Some(snap)) = (panel, &self.snapshot) else {
-            return;
+        let snap = match (panel, &self.snapshot) {
+            (Panel::Known { closed: false, open_frac: Some(open) }, Some(snap))
+                if (0.0..self.p.near_closed).contains(&open) =>
+            {
+                snap
+            }
+            _ => {
+                self.px.iter_mut().for_each(|px| px.cover = 0.0);
+                return;
+            }
         };
-        if !(0.0..self.p.near_closed).contains(&open) {
-            return;
-        }
         let cooling = self.room_cooling(snap);
         for (i, px) in self.px.iter_mut().enumerate() {
             let now = px.bg + px.s + self.p.a_s * (t[i] - px.bg - px.s); // where the pixel is, smoothed, with this frame
             let target = (snap[i] - cooling).min(now); // never above that: it only covers warmth
-            if target > px.bg {
-                px.shift_bg(target - px.bg);
+            let step = (target - px.bg).min(self.p.near_cap - px.cover);
+            if step > 0.0 {
+                px.cover += step;
+                px.shift_bg(step);
             }
         }
     }
