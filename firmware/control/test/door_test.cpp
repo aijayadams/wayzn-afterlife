@@ -114,6 +114,17 @@ static void logic() {
   { World w; w.d.calibrate(w.t, false); w.wait(100); w.in.known = false; w.end(Act::CALIBRATE, Ended::FAILED); CHECK(w.wait(100) == Act::HOME); }
 }
 
+// A dog that comes up in the last 5 cm: the close finishes, then the door opens fully if the dog is still there.
+static void late_dog() {
+  puts("-- a dog in the last 5 cm");
+  for (bool stays : {true, false}) {
+    World w; w.d.auto_open = true; w.wait(5000); w.press(); CHECK(w.wait(10000) == Act::CLOSE);
+    w.dog(true); w.end(Act::CLOSE, Ended::DONE); w.in.open = false; w.dog(stays);
+    if (stays) CHECK(w.wait(100) == Act::OPEN);
+    else CHECK(w.wait(HOUR) == Act::NONE);
+  }
+}
+
 static void stow() {
   puts("-- the arm");
   { World w(true, false); w.d.auto_open = true; w.wait(1000); w.d.arm(w.t, true); CHECK(w.wait(100) == Act::STOW);
@@ -184,24 +195,25 @@ static void sensor() {
 }
 
 // presence2.h [7]: a close after a long cold open. The open view cools the room 1.5 C and the doorway column (col 3)
-// 3 C; the detector learns that. Closing, the panel brings the closed scene back (less the room's cooling): with the
-// position that isn't a dog, without it the last of the close reads "occupied". A dog by the door near closed still is.
+// 3 C; the detector learns that. Closing, the panel brings the closed scene back (less the room's cooling). That is
+// more than near_cap covers, so it reads "occupied" and the door stays open. A dog by the door near closed must too,
+// also a small one (1 C) in the column that cooled most.
 static void panel() {
   puts("-- the panel coming back after a cold open");
   std::mt19937 rng(2);
   std::normal_distribution<float> nz(0, 0.26f);
   float f[64];
-  auto scene = [&](float frac, float cool, float dog) {  // frac: how far open
+  auto scene = [&](float frac, float cool, float dog, bool col3 = false) {  // frac: how far open
     for (int i = 0; i < 64; i++) {
       int r = i / 8, c = i % 8;
       float closed_v = 18 + (r >= 6 ? 0.6f : 0), open_v = closed_v - cool - (c == 3 && r >= 3 ? 1.5f * cool / 1.5f : 0);
       float seen = frac > 0.3f ? open_v : open_v + (closed_v - cool - open_v) * (1 - frac / 0.3f);  // the panel covers the view
       if (r >= 5 && c >= 3 && c <= 5) seen = frac > 0.3f ? open_v : closed_v - cool + 0.0f * frac;  // the panel itself, near closed
-      f[i] = roundf((seen + nz(rng) + (dog && (i == 33 || i == 34 || i == 41) ? dog : 0)) * 4) / 4;
+      f[i] = roundf((seen + nz(rng) + (dog && (col3 ? i == 27 || i == 35 : i == 33 || i == 34 || i == 41) ? dog : 0)) * 4) / 4;
     }
   };
   for (int use_pos = 0; use_pos < 2; use_pos++)
-    for (float dog : {0.0f, 1.5f}) {
+    for (float dog : {0.0f, 1.5f, -1.0f}) {  // < 0: in col 3
       Doorway d;
       uint32_t t = 0;
       d.warming = false;
@@ -212,18 +224,62 @@ static void panel() {
       int occ = 0;
       for (int n = 0; n <= 70; n++, t += 100) {  // a 7 s close; a dog arrives at the door for the last 2 s if dog
         float frac = 1 - n / 70.0f;
-        scene(frac, 1.5f, n > 50 ? dog : 0); d.frame(f, t, false, true, false, use_pos ? frac : -1);
+        scene(frac, 1.5f, n > 50 ? fabsf(dog) : 0, dog < 0); d.frame(f, t, false, true, false, use_pos ? frac : -1);
         if (n > 50) occ += !d.clear(t);
       }
       printf("     position %s, dog %.1f C: occupied in %d of the last 20 frames\n", use_pos ? "known" : "unknown", dog, occ);
-      if (dog) CHECK(occ >= 10);              // a dog is, either way (rule [7] is off in the firmware: see main.cpp)
+      if (dog) CHECK(occ >= 10);  // a dog is, either way
     }
 }
 
+// A real cold morning (2026-12-22, test/data/warm-view.txt.gz: ms, phase, position, 64 pixels as (C + 16) x 4). At 184 s a
+// person and dogs passed and the view stayed warmer; a camera shows the doorway empty from about 240 s. The door stood open
+// until the owner had the doorway learned again (767 s), and three closes turned back on the arriving panel.
+static void nearly() {
+  puts("-- the last 5 cm");
+  CHECK(nearly_shut(5366, 5366, true));
+  CHECK(nearly_shut(5366 - 1510, 5366, true));
+  CHECK(!nearly_shut(5366 - 1511, 5366, true));
+  CHECK(!nearly_shut(0, 5366, true));
+  CHECK(!nearly_shut(5366, 0, true));       // closed position not known
+  CHECK(!nearly_shut(5366, 5366, false));   // position not known
+}
+
+static void morning() {
+  puts("-- a view that changed for good");
+  FILE *f = popen("gzip -dc test/data/warm-view.txt.gz", "r");
+  Doorway d;
+  d.warming = false;
+  long ms, frames = 0;
+  int p, v, freed = -1, late = 0;
+  char ph, was_ph = '?';
+  bool learned = false, was = false, closing = false;
+  while (f && fscanf(f, "%ld %c %d", &ms, &ph, &p) == 3) {
+    float t[64];
+    for (float &x : t) { if (fscanf(f, "%d", &v) != 1) break; x = v / 4.0f - 16; }
+    if (!learned && ms >= 767000) learned = true, d.relearn();
+    if (ph == 'c') closing = true;
+    else if (ph == 'O' || (ph == 'C' && was_ph == 'C')) closing = false;
+    const float frac = fminf(1, fmaxf(0, p / -5366.0f));
+    d.frame(t, ms, ph == 'C', true, ph == 'C' || ph == 'O', frac);
+    if (freed < 0 && ms > 240000 && !d.last.occupied) freed = ms;
+    if (closing && frac < 0.2f && d.last.occupied && !was) late++;
+    was = d.last.occupied, was_ph = ph, frames++;
+  }
+  if (f) pclose(f);
+  printf("     %ld frames; clear again at %d s; closes turned back near shut: %d\n", frames, freed / 1000, late);
+  CHECK(frames > 13000);
+  CHECK(freed > 0 && freed < 184000 + 240000);
+  CHECK(late == 0);
+}
+
 int main() {
+  nearly();
+  morning();
   panel();
   logic();
   stow();
+  late_dog();
   sensor();
   printf(bad ? "%d FAILED\n" : "all passed\n", bad);
   return bad != 0;

@@ -77,7 +77,7 @@ In `/api/status` under `settings`; written with `POST /api/settings`:
 |---|---|---|
 | `auto_open` | bool | Grid-EYE auto-open (same as `/api/auto`) |
 | `auto_close` | bool | after a presence open, close once the doorway has been clear for `hold_s` (only while `auto_open` is on) |
-| `obstruction_detection` | bool | Grid-EYE "occupied" blocks closing and reverses a close. Off leaves only the STM's motor-current limit (logged as a warning) |
+| `obstruction_detection` | bool | Grid-EYE "occupied" blocks closing and reverses a close. On the Board swap not in the last 5 cm, where only the motor current stops the door. Off leaves only the motor-current limit (logged as a warning) |
 | `hold_s` | 3..600 | seconds the doorway must be clear before an auto-close |
 | `open_percent` | 15..95 | open position as % of full travel |
 | `open_inches` | 2.7..16.8 | the same, in inches of door opening (767 counts per inch; 8.0 = -6136) |

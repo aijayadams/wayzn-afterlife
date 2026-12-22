@@ -24,8 +24,10 @@
 // 5. Cell weights (0..1) for presence and for occupied separately: the user's "zones".
 // 7. Door position (Board swap only; the ESP32 Add-on doesn't pass one). Near closed, the empty scene is the
 //    closed-door snapshot less the whole room's cooling since (median over rows 0-1 and cols 5-7). After a long cold
-//    open the arriving panel read +0.45-0.65 against a background learned on the open view, at the 0.6 occupied level
-//    (2026-12-20); warmth up to the closed scene is covered, warmth above it (a dog) counts in full.
+//    open the arriving panel reads up to +0.65 against a background learned on the open view, at the 0.6 occupied level:
+//    32 of 113 recorded closes turned back, mostly on those cells (12 with this rule). Warmth up to the closed scene
+//    is covered, but by no more than near_cap (0.4 C) and only once the panel is in view (near_closed), so a
+//    dog (1 C or more) still reads as occupied, also on cells that cooled more than that.
 // 6. Residue release. After a dog lies or stands by the door and leaves, the floor where it was
 //    stays warm (0.4-0.7 reference-C over the background, one or two pixels) and rule 4 holds
 //    `occupied` until that warmth has been learned at alpha_present (~8 min): the door stays open
@@ -59,7 +61,11 @@
 //      trend (a dog settling or shifting), or the fast value stepping `res_step` above the 5 s
 //      trend (a dog arriving, also on a pixel already released: it is caught as fast as on a clean
 //      pixel). A newly warm pixel is a dog from its first frame. A pixel that goes cold forgets.
-//    Cost: a faint dog (fast value never >= 1.1, 5 s trend never >= 0.75) that holds perfectly still for 90 s is released
+//    - `res_long` = 1200 (2 min, counted once the trends have levelled off: 3-4 min after the warmth came): warmth that has
+//      not re-warmed for this long is let go however warm it once was. The view
+//      itself can change for good: on 2026-12-22 a patch read up to +1.3 and held the door open in the cold for 10 min with
+//      nobody there. The longest a recorded dog kept still is ~65 s.
+//    Cost: a dog that keeps perfectly still for over 3 min is released (a close then stops on the motor current alone); a faint dog (fast value never >= 1.1, 5 s trend never >= 0.75) that holds perfectly still for 90 s is released
 //    too; the sensor cannot tell it from the warmth it leaves behind. Setting res_frames = 0 turns
 //    the rule off (then bit-identical to the detector without it).
 //
@@ -100,7 +106,8 @@ struct Params {
   // [7] door position (when the caller knows it): near closed, the empty scene is the closed-door snapshot,
   // less however much the whole room has cooled since. Warmth that only brings a pixel back up to that is the
   // panel or the room coming back, not a dog; anything warmer still counts in full.
-  float near_closed = 0.3f;     // open fraction below which the closed scene is expected
+  float near_closed = 0.6f;     // open fraction below which the closed scene is expected
+  float near_cap = 0.4f;        // most it may cover per pixel in one close (C)
   float var_rate = 0.0005f;     // noise learning rate (frame-difference variance), while clear
   // [6] residue release
   int res_frames = 900;         // a warm pixel still (no re-warming) this long (90 s) is residue; 0 = off
@@ -108,6 +115,7 @@ struct Params {
   float res_step = 0.4f;        // fast value this far above the 5 s trend counts as re-warming at once (~4 sigma)
   float res_max = 1.1f;         // a pixel whose fast value ever reached this is never residue (a body under the sensor)
   float res_max_trend = 0.75f;   // ... nor one whose 5 s trend ever reached this (a steady dog lying still at ~0.85+)
+  int res_long = 1200;          // still this long: residue whatever its peak (3-4 min after it came); 0 = off
   float a_slow = 0.02f;         // 5 s per-pixel trend the residue judgement is made on
   float a_slower = 0.002f;      // 50 s per-pixel trend re-warming is measured against
   float w[64];                  // presence weights 0..1 (row-major, register 0x80 order)
@@ -152,15 +160,17 @@ class Detector {
   float hi[64];          // [6] highest fast normalised value since the pixel became warm
   float hs[64];          // [6] highest 5 s trend (normalised) since the pixel became warm
   uint16_t still[64];    // [6] frames the pixel has been warm without re-warming
+  float cover[64];       // [7] what has been covered in this close
   bool ready = false;
 
   Detector() { reset(); }
 
-  void reset() {
-    ready = false; n_ = 0; have_prev_ = false; have_ref_ = false; was_closed_ = true;
+  // keep_ref: the closed-door snapshot stays (learning the empty doorway again with the door open).
+  void reset(bool keep_ref = false) {
+    ready = false; n_ = 0; have_prev_ = false; have_ref_ = have_ref_ && keep_ref; was_closed_ = true;
     rec_left_ = noref_left_ = 0; known_ = false; present_ = occupied_ = false; on_run_ = off_run_ = occ_clear_ = 0;
     warm_ = 0;
-    for (int i = 0; i < 64; i++) { s[i] = 0; var[i] = p.noise_ref * p.noise_ref; s2[i] = s3[i] = 0; hi[i] = hs[i] = 0; still[i] = 0; }
+    for (int i = 0; i < 64; i++) { s[i] = 0; var[i] = p.noise_ref * p.noise_ref; s2[i] = s3[i] = 0; hi[i] = hs[i] = 0; still[i] = 0; cover[i] = 0; }
   }
 
   // The closed-door snapshot (taken when the door starts to open), so a caller can keep it across
@@ -197,9 +207,12 @@ class Detector {
       for (int i = 0; i < 64; i++) {
         float now = bg[i] + s[i] + p.a_s * (t[i] - bg[i] - s[i]);  // where the pixel is, smoothed, with this frame
         float target = ref[i] - c < now ? ref[i] - c : now;         // never above that: it only covers warmth
-        if (target > bg[i]) { float step = target - bg[i]; bg[i] += step; s[i] -= step; s2[i] -= step; s3[i] -= step; }
+        float step = target - bg[i];
+        if (step > p.near_cap - cover[i]) step = p.near_cap - cover[i];
+        if (step > 0) { cover[i] += step; bg[i] += step; s[i] -= step; s2[i] -= step; s3[i] -= step; }
       }
     }
+    else memset(cover, 0, sizeof cover);
     // [1]+[2] smoothed, normalised rise per pixel
     float sn[64];
     bool res[64];
@@ -233,7 +246,8 @@ class Detector {
           if (s2n > hs[i]) hs[i] = s2n;
           if (s2n > s3[i] / f + p.res_rewarm || sn[i] > s2n + p.res_step) still[i] = 0;        // re-warming: a dog
           else if (still[i] < 65535) still[i]++;
-          res[i] = still[i] >= p.res_frames && hi[i] < p.res_max && hs[i] < p.res_max_trend;
+          res[i] = (still[i] >= p.res_frames && hi[i] < p.res_max && hs[i] < p.res_max_trend) ||
+                   (p.res_long > 0 && still[i] >= p.res_long);
         }
       }
       if (warm) r.warm++;
