@@ -109,6 +109,8 @@ pub fn answer(to: Ticket, reply: Reply) {
     REPLIES[to.asker].signal((to, reply));
 }
 
+/// A hold of the button asked for on the console, ms; 0 = none.
+pub static HOLD_MS: AtomicU32 = AtomicU32::new(0);
 /// A line for the Thread chip: open its pairing, or forget everybody.
 pub static TELL_THREAD: Signal<CriticalSectionRawMutex, &'static str> = Signal::new();
 /// The door has been claimed: updates have a new password.

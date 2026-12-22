@@ -205,6 +205,10 @@ pub async fn door(parts: Parts, button: GPIO26<'static>, install: Install, setti
         // Whole moves happen in here.
         control.step().await;
         control.board.store();
+        match shared::HOLD_MS.swap(0, Relaxed) {
+            0 => {}
+            ms => control.board.held(ms),
+        }
         Timer::after_millis(2).await;
         let us = last.elapsed().as_micros() as u32;
         last = Instant::now();

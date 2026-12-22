@@ -3,7 +3,7 @@
 use alloc::{format, string::String, vec, vec::Vec};
 use core::sync::atomic::Ordering::Relaxed;
 
-use door_logic::{board::Command, matter::OPEN_PAIRING, status::About};
+use door_logic::{board::Command, status::About};
 use embassy_futures::select::{Either, select};
 use embassy_net::{
     Stack,
@@ -12,7 +12,7 @@ use embassy_net::{
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 
 use crate::{
-    claim, report, setup,
+    claim, report,
     shared::{self, net, now_ms, shared},
     update, web,
 };
@@ -63,22 +63,25 @@ fn status() -> String {
 }
 
 async fn command(line: &str) -> String {
+    if let Some(ms) = line.strip_prefix("setup hold ") {
+        return match ms.parse() {
+            Ok(ms) => {
+                shared::HOLD_MS.store(ms, Relaxed);
+                String::new()
+            }
+            Err(_) => "setup hold <ms>\n".into(),
+        };
+    }
     let ask = match line {
         "" => return String::new(),
         "?" | "help" => {
             return "status | door open|close|stop | door clear | door auto on|off | calibrate | relearn\n\
                     go back (to the firmware before this one) | reboot\n\
-                    wifi drop (for 40 s) | setup hold (as the button, 5 s) | web (the last connections)\n"
+                    wifi drop (for 40 s) | setup hold <ms> (as the button: 5000 claim, 15000 factory reset) | web (the last connections)\n"
                 .into();
         }
         "status" => return status(),
         "web" => return web::last(),
-        "setup hold" => {
-            claim::open_again();
-            shared::TELL_THREAD.signal(OPEN_PAIRING);
-            setup::ASK.signal(setup::Ask::Held);
-            return String::new();
-        }
         "wifi drop" => {
             net::STAY_OFF_S.store(40, Relaxed);
             return String::new();
