@@ -1,5 +1,5 @@
 """Generate the diagrams, each with a dark twin (name-dark.svg): docs/before-after.svg (original -> ESP32 Add-on or Board swap), docs/presence.svg,
-docs/left-behind-heat.svg (the residue rule), docs/bringup-status.svg (our control board, block by block) and
+docs/left-behind-heat.svg (the residue rule), docs/control-board-blocks.svg (our control board, block by block) and
 docs/control-paths.svg (Board swap: Matter over Thread and Wi-Fi with the integration).
 
 Usage: python3 tools/diagrams/gen_overview.py docs/
@@ -310,7 +310,7 @@ p.text(tx + 20 + 0.80 * (tw - 40), base + 20, "clear: may close", 12, "#475569")
 p.save("presence.svg")
 
 # --------------------------------------------------------------------------------------- left-behind heat
-# The residue rule (firmware/brain/src/presence2.h, docs/DETECTION-RESEARCH.md section 7), drawn for one pixel.
+# The residue rule (firmware/brain/src/presence2.h, docs/DETECTION.md), drawn for one pixel.
 h = Svg(1200, 470, "Heat a dog leaves behind")
 h.rect(0, 0, 1200, 470, "#ffffff", rx=0)
 h.text(600, 44, "Heat a dog leaves behind", 26, "#0f172a", weight="bold")
@@ -378,27 +378,27 @@ h.text(600, 440, "Set from a day of door recordings labelled against a camera on
        "held ~65 s, so 90 s loses none of them. The recordings are now the detector's test suite.", 13, "#64748b")
 h.save("left-behind-heat.svg")
 
-# --------------------------------------------------------------------------------------- bring-up status
-# Our control board, blocks placed roughly where they sit (motor/power end left), coloured by bring-up status.
-# Keep in step with docs/CONTROL-BOARD-BRINGUP.md.
-OK, NEXT = ("#dcfce7", "#16a34a", "#14532d"), ("#fef3c7", "#d97706", "#78350f")
+# --------------------------------------------------------------------------------------- control board blocks
+# Our control board, blocks placed roughly where they sit (motor/power end left).
+# Keep in step with docs/CONTROL-BOARD.md.
+OK = ("#dcfce7", "#16a34a", "#14532d")
 BLOCKS = [  # x, y, w, h (board drawing units), name, detail, status
     (20, 30, 150, 70, "12 V in", "J7, polarity + TVS", OK),
-    (20, 110, 150, 70, "Motor out", "J6: runs the real motor", OK),
+    (20, 110, 150, 70, "Motor out", "J6", OK),
     (180, 30, 150, 70, "3.3 V supply", "TPS54202 buck", OK),
     (180, 110, 150, 70, "Motor driver", "drives, reads current", OK),
     (340, 30, 120, 70, "Status LED", "WS2812B", OK),
-    (340, 110, 120, 70, "Door button", "SW3: starts and stops", OK),
-    (470, 30, 210, 150, "ESP32-C5", "Wi-Fi 6 · OTA updates", OK),
-    (690, 30, 180, 150, "ESP32-H2", "Thread + Matter test", OK),
+    (340, 110, 120, 70, "Door button", "SW3", OK),
+    (470, 30, 210, 150, "ESP32-C5", "Door logic, motor control, Wi-Fi 6", OK),
+    (690, 30, 180, 150, "ESP32-H2", "Matter over Thread", OK),
     (880, 30, 110, 70, "Programming", "J1 · BOOT · RESET", OK),
     (880, 110, 110, 70, "Accel.", "LIS2DH12", OK),
-    (1000, 30, 150, 70, "Thermal sensor", "J2: 8x8 frames read", OK),
-    (1000, 110, 150, 70, "Encoder", "J5: counts both ways", OK),
+    (1000, 30, 150, 70, "Thermal sensor", "J2: 8x8 pixels", OK),
+    (1000, 110, 150, 70, "Encoder", "J5", OK),
 ]
-b = Svg(1200, 325, "Our control board: what works")
-b.rect(0, 0, 1200, 325, "#ffffff", rx=0)
-b.text(600, 36, "Our control board: working in a door", 24, "#0f172a", weight="bold")
+b = Svg(1200, 285, "Our control board: the blocks")
+b.rect(0, 0, 1200, 285, "#ffffff", rx=0)
+b.text(600, 36, "What is on our control board", 24, "#0f172a", weight="bold")
 ox, oy = 15, 60
 b.rect(ox, oy, 1170, 210, "#0f5132", "#0b3d26", rx=16, sw=3)
 for hx, hy in ((ox + 18, oy + 18), (ox + 1152, oy + 18), (ox + 18, oy + 192), (ox + 1152, oy + 192)):
@@ -408,12 +408,7 @@ for x, y, w, ht, name, detail, (fill, stroke, col) in BLOCKS:
     cy = oy + y + ht / 2
     b.text(ox + x + w / 2, cy - 4, name, 15 if ht < 100 else 20, col, weight="bold")
     b.text(ox + x + w / 2, cy + (16 if ht < 100 else 22), detail, 11 if ht < 100 else 13, col)
-lx = 400
-for (fill, stroke, col), lab in ((OK, "working"), (NEXT, "not tested yet"),):
-    b.rect(lx, 288, 22, 22, fill, stroke, rx=5, sw=2)
-    b.text(lx + 30, 305, lab, 14, "#334155", "start")
-    lx += 240
-b.save("bringup-status.svg", keep=("#0f5132", "#0b3d26") + OK + NEXT)
+b.save("control-board-blocks.svg", keep=("#0f5132", "#0b3d26") + OK)
 print("ok")
 
 # --------------------------------------------------------------------------------------- control paths (Board swap)

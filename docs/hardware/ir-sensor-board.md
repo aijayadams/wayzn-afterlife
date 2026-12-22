@@ -1,4 +1,4 @@
-# Thermal ("IR SENSOR") board
+# Wayzn's thermal sensor board
 
 Small daughterboard on a 4-wire lead to the main board's IR SENSOR connector J2
 (GND / SCL / SDA / 3V3). Silkscreen: U1, R1–R5, C1–C3, FD1/FD2 fiducials.
@@ -35,8 +35,7 @@ board. No STM32 pin is on it; with Wayzn's firmware the imp is the master. Sniff
 
 Pixels: 12-bit two's complement, little-endian, 0.25 °C/LSB, registers 0x80..0xFF read as
 one 128-byte block. A hand at ~10–30 cm gives +8 to +12 °C on 10–64 pixels over a 14–20 °C
-bench background. Doorway measurements (noise, dog and person signatures, door-open
-cooling) are in [DETECTION-RESEARCH.md](../DETECTION-RESEARCH.md).
+bench background. What it sees in a doorway: [DETECTION.md](../DETECTION.md#what-the-sensor-sees).
 
 ## Drive lever detection (accelerometer)
 
@@ -61,10 +60,8 @@ lever-up pose is probably the roll about x (y ≈ -0.9). Each `engage` is follow
 `set_obstruction`, then `clear_obstruction` a few seconds later. Installed in the door and
 engaged, the board reads x = +0.95, y ≈ 0, z ≈ 0 g.
 
-Rule for a replacement (proposed): at install, store the gravity vector with the lever down
-as the reference; count as disengaged when the angle to it exceeds ~45°, debounced ~1 s.
-This works whatever the mounting orientation. (The ESP32 brain does not use the
-accelerometer.)
+The Board swap does this more simply: it stores how the board hangs with the arm down, and counts the arm as up when the
+angle to that is over 35° for a second. The ESP32 Add-on doesn't use the accelerometer.
 
 ## ESP32 as master
 

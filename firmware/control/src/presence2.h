@@ -1,6 +1,6 @@
 // Grid-EYE (AMG88xx, 8x8, 10 Hz, 0.25 C/LSB) doorway detector, v2. The firmware's only detector:
 // `present` drives auto-open, `occupied` is the safety level (never close, reverse a close).
-// Findings and numbers: docs/DETECTION-RESEARCH.md. Python reference: research/detectors.py
+// Findings and numbers: docs/DETECTION.md. Python reference: research/detectors.py
 // (PixelDetector); test/detector_test.cpp replays the committed captures (test/data) through it.
 //
 // What it does, and why (the original detector it replaced thresholded each raw frame and summed):
@@ -122,7 +122,7 @@ static constexpr float kOccPeakMax = 0.6f;
 static constexpr float kOccScoreMax = 0.4f;
 
 // User sensitivity 1 (least) .. 5 (most) for presence only; 3 = defaults. The occupied level
-// is a safety function and is not scaled down by it (see docs/DETECTION-RESEARCH.md).
+// is a safety function and is not scaled down by it (see docs/DETECTION.md).
 inline void applySensitivity(Params &p, int level) {
   static const float f[5] = {2.0f, 1.4f, 1.0f, 0.8f, 0.65f};
   if (level < 1) level = 1;

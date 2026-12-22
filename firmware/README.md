@@ -1,45 +1,25 @@
 # Firmware
 
-Two separate firmwares, one for each way of doing it. The names are short, so to be explicit:
-
-- **brain** (`firmware/brain/`) is the **ESP32 Add-on**: the ESP32 you add to Wayzn's existing
-  board. It replaces the cloud "brain" (the imp) and leaves the motor to Wayzn's STM32.
-- **control** (`firmware/control/`) is the **Board swap**: the firmware for our own control
-  board's ESP32-C5, which replaces Wayzn's whole board and drives the motor itself.
-  It runs a real door since 2026-12-19, with the same local API as the ESP32 Add-on over Wi-Fi, and
-  Matter over Thread through the board's ESP32-H2
-  ([why both](../docs/CONTROL-BOARD.md#control-paths-matter-over-thread-and-the-local-api)).
-
-They run on different boards and don't share a build. The Board swap's board also has an ESP32-H2 (the
-Thread radio), with its own firmware:
-
-- **h2-door** (`firmware/h2-door/`) is the **Board swap's Matter radio**: it presents the door over Thread as a
-  Matter door (and a window covering, for Apple Home) and a dog sensor, and passes commands and state to and from
-  the C5, which runs the door. It is flashed through the C5.
-
-| Folder | For | Runs on | Drives the motor? | Status |
-|---|---|---|---|---|
-| [brain/](brain/) | Add-on | A classic ESP32 dev board (`esp32dev`) wired to **Wayzn's own control board**, in place of the imp | No: it sends commands to Wayzn's STM32, which runs the motor | Works: ran a door every day until the Board swap replaced it. The one to use with Wayzn's board |
-| [control/](control/) | Board swap | The ESP32-C5 on **our replacement control board** ([hardware/control-board](../hardware/control-board/)) | Yes, directly through the DRV8876 | Works: runs a door since 2026-12-19 ([progress](../docs/CONTROL-BOARD-BRINGUP.md)) |
-| [h2-door/](h2-door/) | Board swap | The ESP32-H2 on our board (ESP-IDF + esp-matter, not PlatformIO) | No: it asks the C5 | Works: the real door in Home Assistant and Apple Home over Matter ([log](../docs/LOG.md)) |
+| Folder | For | Runs on | What it does |
+|---|---|---|---|
+| [brain/](brain/) | ESP32 Add-on | A classic ESP32 dev board wired to Wayzn's control board | Door logic, dog detection, Wi-Fi API. Sends commands to Wayzn's STM32, which runs the motor |
+| [control/](control/) | Board swap | The ESP32-C5 on [our control board](../hardware/control-board/) | The same, and drives the motor itself |
+| [h2-door/](h2-door/) | Board swap | The ESP32-H2 on the same board | Matter over Thread. Passes commands to the C5 and reports the door's state |
+| [matter-door/](matter-door/) | Both | | The Matter pairing code, shared with h2-door, and the Matter door used by the Add-on's experimental build |
 
 ```mermaid
 flowchart LR
-  subgraph A["ESP32 Add-on: brain"]
+  subgraph A["ESP32 Add-on"]
     direction TB
-    EA["ESP32 dev board<br/>door logic, detector, API"] -- serial commands --> STM["Wayzn's STM32<br/>motor control"]
+    EA["ESP32 dev board (brain)<br/>door logic, detector, API"] -- serial commands --> STM["Wayzn's STM32<br/>motor control"]
   end
-  subgraph B["Board swap: control"]
+  subgraph B["Board swap"]
     direction TB
-    C5["ESP32-C5 on our board<br/>door logic + motor control"] --> DRV["DRV8876"]
+    H2["ESP32-H2 (h2-door)<br/>Matter over Thread"] <-- serial --> C5["ESP32-C5 (control)<br/>door logic, detector, API,<br/>motor control"] --> DRV["DRV8876<br/>motor driver"]
   end
 ```
 
-**What carried over.** The Board swap uses the ESP32 Add-on's Grid-EYE detector unchanged (`presence2.h`,
-`drift.h`) and serves the same API. What the ESP32 Add-on delegates to the STM32 (the motor loop,
-stall and force limits) the Board swap does itself; see
-[docs/CONTROL-BOARD.md](../docs/CONTROL-BOARD.md).
-
-Neither needs settings built in: after the first flash over USB, each door gets your Wi-Fi from your phone and its key
-by a claim ([setup guide](../docs/PAIRING.md)), and updates over Wi-Fi with that key. A developer's optional
-`secrets.ini` at the top of the repo (gitignored; copy the `.example`) is still read if it's there.
+- Both use the same dog detector ([Detection](../docs/DETECTION.md)) and serve the same [API](../docs/API.md).
+- No build needs settings. Each door gets its Wi-Fi from a phone and makes its own key ([setup guide](../docs/PAIRING.md)).
+- For development, an optional `secrets.ini` at the top of the repo (copy [`secrets.ini.example`](../secrets.ini.example);
+  never committed) can preset the Wi-Fi, key, update password and a syslog host.

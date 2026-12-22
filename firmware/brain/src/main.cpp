@@ -1,6 +1,6 @@
 // wayzn-brain: production firmware for the ESP32 that replaces the imp on the Wayzn
 // WYP-BC-100 board. The STM32 keeps running Wayzn's motor firmware; this drives its shell
-// over USART1 and read the Grid-EYE ourselves. See docs/STM-FIRMWARE.md and docs/PLAN.md.
+// over USART1 and read the Grid-EYE ourselves. See docs/STM-FIRMWARE.md.
 //
 // Principles (AGENTS.md): never lie about state (unknown is a valid answer); open beats
 // oscillation; oscillating is a fault; never lock a dog out (faults fail OPEN).
@@ -239,7 +239,7 @@ static uint32_t close_pending_since = 0;
 static void cancelPendingClose(const char *why);
 
 // ---------- Grid-EYE ----------
-// The detector (src/presence2.h, docs/DETECTION-RESEARCH.md): `present` opens the door (auto mode),
+// The detector (src/presence2.h, docs/DETECTION.md): `present` opens the door (auto mode),
 // `occupied` is the safety level (no close starts, a close reverses).
 static ge2::Detector det2;
 // The detector's closed-door snapshot survives software resets (OTA, crash) in RTC memory, so a reboot

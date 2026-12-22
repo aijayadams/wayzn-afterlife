@@ -1,4 +1,4 @@
-// First-time setup (docs/SETUP-DESIGN.md, docs/PAIRING.md): the Wi-Fi network from a setup network the door starts
+// First-time setup (docs/PAIRING.md): the Wi-Fi network from a setup network the door starts
 // itself, the door's own token (claimed once, no button needed while unclaimed), and a factory reset, both from a
 // long hold of the setup button. Header-only, include once. Identical in firmware/brain and firmware/control.
 // PROV_BOOT_PIN: a button this file reads itself (the Add-on's BOOT button, GPIO0); -1 (Board swap) = the firmware

@@ -34,8 +34,9 @@ equally to any firmware or hardware built here.
   `firmware-dumps/`, which is gitignored here. Keep your own copy somewhere
   private and backed up (losing it would be unrecoverable), but never commit it
   to this repo or any public fork or mirror.
-- Every finding goes in `docs/` with a confidence tag: **verified** (measured
-  or read), **marking** (read off the part), **inferred** (educated guess).
+- **Docs state facts as they are now.** Put a finding on the page for its subject and replace what it changes. No session
+  logs, plans, dated diaries or stories of how something was found: that belongs in commit messages. Measured or read
+  facts stand unmarked; mark a guess **(inferred)**.
 
 ## Working on a live door
 

@@ -1,5 +1,5 @@
 """Reference (Python) implementations of the Grid-EYE detectors compared in
-docs/DETECTION-RESEARCH.md. Each detector: d = Cls(**params); d.step(frame64, door_closed)
+docs/DETECTION.md. Each detector: d = Cls(**params); d.step(frame64, door_closed)
 returns (present, occupied, score). Frames in deg C, row-major register order.
 
 Baseline mirrors firmware/brain/src/presence.h exactly. PixelDetector ("v2") is what

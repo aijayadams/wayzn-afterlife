@@ -1,0 +1,92 @@
+# Doorway detection
+
+How the door's 8x8 thermal sensor (Grid-EYE, [details](hardware/ir-sensor-board.md)) is turned into "a dog wants out" and
+"the doorway isn't clear". Both boards use the same detector,
+[`presence2.h`](../firmware/brain/src/presence2.h).
+
+<img src="presence.svg#gh-light-mode-only" alt="An 8x8 thermal view with a dog shows up as a few warm pixels. &quot;Presence&quot; opens the door; the more sensitive &quot;occupied&quot; level means the door never closes on anything in the doorway.">
+<img src="presence-dark.svg#gh-dark-mode-only" alt="An 8x8 thermal view with a dog shows up as a few warm pixels. &quot;Presence&quot; opens the door; the more sensitive &quot;occupied&quot; level means the door never closes on anything in the doorway.">
+
+## The two levels
+
+| Level | What it does | Turns on | Turns off |
+|---|---|---|---|
+| **Presence** | Opens the door (with auto-open on) | Summed warmth of 1.0 or more for 0.2 s | Below half of that |
+| **Occupied** | Holds back a close, and reverses one | Any one pixel 0.6 °C warmer, or a summed score of 0.4 | Below 3/4 of that for 3 s |
+
+Presence always counts as occupied. The presence threshold can be set either way; the occupied threshold can only be made
+more sensitive than the default (0.4 to 0.6), because at 0.8 the detector loses about 1,760 of 6,000 recorded dog frames.
+Settings: [API.md](API.md).
+
+## How it works
+
+Frames arrive 10 times a second. For each pixel, the detector:
+
+1. **Smooths** it, which lowers the noise from about 0.26 to 0.09 °C, so a dog that warms a single pixel still shows.
+2. **Compares it with its own background,** which it learns slowly while the doorway is clear, and much more slowly while
+   the pixel is warm (about 8 minutes).
+3. **Scales the difference by that pixel's own noise.** Corner pixels are noisier than the centre.
+
+It also handles:
+
+- **An open door:** outside air cools the doorway by 1 °C or more. The background follows it down, so a dog in the cold
+  doorway still stands out, and recovers after the door closes.
+- **The room warming as a whole:** when three quarters of the pixels have drifted at least 0.25 °C warmer for 60 s, it
+  relearns the background. This only happens with the door still, and closed or in an unknown position.
+- **Warmth a dog leaves behind:** see below.
+- **A cold start:** the sensor drifts by up to 3 °C in its first minutes. For 90 s after power-up the doorway counts as
+  occupied, but never as a dog.
+- **A sensor that stops or freezes:** counts as not clear.
+
+## Warmth a dog leaves behind
+
+A dog lying by the door leaves a patch on the floor 0.4 to 0.7 °C warm. To this sensor it looks the same as a dog holding
+still, by level, shape and flicker. Only time separates them: a pixel that stays faintly warm and unchanged for **90 s** is
+let go.
+
+<img src="left-behind-heat.svg#gh-light-mode-only" alt="Two charts of one pixel's warmth over time. Left, the dog has gone: a faint warm patch stays just above the occupied level, unchanged for 90 s, then is let go and counts for nothing; when a dog steps back onto the spot the warmth jumps above the body level and it is occupied at once. Right, a dog lying perfectly still: its warmth reached the body level, so it is never let go however still it lies.">
+<img src="left-behind-heat-dark.svg#gh-dark-mode-only" alt="Two charts of one pixel's warmth over time. Left, the dog has gone: a faint warm patch stays just above the occupied level, unchanged for 90 s, then is let go and counts for nothing; when a dog steps back onto the spot the warmth jumps above the body level and it is occupied at once. Right, a dog lying perfectly still: its warmth reached the body level, so it is never let go however still it lies.">
+
+- A pixel that ever read 1.1 °C or more is a body and is never let go this way.
+- Any new warming starts the 90 s again, and a dog stepping onto a released spot counts within about 0.3 s.
+- 90 s is the shortest time tested that loses no recorded dog frames; 60 s loses 45 of 5,997. The longest a recorded dog
+  sat without any new warming was about 65 s.
+
+## What the sensor sees
+
+Measured in one doorway, indoors at 14-18 °C.
+
+| | Warmest pixel above background | Pixels |
+|---|---|---|
+| Empty doorway | under 0.45 °C once smoothed | |
+| Dog, close | 2.5-3.1 °C | 3-6 |
+| Dog at the edge of the view | 1.2-1.9 °C | 1-2 |
+| Dog beside the closing panel | 1.1-1.6 °C | 1 |
+| Person at the door | 2.0-2.9 °C | about 10 |
+| Panel moving, nobody there | under 0.1 °C change in the average view | |
+
+## Accuracy
+
+On 21 recordings from one door (42,000 frames), labelled from a camera:
+
+- It catches 5,997 of 6,806 frames labelled as a dog. The rest are dogs at the far edge of the view.
+- The two recordings of an empty doorway have no false alarms.
+- A dog arriving on a clean pixel is caught in about 0.4 s.
+
+## Limits
+
+- **People and distant warmth can open the door.** Nothing tells a person from a dog yet.
+- **A heater or sun patch** can hold the door open for several minutes, until it is learned.
+- **A faint dog that holds perfectly still for 90 s** can be let go. None of the recordings contains one.
+- **Near closed, after a long cold open,** the returning panel can read as occupied for a moment. That only keeps the door
+  open.
+- **On a warm day** a dog stands out less. All recordings were made below 18 °C.
+
+## Testing and tuning
+
+- `firmware/brain/test/detector_test.cpp` replays the
+  [labelled recordings](../firmware/brain/test/data/README.md) and fails if a dog frame is lost. Run it before every
+  flash ([how](../firmware/brain/README.md#tests)).
+- `firmware/brain/tools/close_frames.py` turns the Board swap's recordings from syslog into files the tests can replay.
+- `firmware/brain/research/` has the tools used to compare detectors: a Python version, a parameter sweep and a replay
+  tool.

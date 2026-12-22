@@ -1,14 +1,33 @@
-# wayzn-control firmware (Board swap)
+# Board swap firmware
 
-**Board swap.** This runs on the ESP32-C5 of our replacement control board
-([hardware/control-board](../../hardware/control-board/)). It is not the ESP32 Add-on firmware: for an
-ESP32 added to Wayzn's existing board, see [../brain](../brain/) ([which is which](../README.md)).
+Runs on the ESP32-C5 of our [control board](../../hardware/control-board/). It drives the motor, watches the doorway, answers
+the button and serves the same [API](../../docs/API.md) as the ESP32 Add-on. How it moves and what stops it:
+[CONTROL-BOARD.md](../../docs/CONTROL-BOARD.md#motor-control).
 
-It runs a real door since 2026-12-19: the motor, finding its position after a power-up, the door button, opening
-for a dog, not closing on a warm doorway, Wi-Fi updates, a network console with hardware checks, and the
-same local API as the ESP32 Add-on ([docs/API.md](../../docs/API.md)), so the `wayzn` Home Assistant integration drives
-it. The door logic is off until `door on`, and opening for a dog until `door auto on`. The commands, every check and its result are in
-[docs/CONTROL-BOARD-BRINGUP.md](../../docs/CONTROL-BOARD-BRINGUP.md).
+## Build and flash
+
+```
+pio run -e control -t upload --upload-port <port>                       # first flash, serial on J1
+WAYZN_DOOR_KEY=<the door key> pio run -e control-ota -t upload          # over Wi-Fi, with the door still
+```
+
+First flash in detail: [CONTROL-BOARD.md](../../docs/CONTROL-BOARD.md#first-flash). Then set the door up with the
+[setup guide](../../docs/PAIRING.md).
+
+**First time in a door,** on the console, with the arm on the panel and the doorway clear: `measure`, `closed` and `learn`
+(each waits for a press of the door's button), then `arm ref` and `door on`. Turn opening for a dog on with `door auto on` or
+from Home Assistant.
+
+## What it does
+
+- **For a dog** (auto-open on): opens, then closes once the doorway has been clear for the hold time (15 s by default).
+- **A close waits** for 3 clear seconds, for up to 5 minutes.
+- **A close that meets warmth** opens again. If somebody asked for it, it tries again once the doorway is clear.
+- **A close that meets something solid** opens again and stays open until asked to close.
+- **Faults hold the door open** until cleared by the button or Home Assistant: it couldn't open in 3 tries, 3 reversals in
+  2 minutes, 3 closes stopped by something solid in 10 minutes, or 10 openings for a dog in 15 minutes.
+- **After a power cut** it touches the open end to find its position, and doesn't close until the sensor has warmed up for
+  90 s. After an update it keeps its position, hold and faults.
 
 ## The button
 
@@ -43,35 +62,52 @@ The light shows through the case. The first row that applies wins.
 | Steady red, dim | No Wi-Fi for over a minute. The button and the doorway sensor still work | Check the network |
 | Steady green, dim | All is well | |
 
+## Swinging the arm up
+
+Swing the arm up off the panel to use the door by hand. After a second the arm retracts and stays there: Home Assistant,
+dogs and the button can't extend it. Home Assistant shows "Arm engaged" off and the door as unknown.
+
+To use the door again, swing the arm down onto the panel and press the button. That press doesn't move the door. An open from
+Home Assistant works too.
+
+The board learns what "down" looks like once, after the case is mounted: with the arm on the panel, send `arm ref` on the
+console. Until then this feature is off.
+
 ## Recordings of the doorway
 
-With `syslog_host` set, the board sends the thermal frames behind every decision to syslog, in the ESP32 Add-on's format:
-each time the door moves, and each time the doorway stops being clear while it is closed, from 10 seconds before until the
+With `syslog_host` set, the board sends the thermal frames behind every decision to syslog, each time the door moves, and each time the doorway stops being clear while it is closed, from 10 seconds before until the
 door has been closed and the doorway clear for 3 seconds. The lines read `frame e=<capture> t=<ms> ph=<door> p=<position>
 o=<presence, occupied> <64 pixels>`. [`../brain/tools/close_frames.py`](../brain/tools/close_frames.py) turns them into
 files the detector tests replay. Presence is also logged as it starts and ends, with the highest score it reached.
 
-## Swinging the arm up
+## Console
 
-Swing the arm up off the panel to use the door by hand. After a second the board notices the angle, retracts the arm and
-keeps it there. From then on nothing extends it: not Home Assistant, not a dog, not the button. Home Assistant shows
-"Arm engaged" off and the door as unknown, because with the arm off the panel the board can't know where the panel is.
+`nc wayzn-control.local 23`, first line `auth <the door key>`. `?` lists everything.
 
-Swing it back down onto the panel and press the button: the door is back in use. Until that press nothing moves, so an
-automation that closes the door can't start the arm while your hands are at it. (An open from Home Assistant works too.)
+| Command | |
+|---|---|
+| `status`, `door`, `doorway`, `pos`, `arm` | Board, door, doorway sensor, position and arm |
+| `door on\|off`, `door auto on\|off`, `door clear` | Door logic, opening for a dog, clear a fault |
+| `door open\|close` | **Moves the door** |
+| `measure`, `closed [mA]`, `learn` | Both ends of the arm, the closed door, the normal current. **Moves the door** after a press of the button |
+| `home <a\|b>`, `go <% closed> [speed]` | Touch the open (`a`) or closed (`b`) end, go to a position. **Moves the door** after a press of the button |
+| `start`, `cancel` | In place of that button press, only with someone watching the door; or forget it |
+| `margin [open close]`, `limit [mA]`, `prof` | How far above normal means blocked, the overall current limit, currents seen |
+| `arm ref`, `arm ref clear` | Store or forget how the board hangs with the arm down |
+| `ge`, `ge mon on\|off`, `enc`, `acc`, `i2c scan`, `led <r> <g> <b>`, `led auto` | Hardware checks |
+| `motor pulse`, `motor jog` (each after `motor arm`) | Bench only: a resistor on J6 for `pulse`, the arm off the panel for `jog` |
+| `h2 log [n]`, `h2 mon on\|off`, `h2 send <line>`, `h2 reset`, `h2 bridge on` | The Thread radio: its log, console, reset, and a port for flashing it |
+| `setup hold <ms>` | Act as a hold of the door's button |
 
-The board has to know what "down" looks like once, after the case is mounted: with the arm on the panel, send `arm ref` on
-the console. Until then this feature is off. `arm` shows the angle.
+A move started from the console stops if the console goes quiet for 1.5 s.
 
-Before flashing, run the host tests (from this folder): the motion against a simulated drive, the door logic, and Phase
-A's detector test against our copy of its detector (`src/presence2.h` and `src/drift.h` stay identical to `../brain/src`):
+## Tests
+
+Run from this folder before every flash. They cover the motion against a simulated drive, the door logic, and the
+detector. `src/presence2.h` and `src/drift.h` must stay identical to those in `../brain/src`.
 
 ```
 c++ -std=c++17 -O2 -Wall -I src test/motion_test.cpp -o /tmp/motion_test && /tmp/motion_test
 c++ -std=c++17 -O2 -Wall -I src test/door_test.cpp -o /tmp/door_test && /tmp/door_test
 c++ -std=c++17 -O2 -I src ../brain/test/detector_test.cpp -o /tmp/det && (cd ../brain && /tmp/det)
 ```
-
-Build: `pio run -e control`; over Wi-Fi: `WAYZN_DOOR_KEY=<the door key> pio run -e control-ota -t upload`. The door
-gets its Wi-Fi and key from the [setup guide](../../docs/PAIRING.md); a developer's optional `secrets.ini` (top of
-the repo, from the `.example`) is still read if it's there. Console: `setup hold <ms>` acts as a hold of the button.

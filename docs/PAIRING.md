@@ -197,9 +197,8 @@ Lost the key? Claim the door again (above) to get a new one.
 <details>
 <summary><b>Good to know</b></summary>
 
-- The Matter code is made by the door's Thread radio, also from its random number generator, the first time it
-  starts. The door keeps only what proves the code (a SPAKE2+ verifier) for Matter's use, and gives the code itself
-  only to someone holding the key.
+- Each Board swap door makes its own random Matter code the first time it starts, and shows it only to someone with
+  the key.
 - The door makes its key from its hardware random number generator when it is claimed. It isn't in the firmware or
   this repository, and the door stores only a scrambled copy (a hash).
 - The door page and the door's API are plain HTTP on your home network: anyone who can watch your network traffic

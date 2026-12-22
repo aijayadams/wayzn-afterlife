@@ -1,4 +1,4 @@
-// This door's own Matter pairing code (docs/SETUP-DESIGN.md, docs/PAIRING.md), in place of Matter's public test code.
+// This door's own Matter pairing code (docs/PAIRING.md), in place of Matter's public test code.
 //
 // On the first start (and after a factory reset) the door picks a setup passcode and a discriminator from its hardware
 // random number generator, makes the SPAKE2+ verifier from the passcode, and keeps all of it in NVS (namespace

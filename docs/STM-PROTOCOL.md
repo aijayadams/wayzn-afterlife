@@ -1,9 +1,8 @@
-# imp ↔ STM32 UART protocol (STM+IMP header)
+# Wayzn's motor controller protocol (STM+IMP header)
 
-The protocol between the imp004m and the STM32 as it appears on the wire. See
-[STM-FIRMWARE.md](STM-FIRMWARE.md) for the full command table, field meanings and state
-list. Logs recorded with `tools/uart-sniffer` decode with
-`python3 tools/uart-sniffer/decode.py <log>`.
+The serial protocol between Wayzn's cloud module (the imp) and the STM32 motor controller, and how to drive the STM32
+from something else. The full command and state lists are in [STM-FIRMWARE.md](STM-FIRMWARE.md). Logs recorded with
+[tools/uart-sniffer](../tools/uart-sniffer/) decode with `python3 tools/uart-sniffer/decode.py <log>`.
 
 ## Physical layer (verified)
 
@@ -120,15 +119,15 @@ every STM boot.
    [door-config/](../door-config/).
 3. **Restore position:** `set_dooroffset <K>`, then `zero <last p> <last U as decimal>`. If the
    position can't be proven (e.g. the door may have been moved by hand while unpowered),
-   treat it as **unknown** and recalibrate with `reset_zero` + `auto_zero` (AGENTS.md 1).
+   treat it as **unknown** and recalibrate with `reset_zero` + `auto_zero`.
 4. Send the current obstruction state (`set_obstruction` if anything is in the doorway)
    **before** `engage`, because `engage` makes the STM close the door by itself. Then wait
    for `Z=3` and state E.
 5. **Operate:** `open`, `close`, `open_and_close`, and `set_obstruction` /
    `clear_obstruction` from the brain's thermal detection. Keep the obstruction interlock
-   **always on**, regardless of auto-open (AGENTS.md 4).
+   **always on**, regardless of auto-open.
 6. **Monitor:** parse the status line (`U` state, `p` position, `%` target, `H` current,
-   `K` travel). Report "unknown" if status goes stale (AGENTS.md 1).
+   `K` travel). Report "unknown" if status goes stale.
 7. **Maintenance:** `reset_zero`, `auto_zero` → wait for idle → `get_profile` → store the
    table → push it with `set_profile` at every STM boot.
 8. Optional: `disengage` / `engage` for manual mode.

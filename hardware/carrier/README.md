@@ -1,12 +1,13 @@
-# ESP32 Add-on carrier board v3 (WYP-BC-100 piggyback, parked)
+# ESP32 Add-on carrier board v3 (never built)
 
 A 4-layer board (53.8 x 33.4 mm) that replaces the hand-wired ESP32 DevKit. It sits parallel to the Wayzn
 WYP-BC-100, above the STM32 end, inside one ~57 mm cell between the lid ribs. It plugs in: no screws, no
 spacers, no soldering to test points.
 
-Status: **laid out by hand and checked (ERC, DRC with schematic parity, courtyards, silkscreen: all clean); not
-ordered.** The Wayzn-side positions come from the photos plus caliper readings, so check the 1:1 print before
-ordering (see "Before ordering").
+**Don't order it as drawn.** It was never made, and two faults are known: its right end collides with the case posts (it
+has to end near x 21.4), and GPIO27 must be high at reset for the first flash but idles low here. It also has no
+firmware. The [hand wiring](../../docs/ADD-ON.md) works, and the [control board](../control-board/) replaces Wayzn's
+board outright.
 
 Pictures: `out/overlay-top.jpg` (the carrier and the lid ribs drawn on the Wayzn board photo), `out/render-top.png`,
 `out/render-bottom.png`, `out/plan.png` (pads, nets and routes on a 1 mm grid).
@@ -57,7 +58,7 @@ by hand: hold **BOOT**, tap **RESET**, release BOOT, flash.
 ## Power
 
 All from the Wayzn 3V3 rail (J1 and J2). The old ESP32 ran from it at full Wi-Fi load with no brownouts
-(measured on the door, 2026-11-21); the C5 datasheet asks for a 600 mA supply (H2: 350 mA), so **check the rail under C5 +
+(measured on the door); the C5 datasheet asks for a 600 mA supply (H2: 350 mA), so **check the rail under C5 +
 H2 load**. Bulk 22 uF at entry, 22 uF + 100 nF at the C5, 10 uF + 100 nF at the H2. EN delays 10k/1u on both
 chips; the firmware should also wait ~1 s before starting Wi-Fi.
 
@@ -114,7 +115,7 @@ Change `layout.py` (or `design.py`) and rebuild.
   `out/overlay-top.jpg`. `out/fit-check-1to1.pdf`: print at 100 % and lay it on the real board.
 - `lib/Espressif.*`: vendored from espressif/kicad-libraries (CC-BY-SA 4.0 with the KiCad design exception).
 
-## BOM and sourcing (checked 2026-11-23/24, mostly from search snapshots: confirm live before ordering)
+## BOM and sourcing (stock from November 2026: check before ordering)
 
 | Ref | Part | LCSC | Notes |
 |---|---|---|---|
@@ -136,10 +137,9 @@ straight 4-pin PH-PH cable, 100-150 mm (Adafruit 3568 or Pololu 5623/5624: check
 
 ## Before ordering
 
-0. **Strapping fix needed (found 2026-11-24 on the control board):** UART download needs GPIO27 high when BOOT
-   holds GPIO28 low, but here GPIO27 is the accelerometer's INT1, which idles low. Move a pulled-up signal
-   (e.g. I2C SDA) onto GPIO27 before ordering, as hardware/control does.
-
+0. **Fix the two known faults:** pull the right end in to about x 21.4, clear of both posts and the lid rib
+   ([measurements](../../docs/hardware/WYP-BC-100-MECHANICAL.md#in-the-carrier-frame)), and move a pulled-up signal (such as
+   I2C SDA) onto GPIO27.
 1. **Measure J105's height** above the Wayzn board. It sets the stack, so pick the J1 socket and round-pin header
    heights to match, and check the stack clears everything underneath (U300, SW300, the imp module's edge).
 2. Print `out/fit-check-1to1.pdf` at 100 % and lay it on the board: J1 over the STM+IMP holes, J6 over J105, both

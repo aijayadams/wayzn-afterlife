@@ -16,8 +16,6 @@ iron afterwards.
    and J2/J5 should line up (the drawing marks Wayzn's positions from the scan).
 2. Light pipe: decide whether to reuse Wayzn's (if it comes off cleanly) or buy one; check the LED (D3) sits under
    its input.
-3. Firmware: the motor control described in docs/CONTROL-BOARD.md has to exist before this board can run a door.
-   The board can be brought up on the bench first (bring-up plan in that doc).
 
 ## PCB settings (JLCPCB)
 
@@ -43,5 +41,5 @@ iron afterwards.
    one highlighted board view per line): the DRV8876's thermal pad gets paste; watch U3's pin-1 dot, D3's
    (RGB LED) pin-1 corner, D1/D2 cathode bands, C1's polarity.
 3. Hotplate reflow (the board fits the 200 x 200 mm plate; nothing on the bottom).
-4. Iron: J6, J7 (VH), SW3 (door button), J1 (1x6 cut from a strip). Leave JP1 open.
-5. Bench bring-up before the door: see docs/CONTROL-BOARD.md.
+3. Iron: J6, J7 (VH), SW3 (door button), J1 (1x6 cut from a strip). Leave JP1 open.
+4. Test it on the bench before it goes in the door: [Building one](../../../docs/CONTROL-BOARD.md#building-one).

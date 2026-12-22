@@ -1,7 +1,7 @@
 # Grid-EYE captures with camera labels
 
 Real 10 Hz Grid-EYE recordings from the door, the data behind the residue rule
-(`src/presence2.h` section 6, docs/DETECTION-RESEARCH.md). `test/detector_test.cpp` replays
+(`src/presence2.h` section 6, docs/DETECTION.md). `test/detector_test.cpp` replays
 them and checks the detector against the labels; `research/replay2.cpp` and
 `test/host_test.cpp` read the same files once gunzipped.
 

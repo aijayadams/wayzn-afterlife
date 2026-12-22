@@ -1,4 +1,4 @@
-# WYP-BC-100: board geometry (from 1200 dpi scans, 2026-11-24)
+# Wayzn's control board: dimensions
 
 Both sides of a bench board were scanned at 1200 dpi with a ruler on the glass; the ruler agrees with the
 nominal 1200 dpi to ~0.3 %. The back scan is here, straightened, at 600 dpi:
@@ -40,7 +40,7 @@ J2/J5). mm.
 ## In the carrier frame
 
 The carrier (`hardware/carrier/design.py`, ESP32 Add-on, parked) uses origin = STM+IMP 3V3 pin, +x toward J2/J5, +y toward the header's
-GND pin: **X = y − 125.55, Y = 31.11 − x**. Its `WAYZN` values were photo-measured; the scan corrects them:
+GND pin: **X = y − 125.55, Y = 31.11 − x**. Its `WAYZN` values came from photos; the scan is the right one:
 
 | | Photo estimate | Scan |
 |---|---|---|
@@ -50,6 +50,5 @@ GND pin: **X = y − 125.55, Y = 31.11 − x**. Its `WAYZN` values were photo-me
 | J105 pins X / Y | −27.5, −25.5 / −0.8 … 5.2 | −27.37, −25.39 / −0.53 … 5.48 |
 | J2 / J5 (X range) | 12.4–28.4 | 13.0–25.1 (±1) |
 
-**The posts are 1.9 mm closer to the header than the photos suggested.** A post (Ø4) occupies X 21.9–25.9, and
-carrier v3's outline runs to X 23.8, so **v3 as drawn collides with both posts** (and with the lid rib that runs
-through them). v3 needs its right end pulled in to ~X 21.4 before it could be ordered.
+A post (Ø4) takes up X 21.9-25.9. Carrier v3's outline runs to X 23.8, so it **collides with both posts** and with the lid
+rib through them. It has to end near X 21.4.

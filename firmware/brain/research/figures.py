@@ -1,4 +1,4 @@
-"""Figures for docs/DETECTION-RESEARCH.md -> docs/research/*.png
+"""Detector comparison figures -> figures/*.png
   python figures.py [--cache file.npz]"""
 import os, sys, argparse
 import numpy as np
@@ -8,7 +8,7 @@ from matplotlib.colors import LinearSegmentedColormap
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gelog, evaluate as E, detectors as D
 H = gelog.hms
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../docs/research")
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "figures")
 BLUE, ORANGE, INK, MUTED, GRID = "#2a78d6", "#eb6834", "#222222", "#6b6b66", "#e4e3de"
 SEQ = LinearSegmentedColormap.from_list("seq", ["#ffffff", "#cde2fb", "#86b6ef", "#3987e5", "#1c5cab", "#0d366b"])
 plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor": INK, "xtick.color": MUTED,

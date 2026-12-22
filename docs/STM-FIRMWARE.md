@@ -1,12 +1,11 @@
-# STM32 (U300) firmware: what the code does
+# Wayzn's motor controller firmware (STM32)
 
-Firmware version 480 (`1E0v`), read from the STM32F051's flash over SWD
-(`tools/swd-dump/`) and decompiled with Ghidra 12 headless (`tools/ghidra/`). The
-dump and the decompile are Wayzn's code and are not published here. The addresses
-below are in that image. **Verified live** = checked against a real board over the
-STM+IMP header; everything else is read from the code.
+What the firmware on Wayzn's STM32F051 (U300) does: version 480 (`1E0v`), read from its flash and decompiled. Items marked
+*verified* were also checked on a running board. The protocol on the wire is in [STM-PROTOCOL.md](STM-PROTOCOL.md).
 
-Companion to [STM-PROTOCOL.md](STM-PROTOCOL.md), which covers the protocol on the wire.
+The dump and the decompile are Wayzn's code and are not published. To read your own board (its flash is not
+read-protected), use [tools/swd-dump](../tools/swd-dump/), which only reads, and [tools/ghidra](../tools/ghidra/). The
+addresses below are in that image.
 
 ## Layout
 
@@ -18,7 +17,7 @@ Companion to [STM-PROTOCOL.md](STM-PROTOCOL.md), which covers the protocol on th
   `frame` `overrun`). Nothing in image 1 calls it. The F0 has no VTOR, so it can't run
   from there: it is unused.
 
-## UARTs (verified live)
+## UARTs (verified)
 
 | UART | Pins | 115200 8N1 | Used for |
 |---|---|---|---|
@@ -32,12 +31,12 @@ The shell reads **both** UARTs. Output of some commands goes only to USART2 (mar
 - Polls both UARTs, the encoder, the button and the shell continuously.
 - **Control step every 10 ms** (0x08003B9C).
 - **Status line every 1.5 s if the shell received a line in the last 25 s, otherwise
-  every 10 s.** Verified live: the STM drops to 10 s about 25 s after boot when nothing talks
+  every 10 s.** Verified: the STM drops to 10 s about 25 s after boot when nothing talks
   to it, and returns to 1.5 s as soon as a line arrives. A host that sends anything at
   least every 25 s keeps the 1.5 s rate.
 - At boot: DRV8828 current limit 1030 mA, fast decay, state 0 → 4 (see "Motor driver" below).
 
-## Motor driver (read from the code, 2026-11-24)
+## Motor driver
 
 The motor init (0x080028E8) and the `limit`, `c`, `vsense`, `decay`, `go`, `reset_motor`, `sleep_motor` handlers
 (command table at 0x08007330) give the DRV8828 hookup and every scale factor:
@@ -57,12 +56,10 @@ The motor init (0x080028E8) and the `limit`, `c`, `vsense`, `decay`, `go`, `rese
   only call besides the shell is the init: **1030 mA** (DAC 34 %, code 7 ≈ 1027 mA). Nothing changes it per
   move: the profile-based limit is a firmware threshold on the measured current, not the chopping limit.
 - **Motor current (`c`, and `H` in move summaries):** ADC counts × 3300 / 4096 = mV, then mV × 1000 / 1100 =
-  **mA**. So the sense chain (R2 → U8 → PA1) is **1.1 V per amp**. `c` replies (~451 while pushing) match the
-  `H` values in move summaries (0x1B8 = 440) in the same capture, so `H` and the profile values are mA: a normal
-  close ~400 mA, the firmware limit ~670 mA, the largest seen 747 mA.
+  **mA**. So the sense chain (R2 → U8 → PA1) is **1.1 V per amp**. `H` and
+  the profile values are mA too: a normal close takes ~400 mA, and the firmware limit is ~670 mA.
 - **Supply voltage (`vsense`):** ADC mV × 7 = mV of the 12 V rail (R101/R102 divide by 7).
 - **Speed (`go`):** −100..100 % duty; the sign sets PHASE.
-
 
 ## Shell (0x080024C0)
 
@@ -90,7 +87,7 @@ controller offset 0x9F0. The 10 ms control step acts on it, then clears it.
 | `mreset` | `[0\|1]` | | **direct** | no arg: toggles PA5; with arg: writes PA5 (motor-driver pin) | |
 | `go` | `<speed>` | | **YES, direct** | raw motor speed | |
 | `c` | | | no | motor current | decimal, `28` idle (verified) |
-| `limit` | `<n>` | | no | stored and passed to the motor-driver setup (`FUN_080027fc`, clamped to 3022; 1030 at boot). **No measurable effect on motor current:** with `limit 400`, open peaks stayed at ~705-775 and close peaks at ~440-625, the same as at 1030 (alternating test, 3 cycles each) | |
+| `limit` | `<n>` | | no | stored and passed to the motor-driver setup (`FUN_080027fc`, clamped to 3022; 1030 at boot). **No measurable effect on motor current** between 400 and 1030 (verified) | |
 | `zero` | `<pos> <state>` | | **can** | sets **zerod = 1**, state = `<state>`. Resting state: sets position to `<pos>`. If `<state>` is 12/13 (opening/closing) or 26–28 (disengage/engage moves), stores a *pending* restore instead | |
 | `decay` | `[slow\|fast\|mixed]` | | indirect | DRV8828 decay mode | |
 | `p` `v` `a` | `[n]` | | **YES** | target position / velocity / acceleration | value |
@@ -163,7 +160,7 @@ From the jump table at 0x08003D78 (40 entries) and the command code:
 | 1D | disengaged, resting |
 | 1E | engaged without moving (already closed) |
 | 25, 26 | obstruction (safe-to-close false) reversal |
-| 27 | **open failed near closed**: idle. Set by the opening handler (0x080040F8) when the move ends in a stall or overcurrent while the door is still near closed. Verified live (an open that stalls at the start) |
+| 27 | **open failed near closed**: idle. Set by the opening handler (0x080040F8) when the move ends in a stall or overcurrent while the door is still near closed. Verified |
 
 Opening handler (state C), on the motion monitor's result (0x9F4: 1 overcurrent, 2 stall,
 3 target reached):
@@ -202,7 +199,18 @@ The debouncer reports event codes. Which press length gives which code isn't tra
 - **Event 6: wipes both profile tables, zerod = 0, prints `~`.** This is a factory reset of
   the calibration. The brain must treat position as unknown and re-run `auto_zero`.
 
-## Bring-up sequence (verified live, no motion)
+## Behaviour a host must handle (verified)
+
+- **Everything is lost on a restart:** position, profile and settings. The host sends them again after every `@@`.
+- **It doesn't always start after a power cut.** A reset pulse on NRST starts it.
+- **During `auto_zero`, send nothing.** Any command is taken as reaching the end stop, which gives a wrong zero.
+- **`auto_zero` can hang or restart the STM at the closed end,** still pushing or after a brownout. Reset it if it has
+  been still there for 5 s.
+- **Send `set_obstruction` only while closing.** During an open it makes the door drive fully open.
+- **After a reversal it waits in state 7** for as long as the obstruction is set, then recloses by itself on
+  `clear_obstruction`.
+
+## Setup sequence (verified, no motion)
 
 ```
 \n                                  (flush any glitch byte)

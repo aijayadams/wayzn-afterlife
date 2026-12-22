@@ -7,7 +7,7 @@
 // the background learned at boot, occupied for 3+ minutes, the calibration blocked.
 //
 // A dog or a person warms a patch: 1-6 pixels for a dog, ~10 for a person at the door
-// (docs/DETECTION-RESEARCH.md). Drift warms the whole field. This watch keeps its own reference:
+// (docs/DETECTION.md). Drift warms the whole field. This watch keeps its own reference:
 // the smoothed scene as it was the last time the doorway read clear (frozen while occupied, so it
 // doesn't depend on how the detector learns). While occupied, the test is the low quartile of
 // the smoothed rise over that reference: >= kQ means at least 3/4 of the pixels (48 of 64) have

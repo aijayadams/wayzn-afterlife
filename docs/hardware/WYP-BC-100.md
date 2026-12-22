@@ -1,8 +1,10 @@
-# Main board: Wayzn WYP-BC-100 Rev 2.6
+# Wayzn's control board: WYP-BC-100 Rev 2.6
 
-From an in-service unit, in the enclosure and on the bench. Tags:
-**marking** = read off the part or silkscreen, **inferred** = guess,
-**verified** = measured.
+The board as sold. An Electric Imp module (the imp) connects to Wayzn's cloud and decides when the door moves; an STM32
+runs the motor. Tags: **verified** = measured, **marking** = read off the part or silkscreen, **inferred** = a guess.
+
+Also: [STM32 pin map](STM32-PINMAP.md) · [thermal sensor board](ir-sensor-board.md) · [dimensions](WYP-BC-100-MECHANICAL.md) ·
+[STM32 firmware](../STM-FIRMWARE.md) · [protocol](../STM-PROTOCOL.md)
 
 ## Block diagram
 
@@ -26,13 +28,23 @@ The imp owns the I2C bus (Grid-EYE and accelerometer); the STM32 owns the motor,
 encoder and the button (verified). The power path and the second rail are **inferred**.
 Pin details: [STM32-PINMAP.md](STM32-PINMAP.md).
 
+## Buses
+
+| Bus | Where | Between | Notes |
+|---|---|---|---|
+| USART1 | STM+IMP header (STM32 PA9 TX, PA10 RX) | imp and STM32 | 115200 8N1, 3.3 V text. The way to drive the door |
+| USART2 | JP300 pads 3 and 5 (PA2, PA3) | STM32 debug console | The same shell; some replies only appear here |
+| I2C | J2, TP1 (SCL), TP2 (SDA) | imp, thermal sensor (0x69), accelerometer (0x0F) | About 100 kHz, pull-ups on the board. Not on the STM32 |
+| SWD | JP300 pads 1 (SWDIO), 6 (SWCLK), 2 (VDD) | STM32 | Not read-protected (RDP level 0) |
+| Encoder | J5 (PA6, PA7) | motor and STM32 | About 767 counts per inch, 13,500-13,600 over the full travel |
+
 ## Parts
 
 | Ref | Part | Tag | Notes |
 |---|---|---|---|
 | U200 | Electric Imp **imp004m**, Murata "Type 1MD" module (FCC ID VPYLB1MD, IC 7720C-LB1MDIMP004) | marking | Wi-Fi + BLE (BLE used for BlinkUp pairing) plus the MCU that runs impOS and Wayzn's Squirrel code. Only runs code pushed from the impCloud account the device is assigned to, so it can't be reprogrammed without that account. The ESP32 brain holds it in reset |
 | U210 | Adesto **AT25SF161B** 16 Mbit SPI NOR flash, SOIC-8 | marking | imp004m needs external SPI flash: impOS, the cached app and settings. Probably encrypted (inferred). Not dumped |
-| U300 | ST **STM32F051K8T6**, LQFP32, Cortex-M0, 64 KB flash / 8 KB RAM | marking | The "motor controller" (`STM_V` in cloud state). Its firmware is updated over the air via the Imp (`STM_App_on_WSPD`) |
+| U300 | ST **STM32F051K8T6**, LQFP32, Cortex-M0, 64 KB flash / 8 KB RAM | marking | The "motor controller". Its firmware is updated over the air via the Imp (`STM_App_on_WSPD`) |
 | JP300 "STM" | Tag-Connect footprint (TC2030-style, 6 pads + locating holes) | verified | SWD (SWDIO, SWCLK), VDD and USART2 (the STM's debug console) for U300; pad map in [STM32-PINMAP.md](STM32-PINMAP.md) |
 | U1 | TI **DRV8828** (HTSSOP-28) | marking | **One** H-bridge with current regulation, intended for one stepper phase or a brushed DC motor. J6 has only two pins: the motor is a **brushed DC gear motor with a quadrature encoder** on J5, not a stepper |
 | J6 | Motor: **OUT_A (pin nearer the button), OUT_B** | marking | 2-pin, side entry, **JST VH** (3.93–3.96 mm pitch measured on a 1200 dpi scan) |
@@ -56,11 +68,6 @@ Pin details: [STM32-PINMAP.md](STM32-PINMAP.md).
 | Button (by J6, under black tape, orange actuator, white cap) | Through-hole tactile switch | marking | The physical door button (`ButtonOperation`), read by the STM32 |
 | C3 | 100 µF electrolytic | marking | Bulk capacitance on the motor rail |
 
-## Not yet measured
+## Not known
 
-- Rail voltages (buck output, U301 output).
-- J105 and TP3/5/7/8 destinations.
-- Motor nameplate, winding resistance, encoder lines per revolution.
-- Connector families and pitch for J5, J6, J7 and J2.
-
-Board geometry (outline, holes, every connector and the button, from 1200 dpi scans): [WYP-BC-100-MECHANICAL.md](WYP-BC-100-MECHANICAL.md).
+Rail voltages other than 3.3 V, where J105's signal pins and TP3/5/7/8 go, and the motor's ratings.

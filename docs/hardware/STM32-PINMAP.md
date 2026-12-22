@@ -1,8 +1,7 @@
-# U300 STM32F051K8T6 pin map (continuity, bench, unpowered)
+# Wayzn's STM32 pin map (U300, STM32F051K8T6)
 
-Measured by continuity from each STM32 pin. Pin numbers follow the
-LQFP32 datasheet (pin 1 at the dot, counter-clockwise). JP300 pad numbers are
-**this repo's labels** (see below), not Tag-Connect's numbering.
+Measured by continuity on an unpowered board; driver roles are read from the firmware. Pin numbers follow the LQFP32
+datasheet (pin 1 at the dot, counter-clockwise). JP300 pad numbers are this repo's own, not Tag-Connect's.
 
 JP300 labels as seen from the component side (2 columns × 3 rows):
 
@@ -17,10 +16,10 @@ JP300 labels as seen from the component side (2 columns × 3 rows):
 | 1 | VDD | JP300-2 | JP300 supplies Vtarget | verified |
 | 2 | PF0 | not probed | | |
 | 3 | PF1 | not probed | | |
-| 4 | NRST | SW300 (EXP RST) top pad, 0.2 Ω. (Not J105-8: that is 3V3) | ESP32 reset tap = SW300 top pad (open-drain, pull low). Other routes (4-pad row, TPs) not yet checked | verified |
+| 4 | NRST | SW300 (EXP RST) top pad, 0.2 Ω. (Not J105-8: that is 3V3) | ESP32 reset tap = SW300 top pad (open-drain, pull low). | verified |
 | 5 | VDDA | not probed | | |
-| 6 | PA0 (ADC0) | R101, R102 | Divider: probably 12 V sense (`v` status field?) | inferred |
-| 7 | PA1 (ADC1) | C308 | Filtered analog input: probably motor current (`H` effort?) | inferred |
+| 6 | PA0 (ADC0) | R101, R102 | 12 V sense, divided by 7 (`vsense`) | read from code |
+| 7 | PA1 (ADC1) | C308 | Motor current, 1.1 V/A (`H`, `c`) | read from code |
 | 8 | PA2 (USART2_TX) | JP300-3 | USART2, the STM's debug console ([STM-FIRMWARE.md](../STM-FIRMWARE.md)) | verified |
 | 9 | PA3 (USART2_RX) | JP300-5 | (as above) | verified |
 | 10, 11 | PA4, PA5 | U1 DRV8828 | PA4 = DECAY (tri-level), PA5 = nRESET (roles read from the firmware) | verified (continuity); roles read from code |
@@ -44,9 +43,9 @@ JP300 carries SWD (1, 6), VDD (2) and USART2 (3, 5, the debug console); 4 is pro
 
 | Net | Connects to | Notes | Conf. |
 |---|---|---|---|
-| J2 SCL / DATA (Grid-EYE I2C) | TP1 / TP2 only. **No STM32 pin**, and nothing else visible | So the bus goes under the imp module (its pads are underneath): **the imp owns the Grid-EYE**. With the imp held in reset, the ESP32 can be the I2C master via TP1/TP2. Both read 4.5 kΩ to 3V3 (unpowered), so the pull-ups are probably 4.7 kΩ on the main board; the ESP32 needs no pull-ups of its own | verified |
+| J2 SCL / DATA (Grid-EYE I2C) | TP1 / TP2 only. **No STM32 pin**, and nothing else visible | The imp is the bus master. With it held in reset, an ESP32 can take over at TP1/TP2. The board has the pull-ups (about 4.7 kΩ) | verified |
 | GND | J105-4 (0 Ω to GND; ~1 kΩ to 3V3, the same rail load as 3V3→GND) | | verified |
-| IMP_RST (SW1, non-ground pair) | Runs straight under U200 (imp004m); not on J105 or the E/L/R/S TPs | To hold the imp in reset: bridge SW1's top-right pad to its bottom-left pad (see the README wiring table), or hold SW1 pressed | verified (not on headers) |
+| IMP_RST (SW1, non-ground pair) | Runs straight under U200 (imp004m); not on J105 or the E/L/R/S TPs | To hold the imp in reset: bridge SW1's top-right pad to its bottom-left pad ([wiring](../ADD-ON.md#wiring-the-esp32)), or hold SW1 pressed | verified (not on headers) |
 | J105 → GND, unpowered (readings drift as the caps charge) | 1: 100 kΩ, 2: 1.5 MΩ, 3: 100 kΩ, 4: 0, 5: 2 MΩ, 6: 2 MΩ, 7: 100 kΩ, 8: 100 kΩ | Signal pins; roles unknown | verified (raw) |
 | 3V3 | J105-8 (0.2 Ω) | | verified |
-| Motor current sense | R2 (large shunt, marked "10C") → U8 ("BJ50", probably a current-sense amplifier) → C308 → PA1 (pin 7) | The STM measures motor current: the basis of `H` (effort) and effort obstruction | inferred |
+| Motor current sense | R2 (large shunt, marked "10C") → U8 ("BJ50", probably a current-sense amplifier) → C308 → PA1 (pin 7) | The basis of `H` and of the force limit | inferred (parts); scale read from code |

@@ -9,7 +9,7 @@
 //   POST /api/auto     body {"on":true|false} -> Grid-EYE auto-open on or off (saved)
 //   POST /api/settings body: any subset of the "settings" object in /api/status -> all or nothing
 //   POST /api/claim    -> {"ok":true,"token":"..."} (no auth): open while the door is unclaimed, or 2 min after a
-//                         5 s BOOT hold; else 403 (docs/SETUP-DESIGN.md)
+//                         5 s BOOT hold; else 403 (docs/API.md)
 //   GET  /             -> the setup page on the setup network; elsewhere a small page that can claim the door
 // Every other request needs `Authorization: Bearer <the door's token>`; an unclaimed door answers 401 with
 // "not claimed". LAN only, plain HTTP. mDNS: _wayzn-brain._tcp and _wayzn._tcp (TXT model, claimed) on port 80.
@@ -284,7 +284,7 @@ static void begin() {
   });
   web->begin();
   MDNS.addService("wayzn-brain", "tcp", 80);
-  MDNS.addService("wayzn", "tcp", 80);  // the integration's discovery (docs/SETUP-DESIGN.md)
+  MDNS.addService("wayzn", "tcp", 80);  // the integration's discovery (docs/API.md)
   MDNS.addServiceTxt("wayzn", "tcp", "model", "addon");
   updateTxt();
 }
