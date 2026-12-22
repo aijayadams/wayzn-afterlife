@@ -120,15 +120,14 @@ static void synthetic() {
     for (int k = 0; k < 30; k++) { noisy(f, 17.0f); f[34] += 3; r = d.update(f, true); }
     CHECK(!r.present && r.occupied);
   }
-  // 7. A dog lying still for 5 min stays occupied (warm pixels learn at ~8 min; +1.0 C is over
-  //    res_max, so the residue rule never releases it).
+  // 7. A dog lying still for 3 min stays occupied (+1.0 C is over res_max, so only res_long can release it).
   {
     ge2::Detector d; ge2::Result r;
     for (int k = 0; k < 300; k++) { noisy(f, 17.0f); d.update(f, true); }
     int occ = 0;
-    for (int k = 0; k < 3000; k++) { noisy(f, 17.0f); f[32] += 1.0f; f[33] += 1.0f; r = d.update(f, true); occ += r.occupied; }
-    CHECK(occ >= 2990);
-    printf("  dog lying still 5 min (constant +1.0 C, 2 px): occupied %d of 3000 frames\n", occ);
+    for (int k = 0; k < 1800; k++) { noisy(f, 17.0f); f[32] += 1.0f; f[33] += 1.0f; r = d.update(f, true); occ += r.occupied; }
+    CHECK(occ >= 1790);
+    printf("  dog lying still 3 min (constant +1.0 C, 2 px): occupied %d of 1800 frames\n", occ);
   }
   // 8. Reboot while open (a false obstruction seen on the door). The open-door scene (column
   //    cooled 1 C) is all the detector has seen; then the door closes and the scene warms back over
@@ -215,7 +214,8 @@ static void synthetic() {
     printf("  threshold +0.7 C after the dog left: occupied cleared after %d frames (limit %d); dog arriving on it caught after %d frames\n", k_clear, limit, k_occ);
   }
   // 12. A faint dog (+0.7 C, 1 px) that holds perfectly still is kept for res_frames - 2 s; a
-  //     hot one (+1.2 C) that holds still is kept for 5 min regardless (as test 7).
+  //     hot one (+1.2 C) that holds still is kept for 3 min (the longest a recorded dog kept still is ~65 s),
+  //     then let go: a view that changed for good looks the same. A dog that moves again counts at once.
   {
     ge2::Detector d; ge2::Result r; int n = d.p.res_frames - 20; int occ = 0;
     for (int k = 0; k < 600; k++) { noisy(f, 17.0f); d.update(f, true); }
@@ -223,25 +223,31 @@ static void synthetic() {
     CHECK(occ >= n - 20);  // ~1 s onset latency for a faint pixel
     ge2::Detector d2; int occ2 = 0;
     for (int k = 0; k < 600; k++) { noisy(f, 17.0f); d2.update(f, true); }
-    for (int k = 0; k < 3000; k++) { noisy(f, 17.0f); f[26] += 1.2f; r = d2.update(f, false); occ2 += r.occupied; }
-    CHECK(occ2 >= 2990);
-    printf("  faint still dog kept %d of %d frames; hot still dog kept %d of 3000 frames\n", occ, n, occ2);
+    for (int k = 0; k < 1800; k++) { noisy(f, 17.0f); f[26] += 1.2f; r = d2.update(f, false); occ2 += r.occupied; }
+    CHECK(occ2 >= 1790);
+    for (int k = 0; k < 900; k++) { noisy(f, 17.0f); f[26] += 1.2f; r = d2.update(f, false); }
+    CHECK(!r.occupied);
+    int again = -1;
+    for (int k = 0; k < 50 && again < 0; k++) { noisy(f, 17.0f); f[26] += 1.2f; f[27] += 1.2f; r = d2.update(f, false); if (r.occupied) again = k; }
+    CHECK(again >= 0 && again <= 10);
+    printf("  faint still dog kept %d of %d frames; hot still dog kept %d of %d frames, then let go; moving again: %d frames\n", occ, n, occ2,
+           1800, again);
   }
-  // 14. A moderately warm dog (+0.85 / +0.9 C, 1 px) lying perfectly still for 5 min is never released:
+  // 14. A moderately warm dog (+0.85 / +0.9 C, 1 px) lying perfectly still is not released in the first 3 min:
   //     its fast value's noise may never cross res_max (1.1), but its 5 s trend sits above
   //     res_max_trend (0.8). 20 trials each; every trial must stay occupied after onset.
   {
     const float levels[2] = {0.85f, 0.9f};
     for (float lv : levels) {
-      int released = 0, worst_occ = 3000;
+      int released = 0, worst_occ = 1750;
       for (int t = 0; t < 20; t++) {
         ge2::Detector d; ge2::Result r; int occ = 0;
         for (int k = 0; k < 600; k++) { noisy(f, 17.0f); d.update(f, true); }
-        for (int k = 0; k < 3000; k++) { noisy(f, 17.0f); f[26] += lv; r = d.update(f, false); occ += r.occupied; if (r.residue) { released++; break; } }
+        for (int k = 0; k < 1750; k++) { noisy(f, 17.0f); f[26] += lv; r = d.update(f, false); occ += r.occupied; if (r.residue) { released++; break; } }
         if (occ < worst_occ) worst_occ = occ;
       }
       CHECK(released == 0);
-      printf("  steady still dog +%.2f C for 5 min: released in %d of 20 trials (worst kept %d frames)\n", lv, released, worst_occ);
+      printf("  steady still dog +%.2f C for just under 3 min: released in %d of 20 trials (worst kept %d frames)\n", lv, released, worst_occ);
     }
   }
   // 13. A dog arriving on a pixel already released as residue is caught as fast as on a clean one.

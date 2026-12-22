@@ -47,7 +47,8 @@ let go.
 <img src="left-behind-heat.svg#gh-light-mode-only" alt="Two charts of one pixel's warmth over time. Left, the dog has gone: a faint warm patch stays just above the occupied level, unchanged for 90 s, then is let go and counts for nothing; when a dog steps back onto the spot the warmth jumps above the body level and it is occupied at once. Right, a dog lying perfectly still: its warmth reached the body level, so it is never let go however still it lies.">
 <img src="left-behind-heat-dark.svg#gh-dark-mode-only" alt="Two charts of one pixel's warmth over time. Left, the dog has gone: a faint warm patch stays just above the occupied level, unchanged for 90 s, then is let go and counts for nothing; when a dog steps back onto the spot the warmth jumps above the body level and it is occupied at once. Right, a dog lying perfectly still: its warmth reached the body level, so it is never let go however still it lies.">
 
-- A pixel that ever read 1.1 °C or more is a body and is never let go this way.
+- A pixel that ever read 1.1 °C or more was a body, so it is kept for longer: **3 to 4 minutes** without any change. After
+  that it is let go too, because the view itself can change for good (a curtain moved, a sunny patch).
 - Any new warming starts the 90 s again, and a dog stepping onto a released spot counts within about 0.3 s.
 - 90 s is the shortest time tested that loses no recorded dog frames; 60 s loses 45 of 5,997. The longest a recorded dog
   sat without any new warming was about 65 s.
@@ -76,10 +77,14 @@ On 21 recordings from one door (42,000 frames), labelled from a camera:
 ## Limits
 
 - **People and distant warmth can open the door.** Nothing tells a person from a dog yet.
-- **A heater or sun patch** can hold the door open for several minutes, until it is learned.
+- **A heater, a sun patch or a moved curtain** can hold the door open for 3 to 4 minutes, until it is let go. One that keeps
+  getting warmer holds it for longer.
+- **A dog that lies perfectly still in the doorway for more than 3 minutes** can be let go. A close then stops only when
+  the panel touches it. The longest any recorded dog kept still is about 65 s.
 - **A faint dog that holds perfectly still for 90 s** can be let go. None of the recordings contains one.
-- **Near closed, after a long cold open,** the returning panel can read as occupied for a moment. That only keeps the door
-  open.
+- **Near closed, after a cold open,** the returning panel is warmer than the view it covers. In the last 20 % of a close (a
+  gap of under 4 cm) the Board swap allows for up to 0.3 °C of that. On 111 recorded closes it turned back there 4 times
+  instead of 20. After a very cold open it can still happen, which only keeps the door open.
 - **On a warm day** a dog stands out less. All recordings were made below 18 °C.
 
 ## Testing and tuning
