@@ -22,7 +22,7 @@ use esp_hal::{
 };
 
 /// The report's size in flash, at the start of the `spiffs` partition (which nothing else uses).
-const SIZE: u32 = 2 * 4096;
+pub const SIZE: u32 = 2 * 4096;
 const LINE: usize = 200;
 
 struct Report {
@@ -88,6 +88,12 @@ pub fn begin(flash: FLASH<'static>) {
     let given_up = ota.set_current_ota_state(OtaImageState::Invalid);
     critical_section::with(|cs| REPORT.replace(cs, Some(Report { flash, at, end: at + SIZE })));
     crate::say!("image state was {state:?}, given up: {given_up:?}");
+}
+
+/// Lends the flash out, after [`begin`].
+#[allow(dead_code, reason = "not every check reads flash")]
+pub fn with_flash<T>(f: impl FnOnce(&mut Flash<'static, esp_hal::Blocking>) -> T) -> T {
+    critical_section::with(|cs| f(&mut REPORT.borrow_ref_mut(cs).as_mut().unwrap().flash))
 }
 
 /// RC_SLOW, which drives the RTC watchdog: about 136 kHz.
