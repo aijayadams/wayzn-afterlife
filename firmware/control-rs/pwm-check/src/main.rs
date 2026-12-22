@@ -1,30 +1,45 @@
 //! Checks the PWM for the motor on a Board swap board, reading the pin back with the chip itself.
 //!
-//! The motor driver stays asleep the whole time (nSLEEP low), so its outputs are off whatever the PWM pin does.
-//! The results go to the serial port (J1), again every 5 s.
+//! 1. The PWM alone. The motor driver stays asleep (nSLEEP low), so its outputs are off whatever the PWM pin does.
+//! 2. Only if all of that passed, and only with the `load` feature: the motor driver awake, into a resistor (1 kOhm) in
+//!    place of the motor. It stops above [`MOST_MA`].
+//!
+//! Load it over the air; at the end the board restarts into the firmware it had (see `report`), whose console prints
+//! the results: `rust log`.
 
 #![no_std]
 #![no_main]
 
-use esp_backtrace as _;
+mod report;
+
 use esp_hal::{
+    analog::adc::{Adc, AdcCalCurve, AdcConfig, AdcPin, Attenuation},
     delay::Delay,
-    gpio::{Flex, Input, Level, Output, OutputConfig},
+    gpio::{Flex, Input, InputConfig, Level, Output, OutputConfig},
     ledc::{
         channel::Channel,
         timer::{self, Timer},
     },
     main,
     pcnt::{channel::EdgeMode, unit::Unit},
+    peripherals::{ADC1, GPIO1, GPIO6},
+    rtc_cntl::{Rtc, RwdtStage},
     time::{Duration, Rate},
 };
-use log::{error, info};
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
 /// As the C++ firmware drives the motor.
 const FREQUENCY: Rate = Rate::from_khz(20);
 const BITS: u8 = 10;
+/// Far more than a 1 kOhm resistor takes (12 mA at 12 V), far less than a motor.
+const MOST_MA: i32 = 60;
+
+/// The motor driver asleep, whoever has the pin.
+fn driver_asleep() {
+    // SAFETY: only turns the pin low; nothing uses it after a call from the panic handler.
+    let _ = Output::new(unsafe { esp_hal::peripherals::GPIO8::steal() }, Level::Low, OutputConfig::default());
+}
 
 struct Bench<'d> {
     pin: Input<'d>,
@@ -36,9 +51,9 @@ struct Bench<'d> {
 impl Bench<'_> {
     fn check(&mut self, ok: bool, what: core::fmt::Arguments) {
         if ok {
-            info!("ok    {what}");
+            say!("ok    {what}");
         } else {
-            error!("FAIL  {what}");
+            say!("FAIL  {what}");
             self.failed += 1;
         }
     }
@@ -75,14 +90,88 @@ impl Bench<'_> {
     }
 }
 
+type Calibrated<'d> = AdcCalCurve<ADC1<'d>>;
+
+struct Meter<'d> {
+    adc: Adc<'d, ADC1<'d>, esp_hal::Blocking>,
+    supply: AdcPin<GPIO1<'d>, ADC1<'d>, Calibrated<'d>>,
+    current: AdcPin<GPIO6<'d>, ADC1<'d>, Calibrated<'d>>,
+}
+
+impl Meter<'_> {
+    /// The 12 V supply, through a divider by 11.
+    fn supply_mv(&mut self) -> u32 {
+        (0..64).map(|_| nb::block!(self.adc.read_oneshot(&mut self.supply)).unwrap() as u32 * 11).sum::<u32>() / 64
+    }
+
+    /// The motor driver's current output, 3 mV per mA.
+    fn current_mv(&mut self) -> i32 {
+        nb::block!(self.adc.read_oneshot(&mut self.current)).unwrap() as i32
+    }
+}
+
+/// Drives the resistor both ways at a few duties.
+fn load(
+    b: &mut Bench,
+    motor: &Channel,
+    meter: &mut Meter,
+    nsleep: &mut Output,
+    direction: &mut Output,
+    nfault: &Input,
+) {
+    let supply = meter.supply_mv();
+    let zero_uv = (0..1024).map(|_| meter.current_mv()).sum::<i32>() * 1000 / 1024;
+    b.check(supply > 9000, format_args!("supply {supply} mV, current reading at rest {zero_uv} uV"));
+    if supply <= 9000 {
+        return;
+    }
+    for level in [Level::Low, Level::High] {
+        direction.set_level(level);
+        motor.set_duty(0).unwrap();
+        nsleep.set_high();
+        b.delay.delay_millis(2);
+        for duty in [0, 256, 512, 768, 1024] {
+            motor.set_duty(duty).unwrap();
+            b.delay.delay_millis(5);
+            let (mut sum, mut most, mut over) = (0, 0, 0);
+            const SAMPLES: i32 = 4000;
+            for i in 0..SAMPLES {
+                let mv = meter.current_mv();
+                sum += mv;
+                most = most.max(mv);
+                over = if mv > MOST_MA * 3 { over + 1 } else { 0 };
+                if over >= 4 || nfault.is_low() {
+                    nsleep.set_low();
+                    motor.set_duty(0).unwrap();
+                    let why = if over >= 4 { "too much current" } else { "driver fault" };
+                    b.check(false, format_args!("{level:?} duty {duty}: stopped, {why}, {mv} mV after {i} readings"));
+                    return;
+                }
+            }
+            let ua = (sum * 10 / (SAMPLES / 100) - zero_uv) / 3;
+            let want = supply as i32 * duty as i32 / 1024;
+            let ok = (ua - want).abs() < 2500;
+            b.check(ok, format_args!("{level:?} duty {duty}/1024: {ua} uA, expected {want} uA, highest {most} mV"));
+        }
+        motor.set_duty(0).unwrap();
+        nsleep.set_low();
+        b.delay.delay_millis(20);
+    }
+}
+
 #[main]
 fn main() -> ! {
     // First of all: the motor driver asleep.
     let p = esp_hal::init(esp_hal::Config::default());
-    let _nsleep = Output::new(p.GPIO8, Level::Low, OutputConfig::default());
-    let _direction = Output::new(p.GPIO9, Level::Low, OutputConfig::default());
+    let mut nsleep = Output::new(p.GPIO8, Level::Low, OutputConfig::default());
+    let mut direction = Output::new(p.GPIO9, Level::Low, OutputConfig::default());
+    // A run takes about 10 s. Whatever hangs, the board restarts.
+    let mut rtc = Rtc::new(p.RTC_TIMER);
+    rtc.rwdt.set_timeout(RwdtStage::Stage0, Duration::from_secs(60));
+    rtc.rwdt.enable();
     esp_log::init_uart!(p);
-    info!("PWM check, motor driver asleep");
+    report::begin(p.FLASH);
+    say!("PWM check {}, motor driver asleep", option_env!("CHECK_ID").unwrap_or("dev"));
 
     let mut pin = Flex::new(p.GPIO10);
     pin.set_low();
@@ -130,16 +219,24 @@ fn main() -> ! {
     let half = b.high_permille();
     b.delay.delay_millis(200);
     b.check(!motor.is_duty_fade_running(), format_args!("a 200 ms fade has ended"));
-    info!("      about halfway through it: high {half}/1000");
+    say!("      about halfway through it: high {half}/1000");
     b.expect("after the fade", max, max);
     motor.set_duty(0).unwrap();
     b.expect("off", 0, max);
 
-    loop {
-        match b.failed {
-            0 => info!("PWM CHECK PASSED"),
-            n => error!("PWM CHECK: {n} FAILED"),
-        }
-        b.delay.delay_millis(5000);
+    if b.failed == 0 && cfg!(feature = "load") {
+        let mut config = AdcConfig::new();
+        let supply = config.enable_pin_with_cal(p.GPIO1, Attenuation::_11dB).unwrap();
+        let current = config.enable_pin_with_cal(p.GPIO6, Attenuation::_11dB).unwrap();
+        let mut meter = Meter { adc: Adc::new(p.ADC1, config).unwrap(), supply, current };
+        let nfault = Input::new(p.GPIO7, InputConfig::default());
+        load(&mut b, &motor, &mut meter, &mut nsleep, &mut direction, &nfault);
     }
+    nsleep.set_low();
+
+    match b.failed {
+        0 => say!("PASSED"),
+        n => say!("{n} FAILED"),
+    }
+    esp_hal::system::software_reset()
 }
