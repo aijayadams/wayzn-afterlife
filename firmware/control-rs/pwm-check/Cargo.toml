@@ -4,7 +4,17 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 publish = false
-description = "Checks the ESP32-C5's PWM on the Board swap board, with the motor driver asleep"
+description = "Checks a Board swap board from Rust, with the motor driver asleep"
+
+# The PWM for the motor.
+[[bin]]
+name = "pwm-check"
+path = "src/main.rs"
+
+# Everything else that needs no motor.
+[[bin]]
+name = "board-check"
+path = "src/board.rs"
 
 # esp-hal has no released PWM for the ESP32-C5 yet: this needs a checkout with it next to this repository.
 [dependencies]

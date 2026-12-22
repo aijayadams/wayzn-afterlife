@@ -35,12 +35,6 @@ const BITS: u8 = 10;
 /// Far more than a 1 kOhm resistor takes (12 mA at 12 V), far less than a motor.
 const MOST_MA: i32 = 60;
 
-/// The motor driver asleep, whoever has the pin.
-fn driver_asleep() {
-    // SAFETY: only turns the pin low; nothing uses it after a call from the panic handler.
-    let _ = Output::new(unsafe { esp_hal::peripherals::GPIO8::steal() }, Level::Low, OutputConfig::default());
-}
-
 struct Bench<'d> {
     pin: Input<'d>,
     edges: Unit<'d>,

@@ -16,7 +16,8 @@ use esp_bootloader_esp_idf::{
 };
 use esp_hal::{
     flash::{Config, Flash},
-    peripherals::{FLASH, LP_WDT},
+    gpio::{Level, Output, OutputConfig},
+    peripherals::{FLASH, GPIO8, LP_WDT},
     time::Instant,
 };
 
@@ -135,9 +136,15 @@ macro_rules! say {
     ($($arg:tt)*) => { $crate::report::say(format_args!($($arg)*)) };
 }
 
+/// The motor driver asleep, whoever has the pin.
+fn driver_asleep() {
+    // SAFETY: only turns the pin low; nothing uses it after a call from the panic handler.
+    let _ = Output::new(unsafe { GPIO8::steal() }, Level::Low, OutputConfig::default());
+}
+
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo) -> ! {
-    crate::driver_asleep();
+    driver_asleep();
     crate::say!("PANIC {info}");
     restart()
 }
