@@ -1936,6 +1936,10 @@ static void command(String line) {
     }
   } else if (line == "status") {
     status();
+  } else if (line == "wifi drop") {  // for tests: a disconnect that Arduino never retries (reason 8)
+    say("wifi: leaving the network\n");
+    delay(100);
+    WiFi.disconnect();
   } else if (line == "rust log") {
     rust_log();
   } else if (line == "reboot") {
