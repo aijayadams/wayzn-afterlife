@@ -95,16 +95,18 @@ WAYZN_DOOR_KEY=<the door key> pio run -e brain-ota -t upload --upload-port wayzn
 
 You need the board ([hardware/control-board](hardware/control-board/): order it, then fit the parts the fab
 doesn't), a 3.3 V USB-serial adapter for the very first flash, a 12 V bench supply,
-[PlatformIO](https://platformio.org/install/cli) and [ESP-IDF](firmware/h2-door/README.md#build-and-flash), and
-Home Assistant or a web browser.
+and Home Assistant or a web browser. To build the firmware yourself you also need
+[PlatformIO](https://platformio.org/install/cli) and [ESP-IDF](firmware/h2-door/README.md#build-and-flash).
 
 1. **On the bench, flash the ESP32-C5 once over serial:** 12 V from the bench supply, the adapter on the board's J1
-   header, nothing else plugged in ([how](docs/CONTROL-BOARD.md#first-flash)). Everything after this goes over Wi-Fi.
+   header, nothing else plugged in ([how](docs/CONTROL-BOARD.md#first-flash)). Build it, or use the
+   [ready-made firmware](firmware/README.md#ready-made-firmware). Everything after this goes over Wi-Fi.
 2. **Still on the bench, put it on your Wi-Fi and claim it** with the [setup guide](docs/PAIRING.md) (install the
    Home Assistant integration first if you use it).
 3. **Flash the Thread radio (ESP32-H2) through the C5,** over Wi-Fi with the door's key:
    `WAYZN_DOOR_KEY=<the door key> python tools/h2-pairing/h2test.py flash build` from `firmware/h2-door`
-   ([details](firmware/h2-door/README.md#build-and-flash)).
+   ([details](firmware/h2-door/README.md#build-and-flash)), or its
+   [ready-made firmware](firmware/README.md#ready-made-firmware).
 4. **Power off, take out Wayzn's board and fit ours** with the same cables: 12 V, motor, thermal sensor, encoder.
 5. **Power the door, stand clear and teach it the door once** from the [console](firmware/control/README.md#build-and-flash):
    the ends of its travel, the closed position and the normal motor current. After that, a power cut only makes it touch

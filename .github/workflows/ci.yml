@@ -64,7 +64,8 @@ jobs:
         with:
           path: ~/.platformio
           key: pio-${{ matrix.dir }}-${{ hashFiles(format('firmware/{0}/platformio.ini', matrix.dir)) }}
-      - run: pip install platformio==6.2.1
+      - name: Install PlatformIO  # pioarduino's, which its platform needs
+        run: pip install https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.2.1.zip
       - name: Build
         run: pio run -d firmware/${{ matrix.dir }} -e ${{ matrix.dir }}
       - name: Collect
