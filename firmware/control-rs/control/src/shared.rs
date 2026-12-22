@@ -12,6 +12,7 @@ use door_logic::{
     board::{Command, Light, PanelNow, Reply},
     detector::OCC_PEAK_MAX,
     doorway::State,
+    matter::Pairing,
     status::Status,
 };
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel, signal::Signal};
@@ -35,6 +36,10 @@ pub struct Shared {
     pub occupied: f32,
     pub status: Option<Status>,
     pub light: Light,
+    /// The Thread chip's own pairing code. `None` = it hasn't said yet.
+    pub matter: Option<Pairing>,
+    /// SHA-256 of the door's key. `None` = not claimed.
+    pub key: Option<[u8; 32]>,
 }
 
 static SHARED: Mutex<RefCell<Shared>> = Mutex::new(RefCell::new(Shared {
@@ -45,6 +50,8 @@ static SHARED: Mutex<RefCell<Shared>> = Mutex::new(RefCell::new(Shared {
     occupied: OCC_PEAK_MAX,
     status: None,
     light: Light::None,
+    matter: None,
+    key: None,
 }));
 
 pub fn shared<T>(f: impl FnOnce(&mut Shared) -> T) -> T {
@@ -57,8 +64,12 @@ pub fn now_ms() -> u32 {
 
 // ---------------------------------------------------------------- requests
 
-/// As many as can ask at the same time: one per web connection.
-pub const ASKERS: usize = 6;
+/// One per web connection.
+pub const WEB_ASKERS: usize = 6;
+pub const CONSOLE_ASKER: usize = WEB_ASKERS;
+pub const MATTER_ASKER: usize = WEB_ASKERS + 1;
+/// As many as can ask at the same time.
+const ASKERS: usize = WEB_ASKERS + 2;
 
 /// Who asked. The number tells a late answer from the one to the next question.
 #[derive(Clone, Copy, PartialEq)]
@@ -96,6 +107,11 @@ pub fn answer(to: Ticket, reply: Reply) {
     REPLIES[to.asker].signal((to, reply));
 }
 
+/// Opens Matter pairing.
+pub static PAIR: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+/// The door has been claimed: updates have a new password.
+pub static NEW_KEY: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
 // ---------------------------------------------------------------- log
 
 static LOG: Channel<CriticalSectionRawMutex, String, 48> = Channel::new();
@@ -117,7 +133,31 @@ pub mod count {
     pub static ACCELERATIONS: AtomicU32 = AtomicU32::new(0);
     /// The door's loop: passes, and the longest time from one to the next, us.
     pub static PASSES: AtomicU32 = AtomicU32::new(0);
+    pub static LONGEST_WITHOUT_FLASH: AtomicU32 = AtomicU32::new(0);
     pub static LONGEST_PASS: AtomicU32 = AtomicU32::new(0);
     pub static REQUESTS: AtomicU32 = AtomicU32::new(0);
     pub static BROKEN: AtomicU32 = AtomicU32::new(0);
+}
+
+/// The network, for the light and the door.
+pub mod net {
+    use core::sync::atomic::{AtomicBool, AtomicU32};
+
+    pub static UP: AtomicBool = AtomicBool::new(false);
+    /// Since when it is up, or down: seconds from the start.
+    pub static SINCE_S: AtomicU32 = AtomicU32::new(0);
+    pub static CLAIMED: AtomicBool = AtomicBool::new(false);
+    /// An update is coming in: nothing may move.
+    pub static UPDATING: AtomicBool = AtomicBool::new(false);
+}
+
+static CONSOLE: Channel<CriticalSectionRawMutex, String, 32> = Channel::new();
+
+/// To the console, if somebody is reading.
+pub fn to_console(line: String) {
+    let _ = CONSOLE.try_send(line);
+}
+
+pub async fn next_console() -> String {
+    CONSOLE.receive().await
 }

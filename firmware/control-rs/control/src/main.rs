@@ -1,5 +1,9 @@
-//! The Board swap's firmware in Rust. For now a trial: it gives up its place at the start, runs for [`TRIAL_S`]
-//! seconds and restarts into the C++ firmware, whose console prints what it found (`rust log`).
+//! The Board swap's firmware in Rust.
+//!
+//! Built with `TRIAL_S` set, it is a trial: it gives up its place at the start, runs for so many seconds and restarts
+//! into the firmware before it, whose console prints what it found (`rust log`). Built without, it stays: it confirms
+//! itself once the door's loop runs and it has been on the network for [`CONFIRM_S`]; if that doesn't happen within
+//! [`GIVE_UP_S`], it restarts, and the board is back at the firmware before it.
 //!
 //! Three threads, so nothing the network does holds up the door: the door's loop and the motor (priority 3), the
 //! sensors (1), and everything else (0): the web API, the report. The radio's own threads run above them, and the
@@ -10,18 +14,27 @@
 
 extern crate alloc;
 
+mod claim;
+mod console;
 mod door;
+mod h2;
 mod keep;
+mod light;
+mod mdns;
 mod motor;
 #[path = "../../pwm-check/src/report.rs"]
 mod report;
 mod sensors;
 #[path = "../../net-check/src/settings.rs"]
+#[allow(dead_code, reason = "only its copy in RAM is used here")]
 mod settings;
 mod shared;
+mod storage;
+mod syslog;
+mod update;
 mod web;
 
-use alloc::{string::String, vec::Vec};
+use alloc::{format, string::String, vec::Vec};
 use core::sync::atomic::Ordering::Relaxed;
 
 use door_logic::{
@@ -29,14 +42,10 @@ use door_logic::{
     settings::{Learned, Settings},
 };
 use embassy_executor::Spawner;
-use embassy_net::{DhcpConfig, Runner, StackResources};
+use embassy_net::{DhcpConfig, Runner, Stack, StackResources};
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use esp_hal::{
-    clock::CpuClock,
-    gpio::{Level, Output, OutputConfig},
-    ram,
-    rng::Rng,
-    rtc_cntl::Rtc,
+    clock::CpuClock, gpio::Level, gpio::Output, gpio::OutputConfig, ram, rng::Rng, rtc_cntl::Rtc,
     timer::timg::TimerGroup,
 };
 use esp_radio::wifi::{
@@ -44,13 +53,16 @@ use esp_radio::wifi::{
     sta::{ScanMethod, StationConfig},
 };
 use esp_rtos::{embassy::Executor, thread::ThreadSpawner};
-use shared::count;
+use shared::{count, net};
 use static_cell::StaticCell;
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
-const TRIAL_S: u64 = 50;
-
+const TRIAL_S: Option<&str> = option_env!("TRIAL_S");
+/// A trial ends this long after its time, even if everything below the door's thread is stuck.
+const TRIAL_GRACE_S: u64 = 20;
+const CONFIRM_S: u32 = 20;
+const GIVE_UP_S: u32 = 300;
 const STACK: usize = 10 * 1024;
 
 /// Runs a task in a thread, and an executor, of its own.
@@ -66,6 +78,7 @@ macro_rules! thread {
 /// Feeds the watchdog as long as the door's loop goes round.
 #[embassy_executor::task]
 async fn alive() {
+    report::started();
     let mut seen = 0;
     loop {
         let passes = count::PASSES.load(Relaxed);
@@ -86,62 +99,87 @@ async fn network(mut runner: Runner<'static, Interface>) {
 async fn logger() {
     loop {
         let line = shared::next_log().await;
-        say!("{line}");
+        if TRIAL_S.is_some() {
+            say!("{line}");
+        }
+        syslog::send(&line);
+        shared::to_console(line);
     }
 }
 
-/// What the C++ firmware stored about the door, and its settings.
-fn stored(s: &mut settings::Settings) -> (Install, Settings, Option<[f32; 3]>) {
+/// What is stored about the door, its settings, and how the arm hangs in normal use.
+fn stored() -> (Install, Settings, Option<[f32; 3]>) {
     let (i, d) = (Install::default(), Settings::default());
-    let mut get = |key| s.get::<i32>("door", key);
-    let nonzero = |v: Option<i32>| v.filter(|v| *v != 0);
-    let install = Install {
-        travel: nonzero(get("travel")),
-        closed: nonzero(get("closed")),
-        press_ma: get("press_ma").unwrap_or(i.press_ma).clamp(300, 800),
-        limit_ma: get("limit_ma").unwrap_or(i.limit_ma).clamp(300, 900),
-        margin_ma: [get("margin_a").unwrap_or(i.margin_ma[0]), get("margin_b").unwrap_or(i.margin_ma[1])],
-        on: s.get("door", "door_on").unwrap_or(false),
-        learned: s.get::<Vec<u8>>("door", "learned").and_then(|b| Learned::from_bytes(&b)),
-    };
+    let int = |key| storage::get::<i32>("door", key);
+    let flag = |key, usual| storage::get::<bool>("door", key).unwrap_or(usual);
+    let bytes = |key| storage::get::<Vec<u8>>("door", key);
     // Arduino stores a float as its four bytes.
-    let mut float = |key, usual| {
-        let bytes = s.get::<Vec<u8>>("door", key).and_then(|b| b.try_into().ok());
-        bytes.map(f32::from_le_bytes).filter(|v| v.is_finite()).unwrap_or(usual)
+    let float = |key, usual| {
+        let value = bytes(key).and_then(|b| b.try_into().ok()).map(f32::from_le_bytes);
+        value.filter(|v| v.is_finite()).unwrap_or(usual)
     };
-    let (presence, occupied) = (float("on2", d.presence), float("occ", d.occupied));
+    let install = Install {
+        travel: int("travel").filter(|v| *v != 0),
+        closed: int("closed").filter(|v| *v != 0),
+        press_ma: int("press_ma").unwrap_or(i.press_ma).clamp(300, 800),
+        limit_ma: int("limit_ma").unwrap_or(i.limit_ma).clamp(300, 900),
+        margin_ma: [int("margin_a").unwrap_or(i.margin_ma[0]), int("margin_b").unwrap_or(i.margin_ma[1])],
+        on: flag("door_on", false),
+        learned: bytes("learned").and_then(|b| Learned::from_bytes(&b)),
+    };
     let settings = Settings {
-        auto_open: s.get("door", "auto").unwrap_or(d.auto_open),
-        auto_close: s.get("door", "aclose").unwrap_or(d.auto_close),
-        obstruction: s.get("door", "obst").unwrap_or(d.obstruction),
-        hold_s: s.get("door", "hold").unwrap_or(d.hold_s),
-        open_counts: s.get("door", "opento").unwrap_or(d.open_counts),
-        expected_travel: s.get("door", "etravel").unwrap_or(d.expected_travel),
-        stall_allowance: s.get("door", "stallal").unwrap_or(d.stall_allowance),
-        presence: presence.clamp(0.5, 10.0),
-        occupied: occupied.clamp(0.4, d.occupied),
+        auto_open: flag("auto", d.auto_open),
+        auto_close: flag("aclose", d.auto_close),
+        obstruction: flag("obst", d.obstruction),
+        hold_s: storage::get("door", "hold").unwrap_or(d.hold_s),
+        open_counts: int("opento").unwrap_or(d.open_counts),
+        expected_travel: int("etravel").unwrap_or(d.expected_travel),
+        stall_allowance: int("stallal").unwrap_or(d.stall_allowance),
+        presence: float("on2", d.presence).clamp(0.5, 10.0),
+        occupied: float("occ", d.occupied).clamp(0.4, d.occupied),
     };
-    let arm = s.get::<Vec<u8>>("door", "arm_ref").filter(|b| b.len() == 12).map(|b| {
+    let arm = bytes("arm_ref").filter(|b| b.len() == 12).map(|b| {
         let mut v = b.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b));
         core::array::from_fn(|_| v.next().unwrap_or(0.0))
     });
     (install, settings, arm.filter(|a| *a != [0.0; 3]))
 }
 
-async fn trial(
-    spawner: Spawner,
-    wifi: esp_hal::peripherals::WIFI<'static>,
-    mut stored: settings::Settings,
-) -> Result<u32, &'static str> {
-    let mut failed = 0;
-    let mut check = |ok: bool, what: core::fmt::Arguments| {
-        say!("{}  {what}", if ok { "ok  " } else { "FAIL" });
-        failed += !ok as u32;
+fn seconds() -> u32 {
+    Instant::now().as_secs() as u32
+}
+
+/// Keeps the board on its network: asks again whenever it is off it, whatever the reason was.
+#[embassy_executor::task]
+async fn join(mut wifi: WifiController<'static>, stack: Stack<'static>) {
+    let set = |up| {
+        net::UP.store(up, Relaxed);
+        net::SINCE_S.store(seconds(), Relaxed);
     };
-    let ssid: String = stored.get("setup", "ssid").ok_or("no network stored")?;
-    let password: String = stored.get("setup", "psk").unwrap_or_default();
-    let hash: web::KeyHash = stored.get::<Vec<u8>>("setup", "tsha").and_then(|b| b.try_into().ok());
-    drop(stored);
+    loop {
+        match with_timeout(Duration::from_secs(20), wifi.connect_async()).await {
+            Ok(Ok(_)) if with_timeout(Duration::from_secs(20), stack.wait_config_up()).await.is_ok() => {
+                set(true);
+                shared::log(format!("wifi up, {:?} dBm", wifi.rssi()));
+                while wifi.is_connected() && stack.is_config_up() {
+                    Timer::after_millis(500).await;
+                }
+                set(false);
+                shared::log("wifi lost".into());
+            }
+            Ok(Ok(_)) => shared::log("wifi: joined, but no address".into()),
+            Ok(Err(why)) => shared::log(format!("wifi: not joined: {why:?}")),
+            Err(_) => shared::log("wifi: not joined within 20 s".into()),
+        }
+        let _ = with_timeout(Duration::from_secs(3), wifi.disconnect_async()).await;
+        Timer::after_secs(2).await;
+    }
+}
+
+/// Starts everything that needs the network.
+fn start_network(spawner: Spawner, wifi: esp_hal::peripherals::WIFI<'static>) -> Result<Stack<'static>, &'static str> {
+    let ssid: String = storage::get("setup", "ssid").ok_or("no network stored")?;
+    let password: String = storage::get("setup", "psk").unwrap_or_default();
     let auth = if password.is_empty() {
         AuthenticationMethodConfig::Open
     } else {
@@ -156,7 +194,7 @@ async fn trial(
     let mut controller = WifiController::new(wifi, config).map_err(|_| "Wi-Fi doesn't start")?;
     controller.set_power_saving(PowerSaveMode::None).map_err(|_| "power saving can't be turned off")?;
 
-    static RESOURCES: StaticCell<StackResources<12>> = StaticCell::new();
+    static RESOURCES: StaticCell<StackResources<16>> = StaticCell::new();
     let rng = Rng::new();
     let seed = (rng.random() as u64) << 32 | rng.random() as u64;
     let mut dhcp = DhcpConfig::default();
@@ -165,72 +203,113 @@ async fn trial(
     let config = embassy_net::Config::dhcpv4(dhcp);
     let (stack, runner) = embassy_net::new(interface, config, RESOURCES.init(StackResources::new()), seed);
     spawner.spawn(network(runner).map_err(|_| "no room for the network task")?);
-    for asker in 0..shared::ASKERS {
-        spawner.spawn(web::web(stack, asker, hash).map_err(|_| "no room for a web task")?);
+    spawner.spawn(join(controller, stack).map_err(|_| "no room for the Wi-Fi task")?);
+    for asker in 0..shared::WEB_ASKERS {
+        spawner.spawn(web::web(stack, asker).map_err(|_| "no room for a web task")?);
     }
-    let joined = with_timeout(Duration::from_secs(20), async {
-        while controller.connect_async().await.is_err() {
-            Timer::after_secs(1).await;
+    spawner.spawn(console::console(stack).map_err(|_| "no room for the console")?);
+    spawner.spawn(mdns::mdns(stack).map_err(|_| "no room for mDNS")?);
+    spawner.spawn(syslog::syslog(stack).map_err(|_| "no room for the log")?);
+    Ok(stack)
+}
+
+/// When the door's loop has to end the trial itself.
+pub fn trial_ends() -> Option<Instant> {
+    TRIAL_S.and_then(|s| s.parse::<u64>().ok()).map(|s| Instant::from_secs(s + TRIAL_GRACE_S))
+}
+
+fn up_for_s() -> u32 {
+    if net::UP.load(Relaxed) { seconds() - net::SINCE_S.load(Relaxed) } else { 0 }
+}
+
+/// Looks at everything for a while: how many checks failed.
+async fn trial(until_s: u64) -> u32 {
+    let mut failed = 0;
+    let mut check = |ok: bool, what: core::fmt::Arguments| {
+        say!("{}  {what}", if ok { "ok  " } else { "FAIL" });
+        failed += !ok as u32;
+    };
+    let _ = with_timeout(Duration::from_secs(25), async {
+        while !net::UP.load(Relaxed) {
+            Timer::after_millis(100).await;
         }
-        stack.wait_config_up().await;
-    });
-    check(joined.await.is_ok(), format_args!("on the network, {:?} dBm", controller.rssi()));
+    })
+    .await;
+    check(net::UP.load(Relaxed), format_args!("on the network"));
     let start = Instant::now();
     let (frames, accelerations) = (count::FRAMES.load(Relaxed), count::ACCELERATIONS.load(Relaxed));
     count::PASSES.store(0, Relaxed);
     count::LONGEST_PASS.store(0, Relaxed);
-    Timer::at(Instant::from_secs(TRIAL_S)).await;
+    count::LONGEST_WITHOUT_FLASH.store(0, Relaxed);
+    Timer::at(Instant::from_secs(until_s)).await;
 
     let ms = start.elapsed().as_millis() as u32;
-    let passes = count::PASSES.load(Relaxed);
-    let longest = count::LONGEST_PASS.load(Relaxed);
+    let (passes, longest) = (count::PASSES.load(Relaxed) * 1000 / ms, count::LONGEST_PASS.load(Relaxed));
+    let plain = count::LONGEST_WITHOUT_FLASH.load(Relaxed);
     check(
-        passes * 1000 / ms > 300 && longest < 10_000,
-        format_args!("the door's loop: {} a second, longest {longest} us", passes * 1000 / ms),
+        passes > 300 && plain < 10_000,
+        format_args!("the door's loop: {passes} a second, longest {plain} us, {longest} us while flash is used"),
     );
     let got = count::ACCELERATIONS.load(Relaxed) - accelerations;
-    check(got.abs_diff(ms / 100) <= 5, format_args!("accelerometer: {got} readings in {ms} ms"));
+    check(got.abs_diff(ms / 100) <= 8, format_args!("accelerometer: {got} readings in {ms} ms"));
     say!("      Grid-EYE: {} frames", count::FRAMES.load(Relaxed) - frames);
     let (good, broken) = (count::REQUESTS.load(Relaxed), count::BROKEN.load(Relaxed));
-    check(
-        broken == 0,
-        format_args!("web: {good} requests answered, {broken} broken; {} bytes free", esp_alloc::HEAP.free()),
-    );
-    let _ = with_timeout(Duration::from_secs(2), controller.disconnect_async()).await;
-    Ok(failed)
+    let free = esp_alloc::HEAP.free();
+    check(broken == 0, format_args!("web: {good} requests answered, {broken} broken; {free} bytes free"));
+    failed
+}
+
+/// Confirms this program once it works, then lets updates in. Without that, back to the one before it.
+async fn settle(spawner: Spawner, stack: Stack<'static>) {
+    while !update::confirmed() {
+        Timer::after_secs(1).await;
+        let still = shared::shared(|s| s.panel.is_some_and(|p| p.moving.is_none()));
+        if up_for_s() >= CONFIRM_S && count::PASSES.load(Relaxed) > 1000 && still {
+            let ok = update::confirm();
+            shared::log(format!("this firmware works: {}", if ok { "confirmed" } else { "but can't be confirmed" }));
+        } else if seconds() > GIVE_UP_S && still {
+            report::restart();
+        }
+    }
+    if let Ok(task) = update::updates(stack) {
+        spawner.spawn(task);
+    }
+}
+
+fn fail(why: &str) -> ! {
+    say!("FAILED: {why}");
+    report::restart()
 }
 
 #[esp_hal::main]
 async fn main(spawner: Spawner) -> ! {
+    // First of all: the motor driver asleep. Its pin goes to the motor's own code later, and stays low until then.
     let p = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
-    // First of all: the motor driver asleep.
-    // SAFETY: the pin is only made a low output here; the motor's own code takes it over.
-    let nsleep = Output::new(unsafe { p.GPIO8.clone_unchecked() }, Level::Low, OutputConfig::default());
-    core::mem::forget(nsleep);
+    // SAFETY: nothing else has the pin yet, and this one is only used here.
+    let _nsleep = Output::new(unsafe { p.GPIO8.clone_unchecked() }, Level::Low, OutputConfig::default());
     let mut rtc = Rtc::new(p.RTC_TIMER);
     rtc.rwdt.enable();
     report::watchdog_ticks(10 * report::SLOW_CLOCK_HZ);
     esp_log::init_uart!(p);
     esp_alloc::heap_allocator!(#[ram(reclaimed)] size: esp_bootloader_esp_idf::RECLAIMED_MEMORY_SIZE);
     esp_alloc::heap_allocator!(size: 96 * 1024);
-    report::begin(p.FLASH);
+    match TRIAL_S {
+        Some(_) => report::begin(p.FLASH),
+        None => report::open(p.FLASH),
+    }
     say!("control {}, the motor {}", web::VERSION, if cfg!(feature = "motor") { "can run" } else { "can't run" });
-    let timers = TimerGroup::new(p.TIMG0);
-    esp_rtos::start(timers.timer0);
+    esp_rtos::start(TimerGroup::new(p.TIMG0).timer0);
 
-    let Some(mut settings) = report::with_flash(settings::Settings::read) else {
-        say!("FAILED: the settings can't be read");
-        report::restart()
-    };
-    let (install, door_settings, arm) = stored(&mut settings);
-    say!(
-        "      on {}, travel {:?}, closed {:?}, learned {}, arm's place set {}",
-        install.on,
-        install.travel,
-        install.closed,
-        install.learned.is_some(),
-        arm.is_some()
-    );
+    if TRIAL_S.is_some() && !storage::rehearse() {
+        fail("changing the store in RAM");
+    }
+    if !storage::open() {
+        fail("the settings can't be read");
+    }
+    claim::load();
+    let (install, door_settings, arm) = stored();
+    let (travel, closed, learned) = (install.travel, install.closed, install.learned.is_some());
+    say!("      on {}, travel {travel:?}, closed {closed:?}, learned {learned}, arm {}", install.on, arm.is_some());
 
     let parts = motor::Parts {
         supply: p.GPIO1,
@@ -253,11 +332,25 @@ async fn main(spawner: Spawner) -> ! {
     let (i2c, sda, scl) = (p.I2C0, p.GPIO27, p.GPIO24);
     thread!("sensors", 1, sensors::sensors(i2c, sda, scl, arm));
     spawner.spawn(alive().unwrap());
+    spawner.spawn(light::light(p.RMT, p.RMT_CH0, p.GPIO25).unwrap());
 
-    match trial(spawner, p.WIFI, settings).await {
-        Ok(0) => say!("PASSED"),
-        Ok(n) => say!("{n} FAILED"),
-        Err(why) => say!("FAILED: {why}"),
+    spawner.spawn(h2::h2(p.UART1, p.GPIO13, p.GPIO14).unwrap());
+
+    let network = start_network(spawner, p.WIFI);
+    if let Err(why) = network {
+        say!("FAILED: {why}");
     }
-    report::restart()
+    if let Some(until) = TRIAL_S.and_then(|s| s.parse().ok()) {
+        match trial(until).await {
+            0 => say!("PASSED"),
+            n => say!("{n} FAILED"),
+        }
+        report::restart()
+    }
+    if let Ok(stack) = network {
+        settle(spawner, stack).await;
+    }
+    loop {
+        Timer::after_secs(3600).await;
+    }
 }

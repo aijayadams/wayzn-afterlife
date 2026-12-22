@@ -12,7 +12,7 @@ critical-section = "1"
 door-logic = { path = "../logic" }
 embassy-executor = "0.10.0"
 embassy-futures = "0.1"
-embassy-net = { version = "0.9.0", features = ["dhcpv4", "medium-ethernet", "tcp", "udp"] }
+embassy-net = { version = "0.9.0", features = ["dhcpv4", "medium-ethernet", "multicast", "tcp", "udp"] }
 embassy-sync = "0.8"
 embassy-time = "0.5.0"
 embedded-storage = "0.3.1"
@@ -23,8 +23,11 @@ esp-log = { path = "../../../../esp-hal/esp-log", features = ["esp32c5", "log-04
 esp-nvs = "0.6.3"
 esp-radio = { path = "../../../../esp-hal/esp-radio", features = ["esp32c5", "log-04", "unstable", "wifi"] }
 esp-rtos = { path = "../../../../esp-hal/esp-rtos", features = ["esp32c5", "embassy", "esp-radio", "log-04"] }
+hmac = { version = "0.12", default-features = false }
 log = "0.4"
+md-5 = { version = "0.10", default-features = false }
 nb = "1"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 sha2 = { version = "0.10", default-features = false }
 static_cell = "2.1.0"
 

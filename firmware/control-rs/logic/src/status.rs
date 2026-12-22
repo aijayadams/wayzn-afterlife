@@ -4,6 +4,7 @@ use alloc::{format, string::String};
 use core::fmt::Write;
 
 use crate::{
+    board::Dir,
     door::Fault,
     settings::{COUNTS_PER_INCH, Settings},
 };
@@ -36,6 +37,16 @@ pub struct Status {
     pub learned: bool,
     pub settings: Settings,
     pub at_ms: u32,
+    // The rest is for Matter only.
+    /// `open`, `closed` or `partial`, if the position is known.
+    pub place: &'static str,
+    pub dir: Option<Dir>,
+    pub calibrating: bool,
+    pub arm_up: bool,
+    /// The door is set up and its electronics are fine.
+    pub usable: bool,
+    /// The doorway's sensor can tell whether it is clear.
+    pub sensor_ready: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

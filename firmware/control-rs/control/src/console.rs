@@ -1,0 +1,129 @@
+//! The console: port 23, first line `auth <the door key>`, then the log as it happens, and a few commands.
+
+use alloc::{format, string::String, vec, vec::Vec};
+use core::sync::atomic::Ordering::Relaxed;
+
+use door_logic::{board::Command, status::About};
+use embassy_futures::select::{Either, select};
+use embassy_net::{
+    Stack,
+    tcp::{TcpReader, TcpSocket, TcpWriter},
+};
+use embassy_time::{Duration, Instant, Timer, with_timeout};
+
+use crate::{
+    claim, report,
+    shared::{self, net, now_ms, shared},
+    update, web,
+};
+
+const LINE_MAX: usize = 200;
+
+/// `None` = the connection is gone.
+async fn say(to: &mut TcpWriter<'_>, text: &str) -> Option<()> {
+    let mut rest = text.as_bytes();
+    while !rest.is_empty() {
+        // A client that stops reading loses its connection, and holds up nobody.
+        let n = with_timeout(Duration::from_secs(3), to.write(rest)).await.ok()?.ok().filter(|n| *n > 0)?;
+        rest = &rest[n..];
+    }
+    Some(())
+}
+
+async fn line(from: &mut TcpReader<'_>, kept: &mut Vec<u8>) -> Option<String> {
+    loop {
+        if let Some(end) = kept.iter().position(|b| *b == b'\n') {
+            let line = String::from_utf8_lossy(&kept[..end]).trim().into();
+            kept.drain(..=end);
+            return Some(line);
+        }
+        if kept.len() > LINE_MAX {
+            return None;
+        }
+        let mut part = [0; 64];
+        let n = from.read(&mut part).await.ok().filter(|n| *n > 0)?;
+        kept.extend_from_slice(&part[..n]);
+    }
+}
+
+fn status() -> String {
+    let uptime_s = Instant::now().as_secs() as u32;
+    let about = About { version: web::VERSION, built: env!("BUILT"), uptime_s };
+    let door = shared(|s| s.status.clone()).map(|s| s.json(about, now_ms()));
+    let confirmed =
+        if update::confirmed() { "confirmed" } else { "on trial: the next restart brings back the last one" };
+    format!(
+        "fw {} (Rust, built {}), {confirmed}\nup {uptime_s} s, {} bytes free, network up {}\n{}\n",
+        web::VERSION,
+        env!("BUILT"),
+        esp_alloc::HEAP.free(),
+        net::UP.load(Relaxed),
+        door.as_deref().unwrap_or("the door's loop hasn't said anything yet"),
+    )
+}
+
+async fn command(line: &str) -> String {
+    let ask = match line {
+        "" => return String::new(),
+        "?" | "help" => {
+            return "status | door open|close|stop | door clear | door auto on|off | calibrate | relearn\n\
+                    go back (to the firmware before this one) | reboot\n"
+                .into();
+        }
+        "status" => return status(),
+        "go back" => return format!("not going back: {}\n", update::go_back().await),
+        "reboot" => {
+            // Never in the middle of a move.
+            if shared(|s| s.panel.is_some_and(|p| p.moving.is_some())) {
+                return "the door is moving\n".into();
+            }
+            report::restart()
+        }
+        "door open" => Command::Open,
+        "door close" => Command::Close,
+        "door stop" => Command::Stop,
+        "door clear" => Command::ClearFault,
+        "door auto on" => Command::Auto(true),
+        "door auto off" => Command::Auto(false),
+        "calibrate" => Command::Calibrate,
+        "relearn" => Command::Relearn,
+        _ => return format!("unknown: {line} (? for commands)\n"),
+    };
+    // The log says what became of it.
+    match shared::ask(shared::CONSOLE_ASKER, ask).await {
+        Some(_) => String::new(),
+        None => "the door's loop doesn't answer\n".into(),
+    }
+}
+
+async fn talk(from: &mut TcpReader<'_>, to: &mut TcpWriter<'_>) -> Option<()> {
+    let mut kept = Vec::new();
+    let first = with_timeout(Duration::from_secs(30), line(from, &mut kept)).await.ok()??;
+    if !claim::right(first.strip_prefix("auth ")) {
+        say(to, "auth required\n").await?;
+        return to.flush().await.ok();
+    }
+    say(to, "ok, wayzn-control (Rust)\n").await?;
+    loop {
+        match select(shared::next_console(), line(from, &mut kept)).await {
+            Either::First(text) => say(to, &format!("{text}\n")).await?,
+            Either::Second(line) => say(to, &command(&line?).await).await?,
+        }
+    }
+}
+
+#[embassy_executor::task]
+pub async fn console(stack: Stack<'static>) {
+    let (mut rx, mut tx) = (vec![0; 512], vec![0; 2048]);
+    loop {
+        let mut socket = TcpSocket::new(stack, &mut rx, &mut tx);
+        socket.set_keep_alive(Some(Duration::from_secs(20)));
+        socket.set_timeout(Some(Duration::from_secs(60)));
+        if socket.accept(23).await.is_ok() {
+            let (mut from, mut to) = socket.split();
+            let _ = talk(&mut from, &mut to).await;
+            socket.close();
+            Timer::after_millis(50).await;
+        }
+    }
+}

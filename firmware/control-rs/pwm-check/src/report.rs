@@ -6,6 +6,7 @@
 use core::{
     cell::RefCell,
     fmt::{self, Write},
+    sync::atomic::{AtomicBool, AtomicU32, Ordering},
 };
 
 use critical_section::Mutex;
@@ -29,6 +30,24 @@ struct Report {
     flash: Flash<'static, esp_hal::Blocking>,
     at: u32,
     end: u32,
+}
+
+/// Set once somebody else feeds the watchdog.
+static RUNNING: AtomicBool = AtomicBool::new(false);
+
+/// The start is over: from now on [`say`] neither feeds the watchdog, which would hide that the program is stuck, nor
+/// prints to the serial port, which holds up everything for 9 ms per 100 characters.
+#[allow(dead_code, reason = "the short checks print to the end")]
+pub fn started() {
+    RUNNING.store(true, Ordering::Relaxed);
+}
+
+/// How often the flash was used. The whole program stands still for each.
+static USES: AtomicU32 = AtomicU32::new(0);
+
+#[allow(dead_code, reason = "not every check asks")]
+pub fn uses() -> u32 {
+    USES.load(Ordering::Relaxed)
 }
 
 static REPORT: Mutex<RefCell<Option<Report>>> = Mutex::new(RefCell::new(None));
@@ -62,6 +81,7 @@ impl Report {
             *word = u32::from_le_bytes(*bytes);
         }
         if self.at + used as u32 * 4 <= self.end {
+            USES.fetch_add(1, Ordering::Relaxed);
             // SAFETY: inside the spiffs partition, which holds no code and no data of this program.
             let _ = unsafe { self.flash.write(self.at, &words[..used]) };
             self.at += used as u32 * 4;
@@ -70,7 +90,19 @@ impl Report {
 }
 
 /// Clears the last report and gives up this image's place: the next restart is the previous firmware's.
+#[allow(dead_code, reason = "the firmware itself stays")]
 pub fn begin(flash: FLASH<'static>) {
+    open(flash);
+    let (state, given_up) = with_flash(|flash| {
+        let mut table = [0u8; PARTITION_TABLE_MAX_LEN];
+        let mut ota = OtaUpdater::new(flash, &mut table).unwrap();
+        (ota.current_ota_state(), ota.set_current_ota_state(OtaImageState::Invalid))
+    });
+    crate::say!("image state was {state:?}, given up: {given_up:?}");
+}
+
+/// Clears the last report.
+pub fn open(flash: FLASH<'static>) {
     let mut flash = Flash::new(flash, Config::default()).unwrap();
     let mut table = [0u8; PARTITION_TABLE_MAX_LEN];
     let spiffs = read_partition_table(&mut flash, &mut table)
@@ -82,17 +114,13 @@ pub fn begin(flash: FLASH<'static>) {
     // SAFETY: as in `add`.
     unsafe { flash.erase(at, at + SIZE) }.unwrap();
 
-    let mut table = [0u8; PARTITION_TABLE_MAX_LEN];
-    let mut ota = OtaUpdater::new(&mut flash, &mut table).unwrap();
-    let state = ota.current_ota_state();
-    let given_up = ota.set_current_ota_state(OtaImageState::Invalid);
     critical_section::with(|cs| REPORT.replace(cs, Some(Report { flash, at, end: at + SIZE })));
-    crate::say!("image state was {state:?}, given up: {given_up:?}");
 }
 
 /// Lends the flash out, after [`begin`].
 #[allow(dead_code, reason = "not every check reads flash")]
 pub fn with_flash<T>(f: impl FnOnce(&mut Flash<'static, esp_hal::Blocking>) -> T) -> T {
+    USES.fetch_add(1, Ordering::Relaxed);
     critical_section::with(|cs| f(&mut REPORT.borrow_ref_mut(cs).as_mut().unwrap().flash))
 }
 
@@ -126,8 +154,10 @@ pub fn restart() -> ! {
 pub fn say(args: fmt::Arguments) {
     let mut line = Line { text: [0; LINE], len: 0 };
     let _ = write!(line, "{:5} ms  {args}", Instant::now().duration_since_epoch().as_millis());
-    log::info!("{args}");
-    watchdog_ticks(10 * SLOW_CLOCK_HZ);
+    if !RUNNING.load(Ordering::Relaxed) {
+        log::info!("{args}");
+        watchdog_ticks(10 * SLOW_CLOCK_HZ);
+    }
     critical_section::with(|cs| {
         if let Ok(mut report) = REPORT.borrow(cs).try_borrow_mut()
             && let Some(report) = report.as_mut()

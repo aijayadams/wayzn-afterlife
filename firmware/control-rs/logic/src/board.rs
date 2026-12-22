@@ -64,6 +64,9 @@ pub enum Light {
     Stowed,
     Moving,
     PressButton,
+    /// The button has been held long enough to claim the door again / to reset it.
+    HeldToClaim,
+    HeldToReset,
 }
 
 /// Something asked for over the network.

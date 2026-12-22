@@ -1,0 +1,86 @@
+//! Every event also goes to syslog (RFC 5424 over UDP) in a build with `SYSLOG_HOST` (an IPv4 address) and
+//! `SYSLOG_PORT` set. Without a clock, the receiver's time counts.
+
+use alloc::{format, string::String};
+
+use embassy_futures::select::{Either, select};
+use embassy_net::{
+    IpEndpoint, Ipv4Address, Stack,
+    udp::{PacketMetadata, UdpSocket},
+};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel};
+use embassy_time::{Instant, Timer};
+
+use crate::shared::shared;
+
+const HOST: Option<&str> = option_env!("SYSLOG_HOST");
+const PORT: Option<&str> = option_env!("SYSLOG_PORT");
+/// The log's sign of life, which an alert watches for.
+const BEAT_S: u64 = 30;
+
+static LINES: Channel<CriticalSectionRawMutex, String, 48> = Channel::new();
+
+/// Indented lines are details: not sent.
+pub fn send(line: &str) {
+    if HOST.is_some() && !line.starts_with(' ') {
+        let _ = LINES.try_send(line.into());
+    }
+}
+
+fn severity(line: &str) -> u8 {
+    if line.contains("FAULT") {
+        3
+    } else if line.contains("refused") || line.contains("not reading") {
+        4
+    } else if ["door", "api", "go"].iter().any(|s| line.starts_with(s)) {
+        5
+    } else {
+        6
+    }
+}
+
+fn beat() -> String {
+    let (status, seen) = shared(|s| (s.status.clone(), s.seen));
+    let up = Instant::now().as_secs();
+    let doorway = seen.map_or("sensor task not running", |s| s.state.text());
+    match status {
+        None => format!("hb door=unknown x=-1 doorway={doorway} up={up}"),
+        Some(s) => format!(
+            "hb door={} x={} doorway={doorway} presence={} auto={} hold={} fault={} arm={} up={up} heap={}",
+            if s.engaged { s.state } else { "stowed" },
+            s.p.map_or(-1, |p| p + s.closed_at.unwrap_or(0)),
+            s.presence as u8,
+            s.settings.auto_open as u8,
+            s.hold as u8,
+            s.fault.map_or("none", |f| f.text()),
+            if seen.and_then(|s| s.arm_up) == Some(true) { "up" } else { "down" },
+            esp_alloc::HEAP.free(),
+        ),
+    }
+}
+
+#[embassy_executor::task]
+pub async fn syslog(stack: Stack<'static>) {
+    let Some(host) = HOST.and_then(|h| h.parse::<Ipv4Address>().ok()) else { return };
+    let to = IpEndpoint::new(host.into(), PORT.and_then(|p| p.parse().ok()).unwrap_or(5514));
+    let (mut rx_meta, mut tx_meta) = ([PacketMetadata::EMPTY; 1], [PacketMetadata::EMPTY; 8]);
+    let (mut rx, mut tx) = ([0; 64], [0; 1536]);
+    let mut socket = UdpSocket::new(stack, &mut rx_meta, &mut rx, &mut tx_meta, &mut tx);
+    if socket.bind(5514).is_err() {
+        return;
+    }
+    let mut next = Instant::from_secs(BEAT_S);
+    loop {
+        stack.wait_config_up().await;
+        let line = match select(LINES.receive(), Timer::at(next)).await {
+            Either::First(line) => line,
+            Either::Second(()) => {
+                next = Instant::now() + embassy_time::Duration::from_secs(BEAT_S);
+                beat()
+            }
+        };
+        let priority = 16 * 8 + severity(&line);
+        let packet = format!("<{priority}>1 - wayzn-control wayzn-control - - - {line}");
+        let _ = socket.send_to(packet.as_bytes(), to).await;
+    }
+}

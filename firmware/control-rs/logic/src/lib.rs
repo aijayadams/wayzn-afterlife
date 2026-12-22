@@ -12,6 +12,8 @@ pub mod detector;
 pub mod door;
 pub mod doorway;
 pub mod drift;
+pub mod matter;
+pub mod mdns;
 pub mod motion;
 pub mod settings;
 pub mod status;

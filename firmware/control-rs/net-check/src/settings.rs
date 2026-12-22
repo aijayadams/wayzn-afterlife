@@ -13,7 +13,7 @@ use esp_nvs::{
 };
 
 /// A partition's content. The NVS library tidies up when it opens a partition: here, only the copy.
-pub struct Copy(Vec<u8>);
+pub struct Copy(pub Vec<u8>);
 
 #[derive(Debug)]
 pub struct OutOfRange;

@@ -3,15 +3,16 @@
 use alloc::{format, string::String, vec, vec::Vec};
 use core::sync::atomic::Ordering::Relaxed;
 
+use crate::{
+    claim,
+    shared::{self, count, net, now_ms, shared},
+};
 use door_logic::{board::Command, status::About};
 use embassy_net::{
     Stack,
     tcp::{State, TcpSocket},
 };
 use embassy_time::{Duration, Instant, Timer, with_timeout};
-use sha2::{Digest, Sha256};
-
-use crate::shared::{self, count, now_ms, shared};
 
 const HEAD_MAX: usize = 2048;
 /// The longest body it takes, as in the C++ firmware.
@@ -19,15 +20,11 @@ const BODY_MAX: usize = 399;
 
 const JSON: &str = "application/json";
 const HOME: &str = include_str!("home.html");
-const CLAIMED: &str = "claimed: hold the door's button 5 s to claim it again";
 
 pub const VERSION: &str = match option_env!("WAYZN_VERSION") {
     Some(v) => v,
     None => "",
 };
-
-/// Only the key's hash is stored. `None` = the door isn't claimed.
-pub type KeyHash = Option<[u8; 32]>;
 
 struct Response {
     code: u16,
@@ -83,23 +80,17 @@ fn parse(head: &str) -> Option<(Request<'_>, usize)> {
     Some((request, length))
 }
 
-/// The same time for every wrong key.
-fn right(key: Option<&str>, hash: &KeyHash) -> bool {
-    let (Some(key), Some(hash)) = (key, hash) else { return false };
-    let given = Sha256::digest(key.as_bytes());
-    !key.is_empty() && given.iter().zip(hash).fold(0, |d, (a, b)| d | (a ^ b)) == 0
-}
-
-async fn respond(asker: usize, request: &Request<'_>, body: &str, hash: &KeyHash) -> Response {
+async fn respond(asker: usize, request: &Request<'_>, body: &str) -> Response {
     match (request.method, request.path) {
         ("OPTIONS", _) => {
             return Response { code: 204, kind: "text/html", body: String::new(), preflight: true };
         }
         ("GET", "/") => return Response { code: 200, kind: "text/html", body: HOME.into(), preflight: false },
         ("POST", "/api/claim") => {
-            // An unclaimed door is claimed with the C++ firmware for now: nothing is stored here yet.
-            let why = if hash.is_some() { CLAIMED } else { "this firmware can't be claimed yet" };
-            return Response::refused(403, why);
+            return match claim::claim() {
+                Ok(key) => Response::json(200, format!("{{\"ok\":true,\"token\":\"{key}\"}}")),
+                Err(why) => Response::refused(403, why),
+            };
         }
         _ => {}
     }
@@ -119,7 +110,7 @@ async fn respond(asker: usize, request: &Request<'_>, body: &str, hash: &KeyHash
                 Some(Command::Auto(true))
             } else if packed.contains("\"on\":false") {
                 Some(Command::Auto(false))
-            } else if right(request.key, hash) {
+            } else if claim::right(request.key) {
                 return Response::refused(400, "body must be {\"on\":true|false}");
             } else {
                 None
@@ -127,12 +118,24 @@ async fn respond(asker: usize, request: &Request<'_>, body: &str, hash: &KeyHash
         }
         _ => return Response::refused(404, "not found"),
     };
-    if !right(request.key, hash) {
-        return Response::refused(401, if hash.is_some() { "unauthorized" } else { "not claimed" });
+    if !claim::right(request.key) {
+        return Response::refused(401, if net::CLAIMED.load(Relaxed) { "unauthorized" } else { "not claimed" });
     }
     let Some(command) = command else {
         if request.path == "/api/matter" {
-            return Response::refused(503, "the Thread radio hasn't given its pairing code yet");
+            return match shared(|s| s.matter.clone()) {
+                None => Response::refused(503, "the Thread radio hasn't given its pairing code yet"),
+                Some(m) => Response::json(
+                    200,
+                    format!(
+                        "{{\"ok\":true,\"qr\":\"{}\",\"manual\":\"{}\",\"window_open\":{},\"fabrics\":{}}}",
+                        escaped(&m.qr),
+                        escaped(&m.manual),
+                        m.open,
+                        m.fabrics
+                    ),
+                ),
+            };
         }
         let uptime_s = Instant::now().as_secs() as u32;
         let about = About { version: VERSION, built: env!("BUILT"), uptime_s };
@@ -182,7 +185,7 @@ async fn send(socket: &mut TcpSocket<'_>, r: &Response) -> Option<()> {
 }
 
 /// One request and its answer. `None` = the connection broke, or it wasn't HTTP.
-async fn exchange(asker: usize, socket: &mut TcpSocket<'_>, hash: &KeyHash) -> Option<()> {
+async fn exchange(asker: usize, socket: &mut TcpSocket<'_>) -> Option<()> {
     let mut got: Vec<u8> = Vec::with_capacity(512);
     let mut part = [0; 512];
     let end = loop {
@@ -207,7 +210,7 @@ async fn exchange(asker: usize, socket: &mut TcpSocket<'_>, hash: &KeyHash) -> O
             left = left.saturating_sub(socket.read(&mut part).await.ok().filter(|n| *n > 0)?);
         }
         let hint = Response::refused(413, "body too long");
-        if right(request.key, hash) { hint } else { respond(asker, &request, "", hash).await }
+        if claim::right(request.key) { hint } else { respond(asker, &request, "").await }
     } else {
         while got.len() < end + 4 + length {
             match socket.read(&mut part).await.ok()? {
@@ -216,7 +219,7 @@ async fn exchange(asker: usize, socket: &mut TcpSocket<'_>, hash: &KeyHash) -> O
             }
         }
         let body = String::from_utf8_lossy(&got[end + 4..end + 4 + length]).into_owned();
-        respond(asker, &request, &body, hash).await
+        respond(asker, &request, &body).await
     };
     send(socket, &response).await
 }
@@ -235,8 +238,8 @@ async fn close(socket: &mut TcpSocket<'_>) {
 }
 
 /// One connection at a time, each in a task of its own.
-#[embassy_executor::task(pool_size = shared::ASKERS)]
-pub async fn web(stack: Stack<'static>, asker: usize, hash: KeyHash) {
+#[embassy_executor::task(pool_size = shared::WEB_ASKERS)]
+pub async fn web(stack: Stack<'static>, asker: usize) {
     let (mut rx, mut tx) = (vec![0; 1460], vec![0; 2 * 1460]);
     loop {
         let mut socket = TcpSocket::new(stack, &mut rx, &mut tx);
@@ -244,7 +247,7 @@ pub async fn web(stack: Stack<'static>, asker: usize, hash: KeyHash) {
         if socket.accept(80).await.is_err() {
             continue;
         }
-        let ok = with_timeout(Duration::from_secs(10), exchange(asker, &mut socket, &hash)).await;
+        let ok = with_timeout(Duration::from_secs(10), exchange(asker, &mut socket)).await;
         let counter = if ok.ok().flatten().is_some() { &count::REQUESTS } else { &count::BROKEN };
         counter.fetch_add(1, Relaxed);
         close(&mut socket).await;

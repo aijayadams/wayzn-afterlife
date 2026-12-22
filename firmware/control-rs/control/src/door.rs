@@ -5,6 +5,7 @@ use core::{fmt, sync::atomic::Ordering::Relaxed};
 
 use door_logic::{
     board::{Board, Command, Dir, Kept, Light, PanelNow, Reply, View},
+    button,
     control::{Control, Install},
     doorway::State,
     settings::{Learned, Settings},
@@ -18,15 +19,36 @@ use esp_hal::{
 };
 
 use crate::{
-    keep,
+    claim, keep,
     motor::{Motor, Parts},
-    shared::{self, Ticket, count, log, now_ms, shared},
+    report,
+    shared::{self, Ticket, count, log, net, now_ms, shared},
+    storage,
 };
 
 struct Real {
     motor: Motor,
     button: Input<'static>,
     kept: Option<Option<Kept>>,
+    /// To be stored once the panel stands still: a flash write stops the whole program.
+    settings: Option<Settings>,
+    closed: Option<i32>,
+    learned: Option<Learned>,
+}
+
+impl Real {
+    /// Only between moves.
+    fn store(&mut self) {
+        if let Some(settings) = self.settings.take() {
+            stored("settings", storage::save_settings(&settings));
+        }
+        if let Some(closed) = self.closed.take() {
+            stored("closed door", storage::save_closed(closed));
+        }
+        if let Some(learned) = self.learned.take() {
+            stored("learned current", storage::save_learned(&learned));
+        }
+    }
 }
 
 impl Board for Real {
@@ -91,7 +113,7 @@ impl Board for Real {
         shared(|s| (s.presence, s.occupied) = (presence, occupied));
     }
     fn updating(&mut self) -> bool {
-        false
+        net::UPDATING.load(Relaxed)
     }
     fn request(&mut self) -> Option<(Ticket, Command)> {
         shared::next_request()
@@ -103,10 +125,19 @@ impl Board for Real {
         shared(|s| s.status = Some(status));
     }
     fn open_matter(&mut self) -> bool {
-        false
+        let ready = shared(|s| s.matter.is_some());
+        if ready {
+            shared::PAIR.signal(());
+        }
+        ready
     }
     fn held(&mut self, ms: u32) {
-        log(format!("button: held for {ms} ms"));
+        if ms >= button::RESET_MS {
+            log("setup: factory reset: this firmware can't do that yet".into());
+        } else if ms >= button::CLAIM_MS {
+            claim::open_again();
+            shared::PAIR.signal(());
+        }
     }
     fn light(&mut self, light: Light) {
         shared(|s| s.light = light);
@@ -117,16 +148,19 @@ impl Board for Real {
             keep::save(kept);
         }
     }
-    // Not written yet: a restart brings back the settings from before.
-    fn save_settings(&mut self, _: &Settings) {
-        log("settings: changed until the next restart".into());
+    fn save_settings(&mut self, settings: &Settings) {
+        self.settings = Some(settings.clone());
     }
     fn save_closed(&mut self, closed: i32) {
-        log(format!("closed at {closed}: until the next restart"));
+        self.closed = Some(closed);
     }
-    fn save_learned(&mut self, _: &Learned) {
-        log("learned: until the next restart".into());
+    fn save_learned(&mut self, learned: &Learned) {
+        self.learned = Some(learned.clone());
     }
+}
+
+fn stored(what: &str, ok: bool) {
+    log(format!("{what}: {}", if ok { "stored" } else { "NOT stored, lost at the next restart" }));
 }
 
 /// Runs in a thread of its own, above the network's.
@@ -144,13 +178,24 @@ pub async fn door(parts: Parts, button: GPIO26<'static>, install: Install, setti
     }
     let kept = keep::load();
     log(format!("      kept over the last restart: {kept:?}"));
-    let mut control = Control::new(Real { motor, button, kept: None }, install, settings, kept);
+    let real = Real { motor, button, kept: None, settings: None, closed: None, learned: None };
+    let mut control = Control::new(real, install, settings, kept);
     let mut last = Instant::now();
+    let trial_ends = crate::trial_ends();
     loop {
+        if trial_ends.is_some_and(|end| Instant::now() > end) {
+            report::restart();
+        }
+        let flash = report::uses();
+        // Whole moves happen in here.
         control.step().await;
+        control.board.store();
         Timer::after_millis(2).await;
         let us = last.elapsed().as_micros() as u32;
         last = Instant::now();
         count::LONGEST_PASS.fetch_max(us, Relaxed);
+        if report::uses() == flash {
+            count::LONGEST_WITHOUT_FLASH.fetch_max(us, Relaxed);
+        }
     }
 }

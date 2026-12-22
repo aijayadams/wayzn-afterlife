@@ -54,6 +54,8 @@ struct Sim {
     asked: VecDeque<Command>,
     replies: Vec<Reply>,
     status: Option<Status>,
+    /// What the Thread chip would have been told, without repeats.
+    matter: Vec<String>,
     kept: Option<Kept>,
     light: Light,
     held: Vec<u32>,
@@ -93,6 +95,7 @@ impl Sim {
             asked: VecDeque::new(),
             replies: Vec::new(),
             status: None,
+            matter: Vec::new(),
             kept: None,
             light: Light::None,
             held: Vec::new(),
@@ -221,6 +224,10 @@ impl Board for Sim {
         self.replies.push(reply);
     }
     fn publish(&mut self, status: Status) {
+        let line = status.matter_line();
+        if self.matter.last() != Some(&line) {
+            self.matter.push(line);
+        }
         self.status = Some(status);
     }
     fn open_matter(&mut self) -> bool {
@@ -535,6 +542,7 @@ fn button_holds() {
     for (s, held) in [(6, 6000), (16, 16000)] {
         d.board.pressed = true;
         for_s(&mut d, s);
+        assert_eq!(d.board.light, if s > 15 { Light::HeldToReset } else { Light::HeldToClaim });
         d.board.pressed = false;
         for_s(&mut d, 1);
         assert!(d.board.held.last().unwrap().abs_diff(held) < 100, "{:?}", d.board.held);
@@ -602,4 +610,26 @@ fn learned_as_stored() {
     assert_eq!(b[4 + 2 * (64 + 3)..][..2], [0x34, 0x12]);
     assert_eq!(Learned::from_bytes(&b), Some(l));
     assert_eq!(Learned::from_bytes(&[0; Learned::SIZE]), None);
+}
+
+/// The line the Thread chip gets, in the situations that change it.
+#[test]
+fn what_matter_hears() {
+    let line = |d: &Door| d.board.status.as_ref().unwrap().matter_line();
+    let mut d = door(CLOSED, true);
+    for_s(&mut d, 1);
+    assert_eq!(line(&d), "matter esp door set pos=closed main=stopped dir=- dog=0 acc=ock err=-");
+    assert!(ask(&mut d, Command::Open).ok);
+    for_s(&mut d, 5);
+    let moving = "pos=partial main=moving dir=open dog=0 acc=oc err=-";
+    assert!(d.board.matter.iter().any(|l| l.ends_with(moving)), "{:?}", d.board.matter);
+    d.board.heat = true;
+    for_s(&mut d, 1);
+    assert_eq!(line(&d), "matter esp door set pos=open main=stopped dir=- dog=1 acc=ock err=-");
+    d.board.reading = false;
+    for_s(&mut d, 1);
+    assert!(line(&d).contains("acc=ok "), "no closing without the sensor: {}", line(&d));
+    d.board.arm_up = true;
+    for_s(&mut d, 20);
+    assert!(line(&d).contains("pos=unknown main=disengaged dir=-") && line(&d).contains("acc=- "), "{}", line(&d));
 }

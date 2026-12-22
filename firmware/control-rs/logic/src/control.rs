@@ -7,7 +7,7 @@ use alloc::{borrow::Cow, vec::Vec};
 
 use crate::{
     board::{Board, Command, Dir, Kept, Light, PanelNow, Reply},
-    button::{Button, Event},
+    button::{self, Button, Event},
     door::{Act, DoorIn, DoorLogic, Ended},
     doorway::{State, nearly_shut},
     motion::{Blocked, Leg, LegConfig, LegControl, Normal},
@@ -864,6 +864,18 @@ impl<B: Board> Control<B> {
             learned: self.install.learned.is_some(),
             settings: self.settings.clone(),
             at_ms: now,
+            place: if is_closed {
+                "closed"
+            } else if is_open {
+                "open"
+            } else {
+                "partial"
+            },
+            dir,
+            calibrating: self.calibrating,
+            arm_up: self.door.arm_up,
+            usable: self.usable(),
+            sensor_ready: view.reading() && view.state != State::WarmingUp,
         }
     }
 
@@ -895,6 +907,11 @@ impl<B: Board> Control<B> {
             }
         } else {
             self.board.light(Light::None);
+        }
+        match self.button.held_for(self.board.now_ms()) {
+            button::RESET_MS.. => self.board.light(Light::HeldToReset),
+            button::CLAIM_MS.. => self.board.light(Light::HeldToClaim),
+            _ => {}
         }
         self.requests(None);
         self.say_note();
