@@ -65,7 +65,9 @@ pub fn now_ms() -> u32 {
 // ---------------------------------------------------------------- requests
 
 /// One per web connection.
-pub const WEB_ASKERS: usize = 6;
+pub const WEB_ASKERS: usize = HOME_ASKERS + 3;
+/// Those on the home network; the others serve the setup network.
+pub const HOME_ASKERS: usize = 6;
 pub const CONSOLE_ASKER: usize = WEB_ASKERS;
 pub const MATTER_ASKER: usize = WEB_ASKERS + 1;
 /// As many as can ask at the same time.
@@ -107,8 +109,8 @@ pub fn answer(to: Ticket, reply: Reply) {
     REPLIES[to.asker].signal((to, reply));
 }
 
-/// Opens Matter pairing.
-pub static PAIR: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+/// A line for the Thread chip: open its pairing, or forget everybody.
+pub static TELL_THREAD: Signal<CriticalSectionRawMutex, &'static str> = Signal::new();
 /// The door has been claimed: updates have a new password.
 pub static NEW_KEY: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
@@ -149,6 +151,8 @@ pub mod net {
     pub static UP: AtomicBool = AtomicBool::new(false);
     /// Since when it is up, or down: seconds from the start.
     pub static SINCE_S: AtomicU32 = AtomicU32::new(0);
+    /// The setup network is on.
+    pub static SETUP: AtomicBool = AtomicBool::new(false);
     pub static CLAIMED: AtomicBool = AtomicBool::new(false);
     /// An update is coming in: nothing may move.
     pub static UPDATING: AtomicBool = AtomicBool::new(false);

@@ -8,11 +8,12 @@ use door_logic::{
     button,
     control::{Control, Install},
     doorway::State,
+    matter::{OPEN_PAIRING, RESET_PAIRING},
     settings::{Learned, Settings},
     since,
     status::Status,
 };
-use embassy_time::{Instant, Timer};
+use embassy_time::{Duration, Instant, Timer};
 use esp_hal::{
     gpio::{Input, InputConfig, Pull},
     peripherals::GPIO26,
@@ -21,7 +22,7 @@ use esp_hal::{
 use crate::{
     claim, keep,
     motor::{Motor, Parts},
-    report,
+    report, setup,
     shared::{self, Ticket, count, log, net, now_ms, shared},
     storage,
 };
@@ -34,6 +35,8 @@ struct Real {
     settings: Option<Settings>,
     closed: Option<i32>,
     learned: Option<Learned>,
+    /// After a factory reset.
+    restart: Option<Instant>,
 }
 
 impl Real {
@@ -127,16 +130,28 @@ impl Board for Real {
     fn open_matter(&mut self) -> bool {
         let ready = shared(|s| s.matter.is_some());
         if ready {
-            shared::PAIR.signal(());
+            shared::TELL_THREAD.signal(OPEN_PAIRING);
         }
         ready
     }
     fn held(&mut self, ms: u32) {
         if ms >= button::RESET_MS {
-            log("setup: factory reset: this firmware can't do that yet".into());
+            if shared(|s| s.panel.is_none_or(|p| p.moving.is_some())) {
+                log("setup: factory reset refused: the door is moving".into());
+                return;
+            }
+            let ok = storage::forget_setup();
+            log(format!(
+                "setup: FACTORY RESET: Wi-Fi and key {}, restarting",
+                if ok { "forgotten" } else { "NOT all forgotten" }
+            ));
+            shared::TELL_THREAD.signal(RESET_PAIRING);
+            // The Thread chip needs a moment to read that.
+            self.restart = Some(Instant::now() + Duration::from_millis(600));
         } else if ms >= button::CLAIM_MS {
             claim::open_again();
-            shared::PAIR.signal(());
+            shared::TELL_THREAD.signal(OPEN_PAIRING);
+            setup::ASK.signal(setup::Ask::Held);
         }
     }
     fn light(&mut self, light: Light) {
@@ -178,12 +193,12 @@ pub async fn door(parts: Parts, button: GPIO26<'static>, install: Install, setti
     }
     let kept = keep::load();
     log(format!("      kept over the last restart: {kept:?}"));
-    let real = Real { motor, button, kept: None, settings: None, closed: None, learned: None };
+    let real = Real { motor, button, kept: None, settings: None, closed: None, learned: None, restart: None };
     let mut control = Control::new(real, install, settings, kept);
     let mut last = Instant::now();
     let trial_ends = crate::trial_ends();
     loop {
-        if trial_ends.is_some_and(|end| Instant::now() > end) {
+        if [trial_ends, control.board.restart].iter().flatten().any(|end| Instant::now() > *end) {
             report::restart();
         }
         let flash = report::uses();

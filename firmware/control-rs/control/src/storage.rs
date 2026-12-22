@@ -171,6 +171,29 @@ pub fn save_key(sha: &[u8; 32], md5: &str) -> bool {
     put::<&str, String>("setup", "tmd5", md5) && put::<&[u8], Vec<u8>>("setup", "tsha", sha)
 }
 
+/// A new network: not known to work yet.
+pub fn save_network(name: &str, password: &str) -> bool {
+    save_worked(false) && put::<&str, String>("setup", "ssid", name) && put::<&str, String>("setup", "psk", password)
+}
+
+/// The network has been joined.
+pub fn save_worked(worked: bool) -> bool {
+    put::<bool, bool>("setup", "wok", worked)
+}
+
+/// The Wi-Fi and the door's key; not how the door was learned.
+pub fn forget_setup() -> bool {
+    let gone = |key| {
+        let (namespace, key) = (Key::from_str("setup"), Key::from_str(key));
+        with(|s| match s.0.delete(&namespace, &key) {
+            Ok(()) | Err(esp_nvs::error::Error::KeyNotFound | esp_nvs::error::Error::NamespaceNotFound) => true,
+            Err(_) => false,
+        }) == Some(true)
+    };
+    // All of them, even if one fails.
+    ["ssid", "psk", "wok", "tsha", "tmd5"].map(gone) == [true; 5]
+}
+
 /// Every value there is, as text, except the ones named.
 fn all<P: esp_nvs::platform::Platform>(nvs: &mut Nvs<P>, except: &[&str]) -> Option<Vec<String>> {
     let keys: Vec<_> = nvs.typed_entries().collect::<Result<_, _>>().ok()?;

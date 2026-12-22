@@ -13,7 +13,7 @@ use embassy_time::{Duration, Instant, with_timeout};
 
 use crate::shared::{log, net};
 
-const NAME: &str = "wayzn-control";
+use crate::setup::HOST as NAME;
 const GROUP: Ipv4Address = Ipv4Address::new(224, 0, 0, 251);
 const PORT: u16 = 5353;
 /// Often enough that a router that forgets who listens is reminded, and for those who missed the first one.

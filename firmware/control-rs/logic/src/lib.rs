@@ -16,6 +16,7 @@ pub mod matter;
 pub mod mdns;
 pub mod motion;
 pub mod settings;
+pub mod setup;
 pub mod status;
 pub mod tilt;
 

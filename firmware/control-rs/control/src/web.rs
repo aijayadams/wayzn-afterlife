@@ -4,13 +4,17 @@ use alloc::{collections::VecDeque, format, string::String, vec, vec::Vec};
 use core::{cell::RefCell, sync::atomic::Ordering::Relaxed};
 
 use crate::{
-    claim,
+    claim, setup,
     shared::{self, count, net, now_ms, shared},
 };
 use critical_section::Mutex;
-use door_logic::{board::Command, status::About};
+use door_logic::{
+    board::Command,
+    setup::{ADDRESS, chosen, joining},
+    status::About,
+};
 use embassy_net::{
-    Stack,
+    Ipv4Address, Stack,
     tcp::{State, TcpSocket},
 };
 use embassy_time::{Duration, Instant, Timer, with_timeout};
@@ -32,11 +36,17 @@ struct Response {
     kind: &'static str,
     body: String,
     preflight: bool,
+    /// Look there instead.
+    location: Option<String>,
 }
 
 impl Response {
     fn json(code: u16, body: impl Into<String>) -> Self {
-        Self { code, kind: JSON, body: body.into(), preflight: false }
+        Self { code, kind: JSON, body: body.into(), preflight: false, location: None }
+    }
+
+    fn page(body: impl Into<String>) -> Self {
+        Self { kind: "text/html", ..Self::json(200, body) }
     }
 
     fn refused(code: u16, reason: &str) -> Self {
@@ -81,12 +91,45 @@ fn parse(head: &str) -> Option<(Request<'_>, usize)> {
     Some((request, length))
 }
 
+/// The setup page's forms: on the setup network, or a new network with the door's key.
+fn set_up(asker: usize, request: &Request<'_>, body: &str) -> Response {
+    let there = asker >= shared::HOME_ASKERS;
+    let text = |code, text: &str| Response { kind: "text/plain", ..Response::json(code, text) };
+    let look = request.path == "/setup/scan";
+    if !there && (look || !claim::right(request.key)) {
+        return text(403, "only on the setup network");
+    }
+    setup::used();
+    if look {
+        setup::ASK.signal(setup::Ask::Look);
+        return Response::page(setup::looking());
+    }
+    let Some((name, password)) = chosen(body) else { return text(400, "network name or password not valid") };
+    // Storing it stops everything for a moment.
+    if shared(|s| s.panel.is_some_and(|p| p.moving.is_some())) {
+        return text(409, "the door is moving: try again");
+    }
+    let page = Response::page(joining(&name));
+    setup::ASK.signal(setup::Ask::Join(name, password));
+    page
+}
+
 async fn respond(asker: usize, request: &Request<'_>, body: &str) -> Response {
     match (request.method, request.path) {
         ("OPTIONS", _) => {
-            return Response { code: 204, kind: "text/html", body: String::new(), preflight: true };
+            return Response { code: 204, preflight: true, ..Response::page("") };
         }
-        ("GET", "/") => return Response { code: 200, kind: "text/html", body: HOME.into(), preflight: false },
+        ("GET", "/") if asker >= shared::HOME_ASKERS => {
+            setup::used();
+            return Response::page(setup::home());
+        }
+        ("GET", "/") => return Response::page(HOME),
+        ("POST", "/setup/scan" | "/setup/wifi") => return set_up(asker, request, body),
+        (_, path) if asker >= shared::HOME_ASKERS && !path.starts_with("/api/") => {
+            // Every address leads to the setup page: that is how phones find it.
+            let location = Some(format!("http://{}/", Ipv4Address::from(ADDRESS)));
+            return Response { code: 302, location, ..Response::page("") };
+        }
         ("POST", "/api/claim") => {
             return match claim::claim() {
                 Ok(key) => Response::json(200, format!("{{\"ok\":true,\"token\":\"{key}\"}}")),
@@ -160,6 +203,7 @@ async fn send(socket: &mut TcpSocket<'_>, r: &Response) -> Option<()> {
     let reason = match r.code {
         200 => "OK",
         204 => "No Content",
+        302 => "Found",
         400 => "Bad Request",
         401 => "Unauthorized",
         403 => "Forbidden",
@@ -169,6 +213,9 @@ async fn send(socket: &mut TcpSocket<'_>, r: &Response) -> Option<()> {
         _ => "Service Unavailable",
     };
     let mut head = format!("HTTP/1.1 {} {reason}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n", r.code);
+    if let Some(to) = &r.location {
+        head += &format!("Location: {to}\r\n");
+    }
     if r.preflight {
         head += "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n\
                  Access-Control-Allow-Headers: Authorization, Content-Type\r\n\
@@ -259,6 +306,9 @@ fn remember(line: String) {
 /// One connection at a time, each in a task of its own.
 #[embassy_executor::task(pool_size = shared::WEB_ASKERS)]
 pub async fn web(stack: Stack<'static>, asker: usize) {
+    if asker >= shared::HOME_ASKERS {
+        setup::wait_on().await;
+    }
     let (mut rx, mut tx) = (vec![0; 1460], vec![0; 2 * 1460]);
     loop {
         let mut socket = TcpSocket::new(stack, &mut rx, &mut tx);

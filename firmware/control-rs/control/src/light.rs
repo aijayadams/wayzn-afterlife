@@ -39,7 +39,7 @@ fn colour(ms: u64) -> Rgb {
         [16, 0, 16]
     } else if net::UP.load(Relaxed) {
         if net::CLAIMED.load(Relaxed) { [0, 6, 0] } else { blink([12, 8, 0], 500) }
-    } else if Instant::now().as_secs() as u32 - net::SINCE_S.load(Relaxed) > 60 {
+    } else if !net::SETUP.load(Relaxed) && Instant::now().as_secs() as u32 - net::SINCE_S.load(Relaxed) > 60 {
         [16, 0, 0]
     } else {
         blink([0, 0, 16], 250)

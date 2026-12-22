@@ -3,7 +3,7 @@
 use alloc::{format, string::String, vec, vec::Vec};
 use core::sync::atomic::Ordering::Relaxed;
 
-use door_logic::{board::Command, status::About};
+use door_logic::{board::Command, matter::OPEN_PAIRING, status::About};
 use embassy_futures::select::{Either, select};
 use embassy_net::{
     Stack,
@@ -12,7 +12,7 @@ use embassy_net::{
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 
 use crate::{
-    claim, report,
+    claim, report, setup,
     shared::{self, net, now_ms, shared},
     update, web,
 };
@@ -75,7 +75,8 @@ async fn command(line: &str) -> String {
         "web" => return web::last(),
         "setup hold" => {
             claim::open_again();
-            shared::PAIR.signal(());
+            shared::TELL_THREAD.signal(OPEN_PAIRING);
+            setup::ASK.signal(setup::Ask::Held);
             return String::new();
         }
         "wifi drop" => {

@@ -11,6 +11,8 @@ use crate::{
 
 pub const ASK_PAIRING: &str = "matter esp door pairing";
 pub const OPEN_PAIRING: &str = "matter esp door pairing open";
+/// Forgets everybody it is paired with.
+pub const RESET_PAIRING: &str = "matter esp door pairing reset";
 
 /// The chip's own pairing code, and whether it can be paired now.
 #[derive(Clone, Debug, PartialEq, Eq)]

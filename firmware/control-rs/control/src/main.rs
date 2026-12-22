@@ -28,6 +28,7 @@ mod sensors;
 #[path = "../../net-check/src/settings.rs"]
 #[allow(dead_code, reason = "only its copy in RAM is used here")]
 mod settings;
+mod setup;
 mod shared;
 mod storage;
 mod syslog;
@@ -40,18 +41,16 @@ use core::sync::atomic::Ordering::Relaxed;
 use door_logic::{
     control::Install,
     settings::{Learned, Settings},
+    setup::ADDRESS,
 };
 use embassy_executor::Spawner;
-use embassy_net::{DhcpConfig, Runner, Stack, StackResources};
+use embassy_net::{DhcpConfig, Ipv4Cidr, Runner, Stack, StackResources, StaticConfigV4};
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use esp_hal::{
     clock::CpuClock, gpio::Level, gpio::Output, gpio::OutputConfig, ram, rng::Rng, rtc_cntl::Rtc,
     timer::timg::TimerGroup,
 };
-use esp_radio::wifi::{
-    AuthenticationMethodConfig, Config, ControllerConfig, Interface, PowerSaveMode, WifiController,
-    sta::{ScanMethod, StationConfig},
-};
+use esp_radio::wifi::{ControllerConfig, Interface, PowerSaveMode, WifiController};
 use esp_rtos::{embassy::Executor, thread::ThreadSpawner};
 use shared::{count, net};
 use static_cell::StaticCell;
@@ -90,8 +89,8 @@ async fn alive() {
     }
 }
 
-#[embassy_executor::task]
-async fn network(mut runner: Runner<'static, Interface>) {
+#[embassy_executor::task(pool_size = 2)]
+async fn network_task(mut runner: Runner<'static, Interface>) {
     runner.run().await
 }
 
@@ -149,63 +148,44 @@ fn seconds() -> u32 {
     Instant::now().as_secs() as u32
 }
 
-/// Keeps the board on its network: asks again whenever it is off it, whatever the reason was.
-#[embassy_executor::task]
-async fn join(mut wifi: WifiController<'static>, stack: Stack<'static>) {
-    let set = |up| {
-        net::UP.store(up, Relaxed);
-        net::SINCE_S.store(seconds(), Relaxed);
-    };
-    loop {
-        match with_timeout(Duration::from_secs(20), wifi.connect_async()).await {
-            Ok(Ok(_)) if with_timeout(Duration::from_secs(20), stack.wait_config_up()).await.is_ok() => {
-                set(true);
-                shared::log(format!("wifi up, {:?} dBm", wifi.rssi()));
-                while wifi.is_connected() && stack.is_config_up() && net::STAY_OFF_S.load(Relaxed) == 0 {
-                    Timer::after_millis(500).await;
-                }
-                set(false);
-                shared::log("wifi lost".into());
-            }
-            Ok(Ok(_)) => shared::log("wifi: joined, but no address".into()),
-            Ok(Err(why)) => shared::log(format!("wifi: not joined: {why:?}")),
-            Err(_) => shared::log("wifi: not joined within 20 s".into()),
-        }
-        let _ = with_timeout(Duration::from_secs(3), wifi.disconnect_async()).await;
-        Timer::after_secs(2 + net::STAY_OFF_S.swap(0, Relaxed) as u64).await;
-    }
-}
-
 /// Starts everything that needs the network.
 fn start_network(spawner: Spawner, wifi: esp_hal::peripherals::WIFI<'static>) -> Result<Stack<'static>, &'static str> {
-    let ssid: String = storage::get("setup", "ssid").ok_or("no network stored")?;
-    let password: String = storage::get("setup", "psk").unwrap_or_default();
-    let auth = if password.is_empty() {
-        AuthenticationMethodConfig::Open
-    } else {
-        AuthenticationMethodConfig::Wpa2Personal(password.as_str().try_into().map_err(|_| "password too long")?)
-    };
-    let station = StationConfig::default()
-        .with_ssid(ssid.as_str().try_into().map_err(|_| "name too long")?)
-        .with_authentication(auth)
-        .with_scan_method(ScanMethod::AllChannels);
-    let config = ControllerConfig::default().with_initial_config(Config::Station(station));
-    let interface = Interface::station();
-    let mut controller = WifiController::new(wifi, config).map_err(|_| "Wi-Fi doesn't start")?;
+    // A trial can pretend to be a new door.
+    let network: Option<String> = storage::get("setup", "ssid").filter(|_| option_env!("NEW_DOOR").is_none());
+    let network = network.filter(|name| !name.is_empty());
+    let network = network.map(|name| (name, storage::get("setup", "psk").unwrap_or_default()));
+    let (home, own) = (Interface::station(), Interface::access_point());
+    let mac = home.mac_address();
+    let mut controller = WifiController::new(wifi, ControllerConfig::default()).map_err(|_| "Wi-Fi doesn't start")?;
     controller.set_power_saving(PowerSaveMode::None).map_err(|_| "power saving can't be turned off")?;
 
-    static RESOURCES: StaticCell<StackResources<16>> = StaticCell::new();
     let rng = Rng::new();
-    let seed = (rng.random() as u64) << 32 | rng.random() as u64;
+    let seed = || (rng.random() as u64) << 32 | rng.random() as u64;
     let mut dhcp = DhcpConfig::default();
     // A first question that got lost is asked again after 1 s, not 10.
     dhcp.retry_config.discover_timeout = dhcp.retry_config.initial_request_timeout / 5;
+    static HOME: StaticCell<StackResources<16>> = StaticCell::new();
     let config = embassy_net::Config::dhcpv4(dhcp);
-    let (stack, runner) = embassy_net::new(interface, config, RESOURCES.init(StackResources::new()), seed);
-    spawner.spawn(network(runner).map_err(|_| "no room for the network task")?);
-    spawner.spawn(join(controller, stack).map_err(|_| "no room for the Wi-Fi task")?);
+    let (stack, runner) = embassy_net::new(home, config, HOME.init(StackResources::new()), seed());
+    spawner.spawn(network_task(runner).map_err(|_| "no room for the network task")?);
+    let mut radio = setup::Radio::new(controller, stack, network, mac);
+    radio.configure();
+    spawner.spawn(setup::radio(radio).map_err(|_| "no room for the Wi-Fi task")?);
+
+    static OWN: StaticCell<StackResources<6>> = StaticCell::new();
+    let config = embassy_net::Config::ipv4_static(StaticConfigV4 {
+        address: Ipv4Cidr::new(ADDRESS.into(), 24),
+        gateway: None,
+        dns_servers: Default::default(),
+    });
+    let (own, runner) = embassy_net::new(own, config, OWN.init(StackResources::new()), seed());
+    spawner.spawn(network_task(runner).map_err(|_| "no room for the setup network's task")?);
+    spawner.spawn(setup::addresses(own).map_err(|_| "no room for DHCP")?);
+    spawner.spawn(setup::names(own).map_err(|_| "no room for DNS")?);
+
     for asker in 0..shared::WEB_ASKERS {
-        spawner.spawn(web::web(stack, asker).map_err(|_| "no room for a web task")?);
+        let on = if asker < shared::HOME_ASKERS { stack } else { own };
+        spawner.spawn(web::web(on, asker).map_err(|_| "no room for a web task")?);
     }
     spawner.spawn(console::console(stack).map_err(|_| "no room for the console")?);
     spawner.spawn(mdns::mdns(stack).map_err(|_| "no room for mDNS")?);

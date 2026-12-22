@@ -3,7 +3,7 @@
 
 use alloc::format;
 
-use door_logic::matter::{ASK_PAIRING, Lines, OPEN_PAIRING, Said, understand};
+use door_logic::matter::{ASK_PAIRING, Lines, Said, understand};
 use embassy_futures::select::{Either3, select3};
 use embassy_time::{Duration, Instant, Timer};
 use esp_hal::{
@@ -65,7 +65,7 @@ pub async fn h2(uart: UART1<'static>, rx: GPIO13<'static>, tx: GPIO14<'static>) 
     let (mut told, mut told_at) = (None, Instant::now());
     let mut asked: Option<Instant> = None;
     loop {
-        match select3(from.read_async(&mut part), shared::PAIR.wait(), Timer::after_millis(100)).await {
+        match select3(from.read_async(&mut part), shared::TELL_THREAD.wait(), Timer::after_millis(100)).await {
             Either3::First(Ok(n)) => {
                 for byte in &part[..n] {
                     if let Some(line) = lines.add(*byte)
@@ -77,7 +77,7 @@ pub async fn h2(uart: UART1<'static>, rx: GPIO13<'static>, tx: GPIO14<'static>) 
             }
             // Noise, or too much at once: the next line is good again.
             Either3::First(Err(_)) => Timer::after_millis(1).await,
-            Either3::Second(()) => send(&mut to, OPEN_PAIRING).await,
+            Either3::Second(line) => send(&mut to, line).await,
             Either3::Third(()) => {}
         }
         if shared(|s| s.matter.is_none()) && asked.is_none_or(|t| t.elapsed() > ASK_AGAIN) {
