@@ -181,6 +181,11 @@ impl Doorway {
         }
     }
 
+    /// Warm, and with fresh frames: what it says about dogs counts.
+    pub fn watching(&self, now: u32) -> bool {
+        !matches!(self.state(now), State::NotReading | State::WarmingUp)
+    }
+
     pub fn clear(&self, now: u32) -> bool {
         self.state(now) == State::Clear
     }

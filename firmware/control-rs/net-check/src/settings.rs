@@ -92,6 +92,7 @@ impl Settings {
         self.0.get(&Key::from_str(namespace), &Key::from_str(key)).ok()
     }
 
+    #[allow(dead_code, reason = "only the network check counts them")]
     pub fn count(&mut self) -> usize {
         self.0.keys().filter(Result::is_ok).count()
     }

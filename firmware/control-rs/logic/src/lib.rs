@@ -21,6 +21,6 @@ pub mod tilt;
 pub type Pixels = [f32; 64];
 
 /// Milliseconds or microseconds from `earlier` to `now`, on a counter that wraps.
-pub(crate) const fn since(now: u32, earlier: u32) -> u32 {
+pub const fn since(now: u32, earlier: u32) -> u32 {
     now.wrapping_sub(earlier)
 }
