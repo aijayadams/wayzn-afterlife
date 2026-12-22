@@ -1,0 +1,10 @@
+[package]
+name = "door-logic"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "The Board swap's door logic without any hardware: detector, motion, decisions, arm tilt"
+
+[dependencies]
+libm = "0.2"

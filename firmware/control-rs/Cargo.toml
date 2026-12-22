@@ -1,0 +1,6 @@
+[workspace]
+resolver = "3"
+members = ["against-cpp", "logic"]
+
+[profile.test]
+opt-level = 2
