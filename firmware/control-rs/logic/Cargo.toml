@@ -8,3 +8,5 @@ description = "The Board swap's door logic without any hardware: detector, motio
 
 [dependencies]
 libm = "0.2"
+serde = { version = "1", default-features = false, features = ["alloc"] }
+serde_json = { version = "1", default-features = false, features = ["alloc"] }

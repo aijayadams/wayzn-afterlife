@@ -3,11 +3,18 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+extern crate alloc;
+
+pub mod board;
+pub mod button;
+pub mod control;
 pub mod detector;
 pub mod door;
 pub mod doorway;
 pub mod drift;
 pub mod motion;
+pub mod settings;
+pub mod status;
 pub mod tilt;
 
 /// One Grid-EYE frame, or one value per pixel: 8 x 8, row by row, in degrees C.

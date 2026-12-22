@@ -1,0 +1,141 @@
+//! The answer to `GET /api/status` (docs/API.md).
+
+use alloc::{format, string::String};
+use core::fmt::Write;
+
+use crate::{
+    door::Fault,
+    settings::{COUNTS_PER_INCH, Settings},
+};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Status {
+    /// `open`, `closed`, `opening`, `closing` or `unknown`.
+    pub state: &'static str,
+    pub detail: &'static str,
+    /// Counts from the closed door, negative towards open; `None` = position unknown.
+    pub p: Option<i32>,
+    pub fault: Option<Fault>,
+    pub presence: bool,
+    pub occupied: bool,
+    /// Since each was last true. `None` = never.
+    pub presence_age_ms: Option<u32>,
+    pub occupied_age_ms: Option<u32>,
+    pub hold: bool,
+    pub close_pending: bool,
+    pub grideye_ok: bool,
+    /// False from the arm going up until the button is pressed with it down again.
+    pub engaged: bool,
+    /// The arm's normal place is set, so it can tell.
+    pub can_stow: bool,
+    /// mA.
+    pub current: i32,
+    pub last_move: Option<LastMove>,
+    /// The closed door, counts from open.
+    pub closed_at: Option<i32>,
+    pub learned: bool,
+    pub settings: Settings,
+    pub at_ms: u32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LastMove {
+    /// The highest smoothed current, mA. `None` = too short to tell.
+    pub peak: Option<i32>,
+    /// How close it came to "something in the way", %, and the current and the limit then, mA.
+    pub effort: Option<(i32, i32, i32)>,
+}
+
+/// The firmware and board around it.
+#[derive(Clone, Copy, Debug)]
+pub struct About<'a> {
+    pub version: &'a str,
+    pub built: &'a str,
+    pub uptime_s: u32,
+}
+
+/// Without a word from the door's loop for this long, nobody knows where the door is.
+const OLD_MS: u32 = 15_000;
+
+fn tenth(v: f32) -> f32 {
+    libm::roundf(v * 10.0) / 10.0
+}
+
+impl Status {
+    /// Compact JSON, with the same fields in the same order as the C++ firmware's.
+    pub fn json(&self, about: About, now_ms: u32) -> String {
+        let age = crate::since(now_ms, self.at_ms);
+        let state = if age > OLD_MS { "unknown" } else { self.state };
+        let position = if self.p.is_some() { "known" } else { "unknown" };
+        let fault = self.fault.map_or("null".into(), |f| format!("\"{}\"", f.text()));
+        let ms = |v: Option<u32>| v.map_or(-1, |v| v.min(i32::MAX as u32) as i32);
+        let last = self.last_move.unwrap_or_default();
+        let peak = last.peak.unwrap_or(-1);
+        let (effort, at, limit) = last.effort.unwrap_or((-1, 0, 0));
+        let amps = |ma: i32| ma as f32 / 1000.0;
+        let closed = self.closed_at.unwrap_or(0);
+        let s = &self.settings;
+        let open = if s.open_counts == 0 { -closed } else { s.open_counts };
+        let inches = |counts: i32| libm::roundf(counts as f32 * 100.0 / COUNTS_PER_INCH) / 100.0;
+        let open_percent = if closed == 0 { 0.0 } else { tenth(-open as f32 * 100.0 / closed as f32) };
+        let mut o = String::with_capacity(1700);
+        // Writing to a String can't fail.
+        let _ = write!(
+            o,
+            "{{\"device\":\"control-board\",\"version\":\"{}\",\"firmware\":\"{}\",\"features\":[{}],\"engaged\":{},\
+             \"state\":\"{state}\",\"detail\":\"{}\",\"position\":\"{position}\",\"p\":{},\"fault\":{fault},",
+            about.version,
+            about.built,
+            if self.can_stow { "\"stow\"" } else { "" },
+            self.engaged,
+            self.detail,
+            self.p.unwrap_or(0),
+        );
+        let _ = write!(
+            o,
+            "\"presence\":{},\"occupied\":{},\"presence_age_ms\":{},\"occupied_age_ms\":{},\"auto\":{},\"hold\":{},\
+             \"close_pending\":{},\"grideye_ok\":{},\"status_age_ms\":{age},\"uptime_s\":{},",
+            self.presence,
+            self.occupied,
+            ms(self.presence_age_ms),
+            ms(self.occupied_age_ms),
+            s.auto_open,
+            self.hold,
+            self.close_pending,
+            self.grideye_ok,
+            about.uptime_s,
+        );
+        let _ = write!(
+            o,
+            "\"motor_current\":{},\"last_move_peak_current\":{peak},\"travel_counts\":{closed},\"travel_inches\":{:.2},\
+             \"last_move_effort\":{effort},\"effort_current\":{at},\"effort_limit\":{limit},\"profile_stored\":{},\
+             \"closed_end_drift\":0,\"closed_end_drift_inches\":0.000,\"closed_end_limit\":false,\
+             \"motor_current_a\":{:.3},\"last_move_current_a\":{:.3},\"last_move_current_limit_a\":{:.3},",
+            self.current,
+            if closed == 0 { -1.0 } else { inches(closed) },
+            self.learned,
+            amps(self.current),
+            if peak < 0 { -1.0 } else { amps(peak) },
+            if limit > 0 { amps(limit) } else { -1.0 },
+        );
+        let _ = write!(
+            o,
+            "\"settings\":{{\"auto_open\":{},\"auto_close\":{},\"obstruction_detection\":{},\"hold_s\":{},\
+             \"open_percent\":{open_percent:.1},\"open_inches\":{:.1},\"open_counts\":{open},\"expected_travel\":{},\
+             \"expected_travel_inches\":{:.2},\"stall_allowance\":{},\"stall_allowance_inches\":{:.3},\
+             \"presence_threshold\":{:.2},\"occupied_threshold\":{:.2}}}}}",
+            s.auto_open,
+            s.auto_close,
+            s.obstruction,
+            s.hold_s,
+            tenth(-open as f32 / COUNTS_PER_INCH),
+            s.expected_travel,
+            inches(s.expected_travel),
+            s.stall_allowance,
+            s.stall_allowance as f32 / COUNTS_PER_INCH,
+            s.presence,
+            s.occupied,
+        );
+        o
+    }
+}
