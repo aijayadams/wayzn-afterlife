@@ -1,0 +1,20 @@
+[package]
+name = "pwm-check"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Checks the ESP32-C5's PWM on the Board swap board, with the motor driver asleep"
+
+# esp-hal has no released PWM for the ESP32-C5 yet: this needs a checkout with it next to this repository.
+[dependencies]
+esp-backtrace = { path = "../../../../esp-hal/esp-backtrace", features = ["esp32c5", "panic-handler", "log-04"] }
+esp-bootloader-esp-idf = { path = "../../../../esp-hal/esp-bootloader-esp-idf", features = ["esp32c5"] }
+esp-hal = { path = "../../../../esp-hal/esp-hal", features = ["esp32c5", "log-04", "unstable"] }
+esp-log = { path = "../../../../esp-hal/esp-log", features = ["esp32c5", "log-04"] }
+log = "0.4"
+
+[profile.release]
+debug = true
+lto = "fat"
+codegen-units = 1
