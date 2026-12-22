@@ -50,6 +50,11 @@ static DNSServer *dns = nullptr;
 static char ap_name[24] = "wayzn-door";
 static uint32_t sta_since = 0;    // when the station last started trying (or lost its link)
 static bool wifi_changed = false;
+// Arduino retries only after some kinds of disconnect. After the others (the access point sent it away, for one) it stops
+// for good, so a lost network is also asked for again here.
+static constexpr uint32_t RETRY_MS = 30000;
+static uint32_t retry_at = 0;               // when it was last asked for, or linked
+static volatile uint8_t lost_reason = 0;    // ESP-IDF's wifi_err_reason_t of the last disconnect
 static Print *say = &Serial;      // set to the console tee by the caller
 // Board swap: the holds also reach the Thread radio (Matter pairing opens on 5 s; forgotten on 15 s). Null elsewhere.
 static void (*on_hold_claim)() = nullptr, (*on_factory_reset)() = nullptr;
@@ -216,6 +221,10 @@ static void begin(const char *hostname) {
   }
   m.end();
   WiFi.persistent(false);
+  WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t i) { lost_reason = i.wifi_sta_disconnected.reason; },
+               ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);  // the strongest access point, not the first one found (a few seconds more)
+  WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
   WiFi.setHostname(hostname);  // (the caller may enable IPv6 etc. before this)
   WiFi.setAutoReconnect(true);
   if (ssid.length()) {
@@ -260,12 +269,19 @@ static void poll(bool busy) {
     WiFi.setAutoReconnect(true);
     WiFi.disconnect();
     WiFi.begin(ssid.c_str(), psk.c_str());
-    sta_since = now;
+    sta_since = retry_at = now;
   }
   bool linked = WiFi.status() == WL_CONNECTED;
   if (linked && !wifi_ok) { wifi_ok = true; st.putBool("wok", true); }
+  if (!linked && ssid.length() && !settingUp() && !scanning && now - retry_at > RETRY_MS) {
+    retry_at = now;
+    say->printf("wifi: not on the network for %lu s (last reason %u): asking again\n", (unsigned long)((now - sta_since) / 1000),
+                (unsigned)lost_reason);
+    WiFi.disconnect();
+    WiFi.begin(ssid.c_str(), psk.c_str());
+  }
   if (linked) {
-    sta_since = now;
+    sta_since = retry_at = now;
     if (ap_on) stopAp();
   } else if (!settingUp() && !wifi_ok && now - sta_since > AP_AFTER_MS) {
     startAp();  // a network that has never worked (a wrong password?): keeps trying it meanwhile
