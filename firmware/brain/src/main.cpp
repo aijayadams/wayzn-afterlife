@@ -1530,6 +1530,7 @@ static void clearFault(const char *who) {
 }
 
 static void printStatus() {
+  OUT.printf("# firmware %s, built %s %s\n", *FW_VERSION ? FW_VERSION : "dev", __DATE__, __TIME__);
   const stm::Status &s = P.st;
   OUT.printf("# door=%s position=%s (%s) p=%d U=%X Z=%d H=%X K=%d fault=%s\n", stm::phaseName(phase),
              pos_know == POS_KNOWN ? "known" : pos_know == POS_INFERRED ? "inferred" : "UNKNOWN", pos_why, s.p, s.U,

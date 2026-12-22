@@ -71,6 +71,8 @@ The door is in service with dogs using it. These rules apply to every session th
   password; without it a door is set up per docs/PAIRING.md and OTA needs `WAYZN_DOOR_KEY=<key>`):
   `pio run -e brain` builds; `pio run -e brain-ota -t upload --upload-port <door-address>` flashes over
   Wi-Fi (the default port is `wayzn-esp.local`).
+- **Releases:** `gh workflow run release.yml` ([how](firmware/README.md#cutting-a-release)). Never upload a firmware file built on
+  your own computer: `secrets.ini` puts your Wi-Fi password and key in it.
 - **Console:** `nc <door-address> 23`, first line `auth <the door key>`, then `?` for the commands:
   `status`, `ge` (one frame and its rise over the background), `gebg` (relearn the empty doorway),
   `cal`, `fault clear`, `cfg` (resend the STM setup), `profile`, `log on|off`, `raw <stm line>`

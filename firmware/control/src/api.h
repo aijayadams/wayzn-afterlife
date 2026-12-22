@@ -177,7 +177,7 @@ static void handleStatus() {
   if (age > 15000) strlcpy(s.state, "unknown", sizeof s.state);
   static char b[2000];  // net task only; kept off its 6 KB stack
   snprintf(b, sizeof b,
-           "{\"device\":\"control-board\",\"firmware\":\"" __DATE__ " " __TIME__ "\",\"features\":[%s],\"engaged\":%s,"
+           "{\"device\":\"control-board\",\"version\":\"" FW_VERSION "\",\"firmware\":\"" __DATE__ " " __TIME__ "\",\"features\":[%s],\"engaged\":%s,"
            "\"state\":\"%s\",\"detail\":\"%s\",\"position\":\"%s\",\"p\":%d,\"fault\":%s%s%s,"
            "\"presence\":%s,\"occupied\":%s,\"presence_age_ms\":%ld,\"occupied_age_ms\":%ld,\"auto\":%s,\"hold\":%s,\"close_pending\":%s,\"grideye_ok\":%s,"
            "\"status_age_ms\":%lu,\"uptime_s\":%lu,\"motor_current\":%d,\"last_move_peak_current\":%d,\"travel_counts\":%d,"

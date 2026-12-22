@@ -1681,7 +1681,7 @@ static void inputs_poll() {
 
 // ---------------------------------------------------------------- console
 static void status() {
-  say("fw %s %s  up %lus  chip %s rev %d  heap %u  psram %u (free %u)\n", __DATE__, __TIME__, millis() / 1000,
+  say("fw %s (built %s %s)  up %lus  chip %s rev %d  heap %u  psram %u (free %u)\n", *FW_VERSION ? FW_VERSION : "dev", __DATE__, __TIME__, millis() / 1000,
       ESP.getChipModel(), ESP.getChipRevision(), ESP.getFreeHeap(), ESP.getPsramSize(), ESP.getFreePsram());
   if (WiFi.status() == WL_CONNECTED)
     say("wifi %s  ip %s  rssi %d dBm  ch %d  bssid %s\n", WiFi.SSID().c_str(), WiFi.localIP().toString().c_str(),
@@ -2128,7 +2128,7 @@ void setup() {
 
   Serial.begin(115200);
   delay(100);
-  say("\nwayzn-afterlife control board, bring-up firmware %s %s\n", __DATE__, __TIME__);
+  say("\nwayzn-afterlife control board, firmware %s (built %s %s)\n", *FW_VERSION ? FW_VERSION : "dev", __DATE__, __TIME__);
   led(0, 0, 16);
   const esp_reset_reason_t why = esp_reset_reason();
   door_on = prefs.getBool("door_on", false);

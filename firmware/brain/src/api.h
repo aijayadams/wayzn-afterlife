@@ -149,10 +149,10 @@ static void handleStatus() {
   portENTER_CRITICAL(&mux);
   s = snap;
   portEXIT_CRITICAL(&mux);
-  static char *b = (char *)malloc(1500);  // net task only; kept off its 6 KB stack (heap, not static RAM)
+  static char *b = (char *)malloc(1600);  // net task only; kept off its 6 KB stack (heap, not static RAM)
   if (!b) { cors(); web->send(503, "application/json", "{\"error\":\"no memory\"}"); return; }
-  snprintf(b, 1500,
-           "{\"state\":\"%s\",\"detail\":\"%s\",\"position\":\"%s\",\"p\":%d,\"fault\":%s%s%s,"
+  snprintf(b, 1600,
+           "{\"version\":\"" FW_VERSION "\",\"state\":\"%s\",\"detail\":\"%s\",\"position\":\"%s\",\"p\":%d,\"fault\":%s%s%s,"
            "\"presence\":%s,\"occupied\":%s,\"presence_age_ms\":%ld,\"occupied_age_ms\":%ld,\"auto\":%s,\"hold\":%s,\"close_pending\":%s,\"grideye_ok\":%s,"
            "\"status_age_ms\":%lu,\"uptime_s\":%lu,\"motor_current\":%d,\"last_move_peak_current\":%d,\"travel_counts\":%d,"
            "\"travel_inches\":%.2f,\"last_move_effort\":%d,\"effort_current\":%d,\"effort_limit\":%d,\"profile_stored\":%s,"

@@ -34,13 +34,14 @@ Commands are acknowledged in 0.1-0.2 s, before the door has moved. Poll `/api/st
 `GET /api/status`:
 
 ```json
-{"state":"closed","detail":"closed","position":"known","p":-75,"fault":null,
+{"version":"2026.12.21","state":"closed","detail":"closed","position":"known","p":-75,"fault":null,
  "presence":false,"occupied":false,"auto":true,"hold":false,"grideye_ok":true,
  "status_age_ms":6847,"uptime_s":14,
  "settings":{"auto_open":true,"auto_close":true,"obstruction_detection":true,"hold_s":15,
   "open_percent":45.2,"open_inches":8.0,"open_counts":-6136,"presence_threshold":1.00,"occupied_threshold":0.60}}
 ```
 
+- `version`: the release this firmware is, such as `2026.12.21`; empty if it was built from source.
 - `state`: `open` | `closed` | `opening` | `closing` | `unknown`. `unknown` when there is
   no STM status in the last 15 s, or the STM is unconfigured/calibrating/failed: never a guess.
   An obstruction reversal reads `opening`.

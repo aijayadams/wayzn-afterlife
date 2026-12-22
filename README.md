@@ -56,6 +56,8 @@ cd wayzn-afterlife/firmware/brain
 pio run -e brain -t upload
 ```
 
+Or skip PlatformIO and flash the [ready-made firmware](firmware/README.md#ready-made-firmware) from the latest release.
+
 Unplug the USB when it's done.
 
 **2. Wire it to the door's control board:** seven wires and one jumper, all to test points and pads that are already

@@ -1,0 +1,117 @@
+# Tests, and a build of all three firmwares. Runs on every push and pull request; release.yml runs it too, with a version.
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
+    inputs:
+      version:
+        description: Version to build into the firmware
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  WAYZN_VERSION: ${{ inputs.version }}
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: The detector is the same in both firmwares
+        run: |
+          cmp firmware/brain/src/presence2.h firmware/control/src/presence2.h
+          cmp firmware/brain/src/drift.h firmware/control/src/drift.h
+      - name: ESP32 Add-on tests
+        working-directory: firmware/brain
+        run: |
+          c++ -std=c++17 -O2 -I src test/detector_test.cpp -o /tmp/detector_test && /tmp/detector_test
+          c++ -std=c++17 -O2 -I src test/host_test.cpp -o /tmp/host_test && /tmp/host_test
+      - name: Board swap tests
+        working-directory: firmware/control
+        run: |
+          c++ -std=c++17 -O2 -Wall -I src test/motion_test.cpp -o /tmp/motion_test && /tmp/motion_test
+          c++ -std=c++17 -O2 -Wall -I src test/door_test.cpp -o /tmp/door_test && /tmp/door_test
+          c++ -std=c++17 -O2 -I src ../brain/test/detector_test.cpp -o /tmp/det && cd ../brain && /tmp/det
+      - name: Links in the docs
+        run: python3 tools/check_docs.py
+      - name: Python tools compile
+        run: git ls-files -z '*.py' | xargs -0 python3 -m py_compile
+
+  esp32:
+    name: Build ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: ESP32 Add-on, dir: brain, file: esp32-addon }
+          - { name: Board swap C5, dir: control, file: board-swap-c5 }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: actions/cache@v6
+        with:
+          path: ~/.platformio
+          key: pio-${{ matrix.dir }}-${{ hashFiles(format('firmware/{0}/platformio.ini', matrix.dir)) }}
+      - run: pip install platformio==6.2.1
+      - name: Build
+        run: pio run -d firmware/${{ matrix.dir }} -e ${{ matrix.dir }}
+      - name: Collect
+        run: |
+          mkdir dist
+          name=dist/wayzn-${{ matrix.file }}-${WAYZN_VERSION:-dev}
+          out=firmware/${{ matrix.dir }}/.pio/build/${{ matrix.dir }}
+          cp $out/firmware.factory.bin $name-factory.bin
+          cp $out/firmware.bin $name-update.bin
+          ls -l dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: firmware-${{ matrix.file }}
+          path: dist
+          if-no-files-found: error
+
+  h2:
+    name: Build Board swap H2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    container: espressif/idf:v5.5.5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        shell: bash
+        working-directory: firmware/h2-door
+        run: |
+          . $IDF_PATH/export.sh > /dev/null
+          idf.py set-target esp32h2
+          idf.py build
+      - name: Collect
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$PWD"
+          git diff --exit-code firmware/h2-door/dependencies.lock
+          mkdir dist
+          python3 - "dist/wayzn-board-swap-h2-${WAYZN_VERSION:-dev}.zip" <<'PY'
+          import json, sys, zipfile
+          build = 'firmware/h2-door/build/'
+          files = json.load(open(build + 'flasher_args.json'))['flash_files'].values()
+          with zipfile.ZipFile(sys.argv[1], 'w', zipfile.ZIP_DEFLATED) as z:  # tools/h2-pairing/h2test.py flashes this
+              for f in ['flasher_args.json', *files]:
+                  z.write(build + f, f)
+          PY
+          ls -l dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: firmware-board-swap-h2
+          path: dist
+          if-no-files-found: error

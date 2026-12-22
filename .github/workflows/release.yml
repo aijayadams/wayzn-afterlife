@@ -1,0 +1,64 @@
+# Cut a release: tests and builds everything with the version in it, then tags main and publishes the files.
+#   gh workflow run release.yml -f version=2026.12.21 -f notes="What changed"
+# or on GitHub: Actions -> Release -> Run workflow. Nothing is tagged or published if a test or build fails.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Today's date, as 2026.12.21 (add .1 for a second release that day)
+        required: true
+      notes:
+        description: What changed, for the top of the release page
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency: release
+
+jobs:
+  check:
+    name: Check the version
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Releases are cut from main"; exit 1; }
+          [[ "$VERSION" =~ ^20[0-9]{2}\.(0[1-9]|1[0-2])\.(0[1-9]|[12][0-9]|3[01])(\.[1-9])?$ ]] \
+            || { echo "::error::The version must look like 2026.12.21 or 2026.12.21.1"; exit 1; }
+          if git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/tags/$VERSION"; then
+            echo "::error::$VERSION is already tagged"; exit 1
+          fi
+
+  build:
+    needs: check
+    uses: ./.github/workflows/ci.yml
+    with:
+      version: ${{ inputs.version }}
+
+  publish:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+      NOTES: ${{ inputs.notes }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          pattern: firmware-*
+          merge-multiple: true
+      - run: |
+          (cd dist && sha256sum wayzn-* > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          [ "$(ls dist/wayzn-*-"$VERSION"* | wc -l)" = 5 ] || { echo "::error::expected 5 files"; exit 1; }
+          { [ -z "$NOTES" ] || printf '%s\n\n' "$NOTES"; sed "s/VERSION/$VERSION/g" .github/release-notes.md; } > notes.md
+          gh release create "$VERSION" dist/* --target "$GITHUB_SHA" --title "$VERSION" --notes-file notes.md --generate-notes
