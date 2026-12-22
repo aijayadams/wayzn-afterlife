@@ -18,6 +18,8 @@ nb = "1"
 [features]
 # Also drive a resistor in place of the motor.
 load = []
+# Only hang, to check the way back.
+hang = []
 
 [profile.release]
 debug = true

@@ -23,7 +23,7 @@ use esp_hal::{
     main,
     pcnt::{channel::EdgeMode, unit::Unit},
     peripherals::{ADC1, GPIO1, GPIO6},
-    rtc_cntl::{Rtc, RwdtStage},
+    rtc_cntl::Rtc,
     time::{Duration, Rate},
 };
 
@@ -82,6 +82,8 @@ impl Bench<'_> {
     }
 
     fn expect(&mut self, what: &str, duty: u32, max: u32) {
+        // A new duty starts with the next period (50 us): the one before may still end with an edge.
+        self.delay.delay_micros(100);
         let (edges, high) = (self.count(), self.high_permille());
         let want_high = duty * 1000 / max;
         let want_edges = if duty == 0 || duty == max { 0..=0 } else { 1990..=2010 };
@@ -165,14 +167,26 @@ fn main() -> ! {
     let p = esp_hal::init(esp_hal::Config::default());
     let mut nsleep = Output::new(p.GPIO8, Level::Low, OutputConfig::default());
     let mut direction = Output::new(p.GPIO9, Level::Low, OutputConfig::default());
-    // A run takes about 10 s. Whatever hangs, the board restarts.
+    // Whatever hangs, the board restarts. Every line of the report feeds the watchdog.
     let mut rtc = Rtc::new(p.RTC_TIMER);
-    rtc.rwdt.set_timeout(RwdtStage::Stage0, Duration::from_secs(60));
     rtc.rwdt.enable();
+    report::watchdog_ticks(10 * report::SLOW_CLOCK_HZ);
     esp_log::init_uart!(p);
     report::begin(p.FLASH);
     say!("PWM check {}, motor driver asleep", option_env!("CHECK_ID").unwrap_or("dev"));
 
+    // 100 ms by the main crystal, as esp-hal's RTC time sees it: tells how far off its slow clock measure is.
+    let before = rtc.time_since_power_up();
+    Delay::new().delay_millis(100);
+    let after = rtc.time_since_power_up();
+    let period = esp_hal::peripherals::LP_AON::regs().store1().read().bits();
+    say!("100 ms is {} us in RTC time, period {period}/2^19 us", (after - before).as_micros());
+    if cfg!(feature = "hang") {
+        say!("hanging, to check that the watchdog brings the board back");
+        loop {
+            core::hint::spin_loop();
+        }
+    }
     let mut pin = Flex::new(p.GPIO10);
     pin.set_low();
     pin.set_output_enable(true);
@@ -195,6 +209,7 @@ fn main() -> ! {
         b.expect("steady", duty, max);
     }
 
+    say!("      last change ended: {}", !motor.is_duty_fade_running());
     // The motor control changes the duty about every millisecond.
     for i in 0..2000u32 {
         motor.set_duty(i * 7919 % 1025).unwrap();
@@ -214,6 +229,7 @@ fn main() -> ! {
     }
     b.check(late == 0, format_args!("off within 100 us: late {late} of 200 times"));
 
+    say!("      last change ended: {}, starting a fade", !motor.is_duty_fade_running());
     motor.start_duty_fade(0, max, Duration::from_millis(200)).unwrap();
     b.delay.delay_millis(100);
     let half = b.high_permille();
@@ -238,5 +254,5 @@ fn main() -> ! {
         0 => say!("PASSED"),
         n => say!("{n} FAILED"),
     }
-    esp_hal::system::software_reset()
+    report::restart()
 }

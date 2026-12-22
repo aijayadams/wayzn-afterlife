@@ -28,6 +28,7 @@
 #include <driver/pulse_cnt.h>
 #include <hal/usb_serial_jtag_ll.h>
 #include <esp_partition.h>
+#include <esp_rom_sys.h>
 #include <esp_timer.h>
 #include <lwip/sockets.h>
 #include <sys/time.h>
@@ -1710,7 +1711,7 @@ static void rust_log() {
     if (c != '\n' && n < sizeof l - 1) l[n++] = c;
     if (c == '\n') l[n] = 0, say("rust: %s\n", l), n = 0;
   }
-  say("rust: end\n");
+  say("rust: end (last restart: reason %d, chip %d)\n", (int)esp_reset_reason(), (int)esp_rom_get_reset_reason(0));
 }
 static void command(String line) {
   line.trim();

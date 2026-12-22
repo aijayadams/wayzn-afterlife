@@ -16,7 +16,8 @@ use esp_bootloader_esp_idf::{
 };
 use esp_hal::{
     flash::{Config, Flash},
-    peripherals::FLASH,
+    peripherals::{FLASH, LP_WDT},
+    time::Instant,
 };
 
 /// The report's size in flash, at the start of the `spiffs` partition (which nothing else uses).
@@ -88,11 +89,38 @@ pub fn begin(flash: FLASH<'static>) {
     crate::say!("image state was {state:?}, given up: {given_up:?}");
 }
 
+/// RC_SLOW, which drives the RTC watchdog: about 136 kHz.
+pub const SLOW_CLOCK_HZ: u32 = 136_000;
+
+/// Sets the time of the RTC watchdog. `Rwdt::set_timeout` depends on esp-hal's measure of the slow clock, which came
+/// out 35 times too long on the ESP32-C5: 60 s was less than 2 s.
+pub fn watchdog_ticks(ticks: u32) {
+    let wdt = LP_WDT::regs();
+    // SAFETY: the key that unlocks the watchdog's registers, a time in ticks, and the lock again.
+    unsafe {
+        wdt.wdtwprotect().write(|w| w.bits(0x50D8_3AA1));
+        // The hardware doubles the first stage's time.
+        wdt.wdtconfig(0).write(|w| w.hold().bits(ticks / 2));
+        wdt.wdtfeed().write(|w| w.wdt_feed().set_bit());
+        wdt.wdtwprotect().write(|w| w.bits(0));
+    }
+}
+
+/// Restarts the board through the RTC watchdog, which resets the whole chip. After `software_reset` the C++ firmware
+/// did not come back on the network.
+pub fn restart() -> ! {
+    watchdog_ticks(SLOW_CLOCK_HZ / 5);
+    loop {
+        core::hint::spin_loop();
+    }
+}
+
 /// Adds a line to the report, and to the serial port.
 pub fn say(args: fmt::Arguments) {
     let mut line = Line { text: [0; LINE], len: 0 };
-    let _ = line.write_fmt(args);
+    let _ = write!(line, "{:5} ms  {args}", Instant::now().duration_since_epoch().as_millis());
     log::info!("{args}");
+    watchdog_ticks(10 * SLOW_CLOCK_HZ);
     critical_section::with(|cs| {
         if let Ok(mut report) = REPORT.borrow(cs).try_borrow_mut()
             && let Some(report) = report.as_mut()
@@ -111,5 +139,5 @@ macro_rules! say {
 fn panic(info: &core::panic::PanicInfo) -> ! {
     crate::driver_asleep();
     crate::say!("PANIC {info}");
-    esp_hal::system::software_reset()
+    restart()
 }
