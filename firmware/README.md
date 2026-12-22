@@ -40,7 +40,7 @@ esptool --port <port> write-flash 0x0 wayzn-esp32-addon-<version>-factory.bin
 The Add-on connects by USB, before it is wired to the door. The Board swap connects through a
 [serial adapter on J1](../docs/CONTROL-BOARD.md#first-flash). **A `factory` file erases a door's settings and key.**
 
-**A door that is already set up:** send it the `update` file over Wi-Fi, with the door still. It keeps its settings. The sender is
+**A door that is already set up:** send it the `update` file over Wi-Fi, with the door still. It keeps its settings and key. The sender is
 [espota.py](https://github.com/espressif/arduino-esp32/blob/4.0.0/tools/espota.py), one Python file with nothing to install:
 
 ```
