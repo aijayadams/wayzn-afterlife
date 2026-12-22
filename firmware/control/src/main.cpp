@@ -905,7 +905,8 @@ static int soft_limit = 0;  // a lower limit for the whole operation (stowing th
 static constexpr int STOW_MA = 450;
 static bool attended = true;  // a console move: it stops if the console goes silent. The door's own moves don't need one
 
-// watch: a closing leg that must not start, or go on, with the doorway not clear. Off only for the short back-offs.
+// watch: a closing leg that must not start, or go on, with the doorway not clear. Off only for the short back-offs and
+// the last 5 cm of the door's own closes (nearly_shut).
 static LegResult run_leg(const char *name, char dir, int goal, float speed, int limit = 0, bool use_learned = false,
                          bool watch = true) {
   watch = watch && dir == 'b';
@@ -918,7 +919,7 @@ static LegResult run_leg(const char *name, char dir, int goal, float speed, int 
     say("%s: refused (OTA, encoder, console, VM %.2f V or nFAULT)\n", name, vm);
     return r;
   }
-  if (watch && !doorway_ok()) {
+  if (watch && !(use_learned && nearly_shut(pos_x(), door_closed, homed)) && !doorway_ok()) {
     say("%s: not closing, doorway %s\n", name, doorway().state);
     r.how = last_how = Ended::DOORWAY;
     return r;
@@ -966,7 +967,7 @@ static LegResult run_leg(const char *name, char dir, int goal, float speed, int 
       if (client.read() == 'x') stop = "console", r.how = Ended::USER;
     }
     if (attended && (now - rx_t > 1500 || !client.connected())) stop = "console lost";
-    if (watch && !stop && !doorway_ok()) stop = "doorway not clear", r.how = Ended::DOORWAY;
+    if (watch && !stop && !(use_learned && nearly_shut(pos_x(), door_closed, homed)) && !doorway_ok()) stop = "doorway not clear", r.how = Ended::DOORWAY;
     if (!stop) stop = service_move(dir, &r.how);
     if ((vm = vm_volts()) >= 9.0f) vm_low_since = 0;
     else if (!vm_low_since) vm_low_since = now;
@@ -1095,7 +1096,7 @@ static Ended go_run(bool react = true) {
   if (!shut || x < to) r = run_leg("go", dir, abs(to - x), op_speed, 0, true);
   if (shut && !r.stopped && r.end == Leg::ARRIVED && pos_x() >= door_closed - PRESS_FROM - END_NEAR) {
     dir = 'b';
-    r = run_leg("press home", 'b', max(20, door_closed - pos_x() + 80), 200, press_ma);
+    r = run_leg("press home", 'b', max(20, door_closed - pos_x() + 80), 200, press_ma, false, false);  // nearly shut
     if (!r.stopped && pos_x() >= door_closed - END_NEAR) {
       say("go: closed, %+d counts from where the frame was found%s\n", pos_x() - door_closed,
           r.end == Leg::ARRIVED ? ", but nothing stopped it there: find it again (closed)" : "");

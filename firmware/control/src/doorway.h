@@ -8,6 +8,10 @@
 #include <algorithm>
 #include "drift.h"
 #include "presence2.h"
+// The last 5 cm of a close (767 counts per inch) don't ask the Grid-EYE: the arriving panel fills its view, and only the
+// motor current stops the door there. Counts from open, larger is more closed; closed is 0 while it isn't known.
+constexpr int NEARLY_SHUT = 1510;
+inline bool nearly_shut(int pos, int closed, bool homed) { return homed && closed > 0 && pos >= closed - NEARLY_SHUT; }
 
 class Doorway {
  public:

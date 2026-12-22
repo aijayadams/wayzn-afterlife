@@ -25,8 +25,8 @@
 // 7. Door position (Board swap only; the ESP32 Add-on doesn't pass one). Near closed, the empty scene is the
 //    closed-door snapshot less the whole room's cooling since (median over rows 0-1 and cols 5-7). After a long cold
 //    open the arriving panel reads up to +0.65 against a background learned on the open view, at the 0.6 occupied level:
-//    20 of 111 recorded closes turned back in the last 20 % of the travel, mostly on those cells (4 with this rule). Warmth up to the closed scene
-//    is covered, but by no more than near_cap (0.3 C) and only when nearly shut (near_closed: under 4 cm of gap), so a
+//    32 of 113 recorded closes turned back, mostly on those cells (12 with this rule). Warmth up to the closed scene
+//    is covered, but by no more than near_cap (0.4 C) and only once the panel is in view (near_closed), so a
 //    dog (1 C or more) still reads as occupied, also on cells that cooled more than that.
 // 6. Residue release. After a dog lies or stands by the door and leaves, the floor where it was
 //    stays warm (0.4-0.7 reference-C over the background, one or two pixels) and rule 4 holds
@@ -63,7 +63,7 @@
 //      pixel). A newly warm pixel is a dog from its first frame. A pixel that goes cold forgets.
 //    - `res_long` = 1200 (2 min, counted once the trends have levelled off: 3-4 min after the warmth came): warmth that has
 //      not re-warmed for this long is let go however warm it once was. The view
-//      itself can change for good: a curtain moved (2026-12-22) read up to +1.3 and held the door open in the cold for 10 min with
+//      itself can change for good: on 2026-12-22 a patch read up to +1.3 and held the door open in the cold for 10 min with
 //      nobody there. The longest a recorded dog kept still is ~65 s.
 //    Cost: a dog that keeps perfectly still for over 3 min is released (a close then stops on the motor current alone); a faint dog (fast value never >= 1.1, 5 s trend never >= 0.75) that holds perfectly still for 90 s is released
 //    too; the sensor cannot tell it from the warmth it leaves behind. Setting res_frames = 0 turns
@@ -106,8 +106,8 @@ struct Params {
   // [7] door position (when the caller knows it): near closed, the empty scene is the closed-door snapshot,
   // less however much the whole room has cooled since. Warmth that only brings a pixel back up to that is the
   // panel or the room coming back, not a dog; anything warmer still counts in full.
-  float near_closed = 0.2f;     // open fraction below which the closed scene is expected
-  float near_cap = 0.3f;        // most it may cover per pixel in one close (C)
+  float near_closed = 0.6f;     // open fraction below which the closed scene is expected
+  float near_cap = 0.4f;        // most it may cover per pixel in one close (C)
   float var_rate = 0.0005f;     // noise learning rate (frame-difference variance), while clear
   // [6] residue release
   int res_frames = 900;         // a warm pixel still (no re-warming) this long (90 s) is residue; 0 = off

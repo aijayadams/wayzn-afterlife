@@ -114,6 +114,17 @@ static void logic() {
   { World w; w.d.calibrate(w.t, false); w.wait(100); w.in.known = false; w.end(Act::CALIBRATE, Ended::FAILED); CHECK(w.wait(100) == Act::HOME); }
 }
 
+// A dog that comes up in the last 5 cm: the close finishes, then the door opens fully if the dog is still there.
+static void late_dog() {
+  puts("-- a dog in the last 5 cm");
+  for (bool stays : {true, false}) {
+    World w; w.d.auto_open = true; w.wait(5000); w.press(); CHECK(w.wait(10000) == Act::CLOSE);
+    w.dog(true); w.end(Act::CLOSE, Ended::DONE); w.in.open = false; w.dog(stays);
+    if (stays) CHECK(w.wait(100) == Act::OPEN);
+    else CHECK(w.wait(HOUR) == Act::NONE);
+  }
+}
+
 static void stow() {
   puts("-- the arm");
   { World w(true, false); w.d.auto_open = true; w.wait(1000); w.d.arm(w.t, true); CHECK(w.wait(100) == Act::STOW);
@@ -222,8 +233,18 @@ static void panel() {
 }
 
 // A real cold morning (2026-12-22, test/data/warm-view.txt.gz: ms, phase, position, 64 pixels as (C + 16) x 4). At 184 s a
-// curtain was moved and the view stayed warmer; a camera shows the doorway empty from about 240 s. The door stood open
+// person and dogs passed and the view stayed warmer; a camera shows the doorway empty from about 240 s. The door stood open
 // until the owner had the doorway learned again (767 s), and three closes turned back on the arriving panel.
+static void nearly() {
+  puts("-- the last 5 cm");
+  CHECK(nearly_shut(5366, 5366, true));
+  CHECK(nearly_shut(5366 - 1510, 5366, true));
+  CHECK(!nearly_shut(5366 - 1511, 5366, true));
+  CHECK(!nearly_shut(0, 5366, true));
+  CHECK(!nearly_shut(5366, 0, true));       // closed position not known
+  CHECK(!nearly_shut(5366, 5366, false));   // position not known
+}
+
 static void morning() {
   puts("-- a view that changed for good");
   FILE *f = popen("gzip -dc test/data/warm-view.txt.gz", "r");
@@ -253,10 +274,12 @@ static void morning() {
 }
 
 int main() {
+  nearly();
   morning();
   panel();
   logic();
   stow();
+  late_dog();
   sensor();
   printf(bad ? "%d FAILED\n" : "all passed\n", bad);
   return bad != 0;
