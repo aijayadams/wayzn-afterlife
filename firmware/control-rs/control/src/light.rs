@@ -24,7 +24,7 @@ type Rgb = [u8; 3];
 
 /// ms: how long it has been running, for the blinking.
 fn colour(ms: u64) -> Rgb {
-    let blink = |colour: Rgb, every: u64| if ms / every % 2 == 0 { colour } else { [0; 3] };
+    let blink = |colour: Rgb, every: u64| if (ms / every).is_multiple_of(2) { colour } else { [0; 3] };
     match shared(|s| s.light) {
         Light::Waiting => return blink([48, 24, 0], 400),
         Light::Fault => return blink([48, 0, 0], 400),

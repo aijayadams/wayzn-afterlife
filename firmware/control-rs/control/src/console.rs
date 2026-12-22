@@ -67,10 +67,21 @@ async fn command(line: &str) -> String {
         "" => return String::new(),
         "?" | "help" => {
             return "status | door open|close|stop | door clear | door auto on|off | calibrate | relearn\n\
-                    go back (to the firmware before this one) | reboot\n"
+                    go back (to the firmware before this one) | reboot\n\
+                    wifi drop (for 40 s) | setup hold (as the button, 5 s) | web (the last connections)\n"
                 .into();
         }
         "status" => return status(),
+        "web" => return web::last(),
+        "setup hold" => {
+            claim::open_again();
+            shared::PAIR.signal(());
+            return String::new();
+        }
+        "wifi drop" => {
+            net::STAY_OFF_S.store(40, Relaxed);
+            return String::new();
+        }
         "go back" => return format!("not going back: {}\n", update::go_back().await),
         "reboot" => {
             // Never in the middle of a move.

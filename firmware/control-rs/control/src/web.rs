@@ -1,12 +1,13 @@
 //! The local API (docs/API.md): the same answers as the C++ firmware's.
 
-use alloc::{format, string::String, vec, vec::Vec};
-use core::sync::atomic::Ordering::Relaxed;
+use alloc::{collections::VecDeque, format, string::String, vec, vec::Vec};
+use core::{cell::RefCell, sync::atomic::Ordering::Relaxed};
 
 use crate::{
     claim,
     shared::{self, count, net, now_ms, shared},
 };
+use critical_section::Mutex;
 use door_logic::{board::Command, status::About};
 use embassy_net::{
     Stack,
@@ -237,6 +238,24 @@ async fn close(socket: &mut TcpSocket<'_>) {
     }
 }
 
+/// The last connections: the other side's port, how it went, and the socket's state then.
+static LAST: Mutex<RefCell<VecDeque<String>>> = Mutex::new(RefCell::new(VecDeque::new()));
+
+pub fn last() -> String {
+    let lines: Vec<String> = critical_section::with(|cs| LAST.borrow_ref(cs).iter().cloned().collect());
+    lines.join("\n") + "\n"
+}
+
+fn remember(line: String) {
+    critical_section::with(|cs| {
+        let mut last = LAST.borrow_ref_mut(cs);
+        if last.len() >= 24 {
+            last.pop_front();
+        }
+        last.push_back(line);
+    });
+}
+
 /// One connection at a time, each in a task of its own.
 #[embassy_executor::task(pool_size = shared::WEB_ASKERS)]
 pub async fn web(stack: Stack<'static>, asker: usize) {
@@ -247,9 +266,14 @@ pub async fn web(stack: Stack<'static>, asker: usize) {
         if socket.accept(80).await.is_err() {
             continue;
         }
+        let (port, before) = (socket.remote_endpoint().map(|e| e.port), socket.state());
+        let start = Instant::now();
         let ok = with_timeout(Duration::from_secs(10), exchange(asker, &mut socket)).await;
-        let counter = if ok.ok().flatten().is_some() { &count::REQUESTS } else { &count::BROKEN };
+        let (ms, after) = (start.elapsed().as_millis(), socket.state());
+        let counter = if matches!(ok, Ok(Some(()))) { &count::REQUESTS } else { &count::BROKEN };
         counter.fetch_add(1, Relaxed);
         close(&mut socket).await;
+        let end = socket.state();
+        remember(format!("{asker} port {port:?} {before:?}, {ms} ms {ok:?} {after:?}, {end:?}"));
     }
 }

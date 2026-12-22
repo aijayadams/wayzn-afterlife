@@ -141,6 +141,9 @@ pub mod count {
 
 /// The network, for the light and the door.
 pub mod net {
+    /// Stay off the network for so many seconds: to try what happens when it goes away.
+    pub static STAY_OFF_S: super::AtomicU32 = super::AtomicU32::new(0);
+
     use core::sync::atomic::{AtomicBool, AtomicU32};
 
     pub static UP: AtomicBool = AtomicBool::new(false);

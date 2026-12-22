@@ -39,3 +39,8 @@ motor = []
 debug = true
 lto = "fat"
 codegen-units = 1
+
+# A repeated SYN can reach the wrong socket and reset the connection (smoltcp issue 1215). Until that is fixed there,
+# this needs a checkout with the change next to this repository, as for esp-hal.
+[patch.crates-io]
+smoltcp = { path = "../../../../smoltcp" }

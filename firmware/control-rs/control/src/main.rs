@@ -161,7 +161,7 @@ async fn join(mut wifi: WifiController<'static>, stack: Stack<'static>) {
             Ok(Ok(_)) if with_timeout(Duration::from_secs(20), stack.wait_config_up()).await.is_ok() => {
                 set(true);
                 shared::log(format!("wifi up, {:?} dBm", wifi.rssi()));
-                while wifi.is_connected() && stack.is_config_up() {
+                while wifi.is_connected() && stack.is_config_up() && net::STAY_OFF_S.load(Relaxed) == 0 {
                     Timer::after_millis(500).await;
                 }
                 set(false);
@@ -172,7 +172,7 @@ async fn join(mut wifi: WifiController<'static>, stack: Stack<'static>) {
             Err(_) => shared::log("wifi: not joined within 20 s".into()),
         }
         let _ = with_timeout(Duration::from_secs(3), wifi.disconnect_async()).await;
-        Timer::after_secs(2).await;
+        Timer::after_secs(2 + net::STAY_OFF_S.swap(0, Relaxed) as u64).await;
     }
 }
 

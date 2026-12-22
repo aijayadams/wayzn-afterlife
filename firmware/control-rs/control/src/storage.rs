@@ -185,7 +185,7 @@ fn all<P: esp_nvs::platform::Platform>(nvs: &mut Nvs<P>, except: &[&str]) -> Opt
         let value = value.or_else(|_| nvs.get::<u8>(&namespace, &key).map(|v| alloc::format!("{v}")));
         let value = value.or_else(|_| nvs.get::<String>(&namespace, &key));
         let value = value.or_else(|_| nvs.get::<Vec<u8>>(&namespace, &key).map(|v| alloc::format!("{v:?}")));
-        let value = value.map_or_else(|e| alloc::format!("{e:?}"), |v| v);
+        let value = value.unwrap_or_else(|e| alloc::format!("{e:?}"));
         all.push(alloc::format!("{namespace:?} {key:?} {kind:?} {value}"));
     }
     all.sort();
