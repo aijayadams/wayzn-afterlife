@@ -139,6 +139,8 @@ pub mod count {
     pub static PASSES: AtomicU32 = AtomicU32::new(0);
     pub static LONGEST_WITHOUT_FLASH: AtomicU32 = AtomicU32::new(0);
     pub static LONGEST_PASS: AtomicU32 = AtomicU32::new(0);
+    /// The first passes over 20 ms: when they ended, and how long they were, ms.
+    pub static SLOW: [(AtomicU32, AtomicU32); 12] = [const { (AtomicU32::new(0), AtomicU32::new(0)) }; 12];
     pub static REQUESTS: AtomicU32 = AtomicU32::new(0);
     pub static BROKEN: AtomicU32 = AtomicU32::new(0);
 }

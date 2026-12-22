@@ -5,9 +5,9 @@
 //! itself once the door's loop runs and it has been on the network for [`CONFIRM_S`]; if that doesn't happen within
 //! [`GIVE_UP_S`], it restarts, and the board is back at the firmware before it.
 //!
-//! Three threads, so nothing the network does holds up the door: the door's loop and the motor (priority 3), the
-//! sensors (1), and everything else (0): the web API, the report. The radio's own threads run above them, and the
-//! motor's failsafe timer is an interrupt.
+//! Three threads, so nothing the network does holds up the door: the door's loop and the motor (priority 31, the
+//! highest), the sensors (1), and everything else (0): the web API, the report. The radio's own threads run in between:
+//! joining a network keeps one of them busy for 0.7 s. The motor's failsafe timer is an interrupt.
 
 #![no_std]
 #![no_main]
@@ -153,7 +153,9 @@ fn start_network(spawner: Spawner, wifi: esp_hal::peripherals::WIFI<'static>) ->
     // A trial can pretend to be a new door.
     let network: Option<String> = storage::get("setup", "ssid").filter(|_| option_env!("NEW_DOOR").is_none());
     let network = network.filter(|name| !name.is_empty());
-    let network = network.map(|name| (name, storage::get("setup", "psk").unwrap_or_default()));
+    // Or that its password was mistyped.
+    let password = option_env!("WRONG_PASSWORD").map(String::from).or_else(|| storage::get("setup", "psk"));
+    let network = network.map(|name| (name, password.unwrap_or_default()));
     let (home, own) = (Interface::station(), Interface::access_point());
     let mac = home.mac_address();
     let mut controller = WifiController::new(wifi, ControllerConfig::default()).map_err(|_| "Wi-Fi doesn't start")?;
@@ -230,6 +232,9 @@ async fn trial(until_s: u64) -> u32 {
         passes > 300 && plain < 10_000,
         format_args!("the door's loop: {passes} a second, longest {plain} us, {longest} us while flash is used"),
     );
+    for (at, ms) in count::SLOW.iter().map(|s| (s.0.load(Relaxed), s.1.load(Relaxed))).filter(|s| s.0 > 0) {
+        say!("      a pass of {ms} ms, until {at} ms");
+    }
     let got = count::ACCELERATIONS.load(Relaxed) - accelerations;
     check(got.abs_diff(ms / 100) <= 8, format_args!("accelerometer: {got} readings in {ms} ms"));
     say!("      Grid-EYE: {} frames", count::FRAMES.load(Relaxed) - frames);
@@ -308,7 +313,7 @@ async fn main(spawner: Spawner) -> ! {
     };
     spawner.spawn(logger().unwrap());
     let button = p.GPIO26;
-    thread!("door", 3, door::door(parts, button, install, door_settings));
+    thread!("door", 31, door::door(parts, button, install, door_settings));
     let (i2c, sda, scl) = (p.I2C0, p.GPIO27, p.GPIO24);
     thread!("sensors", 1, sensors::sensors(i2c, sda, scl, arm));
     spawner.spawn(alive().unwrap());

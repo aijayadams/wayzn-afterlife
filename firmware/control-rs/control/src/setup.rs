@@ -17,7 +17,7 @@ use embassy_net::{
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use esp_radio::wifi::{
-    AuthenticationMethodConfig, Config, WifiController,
+    AuthenticationMethodConfig, Config, ConnectionError, WifiController,
     ap::AccessPointConfig,
     scan::{ScanConfig, ScanTypeConfig},
     sta::{ScanMethod, StationConfig},
@@ -99,7 +99,7 @@ impl Radio {
     ) -> Self {
         let name = format!("wayzn-door-{:02x}{:02x}", mac[4], mac[5]);
         page(|p| p.name = name.clone());
-        let worked = storage::get("setup", "wok").unwrap_or(false);
+        let worked = option_env!("WRONG_PASSWORD").is_none() && storage::get("setup", "wok").unwrap_or(false);
         Self { wifi, stack, network, worked, name, on: false }
     }
 
@@ -113,7 +113,10 @@ impl Radio {
                 Config::Station(station)
             })
         });
-        match config.map(|c| self.wifi.set_config(&c)) {
+        let start = Instant::now();
+        let done = config.map(|c| self.wifi.set_config(&c));
+        log(format!("wifi: set up in {} ms, from {} ms", start.elapsed().as_millis(), start.as_millis()));
+        match done {
             Some(Ok(())) => {}
             Some(Err(why)) => log(format!("wifi: can't be set up: {why:?}")),
             None => log("wifi: this name or password can't be used".into()),
@@ -181,7 +184,9 @@ impl Radio {
                 }
                 log("wifi: joined, but no address".into());
             }
-            Ok(Err(why)) => log(format!("wifi: not joined: {why:?}")),
+            // Never the whole of it: the network's name is in there.
+            Ok(Err(ConnectionError::Failed(info))) => log(format!("wifi: not joined: {:?}", info.reason)),
+            Ok(Err(_)) => log("wifi: not joined".into()),
             Err(_) => log("wifi: not joined within 20 s".into()),
         }
         false

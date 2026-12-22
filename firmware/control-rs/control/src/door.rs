@@ -212,6 +212,12 @@ pub async fn door(parts: Parts, button: GPIO26<'static>, install: Install, setti
         Timer::after_millis(2).await;
         let us = last.elapsed().as_micros() as u32;
         last = Instant::now();
+        if us > 20_000
+            && let Some((at, ms)) = count::SLOW.iter().find(|s| s.0.load(Relaxed) == 0)
+        {
+            at.store(last.as_millis() as u32, Relaxed);
+            ms.store(us / 1000, Relaxed);
+        }
         count::LONGEST_PASS.fetch_max(us, Relaxed);
         if report::uses() == flash {
             count::LONGEST_WITHOUT_FLASH.fetch_max(us, Relaxed);
