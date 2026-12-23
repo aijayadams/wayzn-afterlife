@@ -4,6 +4,7 @@
 use alloc::{format, string::String, vec, vec::Vec};
 use core::{
     cell::RefCell,
+    pin::pin,
     sync::atomic::{AtomicU32, Ordering::Relaxed},
 };
 
@@ -200,9 +201,17 @@ impl Radio {
         };
         set(true);
         log(format!("wifi up, {:?} dBm", self.wifi.rssi()));
-        let mut ask = None;
-        while self.wifi.is_connected() && self.stack.config_v4().is_some() && net::STAY_OFF_S.load(Relaxed) == 0 {
-            Timer::after_millis(500).await;
+        let (mut ask, mut why) = (None, None);
+        let mut gone = pin!(self.wifi.wait_for_disconnect_async());
+        while why.is_none()
+            && self.wifi.is_connected()
+            && self.stack.config_v4().is_some()
+            && net::STAY_OFF_S.load(Relaxed) == 0
+        {
+            if let Either::First(Ok(info)) = select(gone.as_mut(), Timer::after_millis(500)).await {
+                why = Some((info.reason, info.rssi)); // the rest names the network
+                break;
+            }
             // It is on a network, so a hold has nothing to do here.
             ask = ASK.try_take().filter(|a| matches!(a, Ask::Join(..)));
             if ask.is_some() {
@@ -210,7 +219,10 @@ impl Radio {
             }
         }
         set(false);
-        log("wifi lost".into());
+        log(match why {
+            Some((reason, dbm)) => format!("wifi lost: {reason:?}, {dbm} dBm"),
+            None => format!("wifi lost: still joined {}", self.wifi.is_connected()),
+        });
         ask
     }
 
