@@ -52,8 +52,10 @@ fn status() -> String {
     let door = shared(|s| s.status.clone()).map(|s| s.json(about, now_ms()));
     let confirmed =
         if update::confirmed() { "confirmed" } else { "on trial: the next restart brings back the last one" };
+    let crash = shared(|s| s.crash.clone());
+    let crash = if crash.is_empty() { crash } else { format!("CRASHED before this start, {crash}\n") };
     format!(
-        "fw {} (Rust, built {}), {confirmed}\nup {uptime_s} s, {} bytes free, network up {}\n{}\n",
+        "fw {} (Rust, built {}), {confirmed}\n{crash}up {uptime_s} s, {} bytes free, network up {}\n{}\n",
         web::VERSION,
         env!("BUILT"),
         esp_alloc::HEAP.free(),
@@ -150,6 +152,8 @@ async fn command(line: &str) -> String {
             if shared(|s| s.panel.is_some_and(|p| p.moving.is_some())) {
                 return "the door is moving\n".into();
             }
+            // For a test of what is kept of a crash.
+            assert!(option_env!("CRASH").is_none(), "asked to");
             report::restart()
         }
         "ge" => return picture(),
