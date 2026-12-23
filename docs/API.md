@@ -8,8 +8,11 @@ ever added.
 - **Address:** `wayzn-esp.local` (ESP32 Add-on) or `wayzn-control.local` (Board swap). The door announces itself as
   `_wayzn._tcp` with `model=addon|boardswap` and `claimed=0|1`, and with `noise=1` if it can talk
   [encrypted](#encrypted).
-- **Key:** every request needs `Authorization: Bearer <the door key>`. Without it: `401` with
+- **Key:** every request needs the door's key, and goes [encrypted](#encrypted). Without the key: `401` with
   `{"ok":false,"reason":"unauthorized"}`, or `"not claimed"` while the door has no key yet.
+- **In plain:** a key from firmware that couldn't encrypt (up to 2026.12.23) also works in an ordinary request, with
+  `Authorization: Bearer <the door key>`, until it is replaced. A key that was given out encrypted never does: `401` with
+  `"noise":1`.
 
 In this page, *the STM* is the motor controller on Wayzn's board, *the brain* is the ESP32 wired to it, and *the Grid-EYE* is
 the thermal sensor.
@@ -95,22 +98,25 @@ In `/api/status` under `settings`; written with `POST /api/settings`:
 
 For owners: [PAIRING.md](PAIRING.md).
 
-- `POST /api/claim`, no `Authorization`: `200 {"ok":true,"token":"<52 characters>"}` while the door is unclaimed (new,
+- `POST /api/claim`, only [encrypted](#encrypted): `200 {"ok":true,"token":"<52 characters>"}` while the door is unclaimed (new,
   or after a factory reset), or for 2 minutes after a 5 s hold of the setup button. Otherwise
   `403 {"ok":false,"reason":"claimed: hold the ... button 5 s to claim it again"}`. A claim replaces the key: the old
-  one gets `401` from then on. Older firmware answers `404`.
-- `GET /`: on the setup network, the Wi-Fi setup page; otherwise a small page that can claim the door.
-- `POST /setup/wifi` (form fields `ssid` or `other`, and `psk`): only on the setup network, or with the key. The Rust firmware
-  takes it only with the key; its setup page sends the network [encrypted](#encrypted).
-- The key is also the over-the-air update password and the console's `auth` line.
+  one gets `401` from then on. In plain it answers `403`.
+- `POST /api/key`, only encrypted and with the present key: `200 {"ok":true,"token":"<52 characters>"}`, a new key. The old one
+  works until the new one is first used, which has to be within 2 minutes; so a new key that got lost on the way changes
+  nothing. Store it before using it.
+- `GET /`: on the setup network, the Wi-Fi setup page; otherwise a page that says where to claim the door.
+- The setup page sends the network's name and password [encrypted](#encrypted), or not at all.
+- The key is also what updates and the [console](#the-console-updates-and-the-log) need.
 - The door makes the key with its hardware random number generator and stores only a hash of it.
 - Until the door is claimed, it takes no updates over the air.
 
 ## Encrypted
 
-The Board swap's firmware in Rust takes the same requests encrypted (it announces `noise=1`), with
-[Noise](https://noiseprotocol.org): neither the key nor anything else can be read on the way. Messages go as the bodies of
-ordinary `POST` requests, written in hexadecimal.
+Requests go encrypted with [Noise](https://noiseprotocol.org): neither the key nor anything else can be read on the way. A
+door that can announces `noise=1`; older firmware answers `404` to `/noise/...`. Messages go as the bodies of ordinary `POST`
+requests, written in hexadecimal. [`tools/door.py`](../tools/door.py) does it from a computer:
+`tools/door.py <door address> ask GET /api/status`.
 
 1. **Start.** `POST /noise/key` with the first handshake message. The answer is 8 digits, the conversation's number, and then
    the door's handshake message. Both messages carry no payload. `401` with `"noise":1` = another key,
@@ -123,12 +129,36 @@ ordinary `POST` requests, written in hexadecimal.
 | Start with | Noise protocol | Prologue | For |
 |---|---|---|---|
 | `/noise/key` | `Noise_NNpsk0_25519_ChaChaPoly_SHA256`, the pre-shared key is the SHA-256 of the door key's text | `wayzn door key 1` | Everything under `/api/` |
+| the [console](#the-console-updates-and-the-log) | the same | `wayzn door line 1` | The console, updates and the log |
 | `/noise/claim` | `Noise_NN_25519_ChaChaPoly_SHA256` | `wayzn door claim 1` | Only `POST /api/claim` |
 | `/setup/hello`, on the setup network | `Noise_NN_25519_ChaChaPoly_SHA256` | `wayzn door setup 1` | The setup page: `/setup/join` takes the network's name, a zero byte, and the password |
 
 - With the key, both sides prove that they have it. Without one (claiming and setup) nobody can listen in, but somebody
   who sits between the two and pretends to each to be the other isn't noticed.
+- Once a door has answered encrypted, a client should never send it the key in plain again: something that pretends to be an
+  older door would get it.
 - A key has to be long and random, as the door makes them: a short one could be guessed from a recorded handshake.
+
+## The console, updates and the log
+
+One connection to port 23 does all three. `tools/door.py` is the other side of it:
+
+```
+pip install noiseprotocol
+export WAYZN_DOOR_KEY=<the door key>
+tools/door.py <door address>                       # the console; ? lists the commands
+tools/door.py <door address> update <file>.bin     # new firmware
+tools/door.py <door address> log --to 127.0.0.1    # its log, passed on to a syslog server
+```
+
+- The first line is `noise ` and the first handshake message in hexadecimal. The door answers with a line: its own.
+- After that both sides send messages: two bytes for the length (the high one first), then that many encrypted bytes, at most
+  2064. The first is `hello`; the door greets, and from then on each message is a command, and what comes back is text.
+- `update <size> <MD5>`: the door says `update: go`, takes the firmware in the messages that follow, checks it, says `update: ok`
+  and restarts. Otherwise `update: failed: ` and why. Refused while the door moves.
+- `log`: the door says `log: go`, and then sends every event as a line of syslog (RFC 5424). One reader at a time.
+- With a key that still works in plain, `nc <door address> 23` and `auth <the door key>` is the console too, ArduinoOTA's
+  `espota.py` can update it, and the log can go to a syslog server over UDP.
 
 ## Matter pairing (Board swap)
 
@@ -180,7 +210,8 @@ address and token are kept in that browser and sent only to the door. Add `?demo
 - The firmware answers a browser's cross-origin check: every reply carries `Access-Control-Allow-Origin: *`,
   and an `OPTIONS` request to any path gets `204` saying that `GET` and `POST` with the `Authorization` and
   `Content-Type` headers are allowed. The token is still required for everything else.
-- The page is served over HTTPS and the door speaks plain HTTP. Chrome and Edge (142 or later) allow that for
+- What it sends to the door is encrypted (above), with [this module](../firmware/control-rs/setup-page).
+- The page is served over HTTPS and the door speaks HTTP. Chrome and Edge (142 or later) allow that for
   a device on your own network, after asking for the "local network" permission. Safari and Firefox block
   it; there, save the page and open the saved copy.
 

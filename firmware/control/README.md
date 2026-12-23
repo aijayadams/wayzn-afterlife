@@ -8,7 +8,7 @@ the button and serves the same [API](../../docs/API.md) as the ESP32 Add-on. How
 
 ```
 pio run -e control -t upload --upload-port <port>                       # first flash, serial on J1
-WAYZN_DOOR_KEY=<the door key> pio run -e control-ota -t upload          # over Wi-Fi, with the door still
+WAYZN_DOOR_KEY=<the door key> python3 ../../tools/door.py wayzn-control.local update .pio/build/control/firmware.bin  # over Wi-Fi, with the door still
 ```
 
 First flash in detail: [CONTROL-BOARD.md](../../docs/CONTROL-BOARD.md#first-flash). Then set the door up with the
@@ -75,14 +75,14 @@ console. Until then this feature is off.
 
 ## Recordings of the doorway
 
-With `syslog_host` set, the board sends the thermal frames behind every decision to syslog, each time the door moves, and each time the doorway stops being clear while it is closed, from 10 seconds before until the
+The [log](../../docs/API.md#the-console-updates-and-the-log) has the thermal frames behind every decision, each time the door moves, and each time the doorway stops being clear while it is closed, from 10 seconds before until the
 door has been closed and the doorway clear for 3 seconds. The lines read `frame e=<capture> t=<ms> ph=<door> p=<position>
 o=<presence, occupied> <64 pixels>`. [`../brain/tools/close_frames.py`](../brain/tools/close_frames.py) turns them into
 files the detector tests replay. Presence is also logged as it starts and ends, with the highest score it reached.
 
 ## Console
 
-`nc wayzn-control.local 23`, first line `auth <the door key>`. `?` lists everything.
+`WAYZN_DOOR_KEY=<the door key> python3 tools/door.py wayzn-control.local`, encrypted (`pip install noiseprotocol`). `?` lists everything.
 
 | Command | |
 |---|---|

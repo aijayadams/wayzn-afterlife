@@ -88,7 +88,8 @@ from a browser on your network ([how](docs/API.md#from-a-web-page)).
 *Configure → Show the door key*; the door page under *Door key*):
 
 ```
-WAYZN_DOOR_KEY=<the door key> pio run -e brain-ota -t upload --upload-port wayzn-esp.local
+pip install noiseprotocol
+WAYZN_DOOR_KEY=<the door key> python3 tools/door.py wayzn-esp.local update wayzn-esp32-addon-<version>-update.bin
 ```
 
 ## Getting started with the Board swap

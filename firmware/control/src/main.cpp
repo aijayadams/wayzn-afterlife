@@ -975,6 +975,7 @@ static LegResult run_leg(const char *name, char dir, int goal, float speed, int 
     while (console.known() && console.poll(said) == Line::SAID) {  // a new one waits: its handshake takes too long for here
       rx_t = now;
       if (said.startsWith("x")) stop = "console", r.how = Ended::USER;
+      else if (said.startsWith("update ")) console.write("update: failed: the door is moving\n");
     }
     if (attended && (now - rx_t > 1500 || !console.connected())) stop = "console lost";
     if (watch && !stop && !heat_allows(use_learned)) stop = "doorway not clear", r.how = Ended::DOORWAY;
@@ -1995,7 +1996,7 @@ static void poll_console() {
     line.trim();
     if (encrypted && line.startsWith("update ")) {
       ota_start();
-      const String why = console.update(line.substring(7));
+      const String why = console.update(line.substring(7), [] { return false; });  // nothing moves after ota_start()
       ota_failed();
       say("OTA error: %s\n", why.c_str());
     } else if (encrypted && line == "log") {
@@ -2100,7 +2101,7 @@ static void net_poll() {
     telnet.setNoDelay(true);
     configTime(0, 0, WiFi.gatewayIP().toString().c_str(), "pool.ntp.org");  // timestamps for syslog
     api_up = true;
-    say("wifi up: %s ip %s rssi %d ch %d. console: nc %s.local 23\n", WiFi.SSID().c_str(),
+    say("wifi up: %s ip %s rssi %d ch %d. console: tools/door.py %s.local\n", WiFi.SSID().c_str(),
         WiFi.localIP().toString().c_str(), WiFi.RSSI(), WiFi.channel(), HOSTNAME);
     led(0, 6, 0);
   } else if (!now_up && up) {

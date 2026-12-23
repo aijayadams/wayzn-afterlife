@@ -147,7 +147,7 @@ impl Talk {
 mod tests {
     use super::*;
 
-    const KINDS: [Kind; 3] = [Kind::Setup, Kind::Claim, Kind::Key([9; 32])];
+    const KINDS: [Kind; 4] = [Kind::Setup, Kind::Claim, Kind::Key([9; 32]), Kind::Line([9; 32])];
 
     fn pair(kind: Kind) -> (Talk, Talk) {
         let (phone, hello) = Phone::start([1; 32], kind).unwrap();

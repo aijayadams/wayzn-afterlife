@@ -24,6 +24,7 @@ flowchart LR
 - No build needs settings. Each door gets its Wi-Fi from a phone and makes its own key ([setup guide](../docs/PAIRING.md)).
 - For development, an optional `secrets.ini` at the top of the repo (copy [`secrets.ini.example`](../secrets.ini.example);
   never committed) can preset the Wi-Fi, key, update password and a syslog host.
+- [noise/](noise/) is the encryption both C++ firmwares share.
 
 ## Ready-made firmware
 
@@ -41,22 +42,31 @@ esptool --port <port> write-flash 0x0 wayzn-esp32-addon-<version>-factory.bin
 The Add-on connects by USB, before it is wired to the door. The Board swap connects through a
 [serial adapter on J1](../docs/CONTROL-BOARD.md#first-flash). **A `factory` file erases a door's settings and key.**
 
-**A door that is already set up:** send it the `update` file over Wi-Fi, with the door still. It keeps its settings and key. The sender is
-[espota.py](https://github.com/espressif/arduino-esp32/blob/4.0.0/tools/espota.py), one Python file with nothing to install:
+**A door that is already set up:** send it the `update` file over Wi-Fi, encrypted, with the door still. It keeps its settings and
+key. From a copy of this repo:
 
 ```
-python3 espota.py -i wayzn-esp.local -a <the door key> -f wayzn-esp32-addon-<version>-update.bin
-python3 espota.py -i wayzn-control.local -a <the door key> -f wayzn-board-swap-c5-<version>-update.bin
+pip install noiseprotocol
+export WAYZN_DOOR_KEY=<the door key>
+python3 tools/door.py wayzn-esp.local update wayzn-esp32-addon-<version>-update.bin
+python3 tools/door.py wayzn-control.local update wayzn-board-swap-c5-<version>-update.bin
 ```
 
 The `rust` file is the same firmware [written in Rust](control-rs/README.md); it is sent the same way.
 
+**From firmware 2026.12.23 or older,** which can't do that yet, the first update takes
+[espota.py](https://github.com/espressif/arduino-esp32/blob/4.0.0/tools/espota.py):
+`python3 espota.py -i <door address> -a <the door key> -f <the update file>`. Then
+[replace the key](../docs/PAIRING.md#finding-your-key-later).
+
 **The Board swap's H2:** unzip its file into a folder, then from a copy of this repo (about 2 minutes, through the C5):
 
 ```
-pip install esptool pyserial
+pip install esptool pyserial noiseprotocol
 WAYZN_DOOR_KEY=<the door key> python3 tools/h2-pairing/h2test.py flash <folder>
 ```
+
+This opens a way to the H2 through the C5 for up to 10 minutes. It is the one connection that isn't encrypted: do it on a network you trust.
 
 ## Cutting a release
 

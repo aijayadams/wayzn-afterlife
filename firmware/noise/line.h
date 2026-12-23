@@ -94,9 +94,10 @@ class Line {
     return e;
   }
 
-  // `update <size> <MD5>` was said. Takes the program that follows: waits for it, and restarts the board with it.
+  // `update <size> <MD5>` was said. Takes the program that follows: waits for it, and restarts the board with it, once
+  // the door is still: `moving` says whether it isn't.
   // Returns why not, and the connection is over.
-  String update(const String &args) {
+  String update(const String &args, bool (*moving)()) {
     int size = args.toInt();
     String md5 = args.substring(args.indexOf(' ') + 1), why;
     md5.trim();
@@ -126,7 +127,10 @@ class Line {
     write(why.length() ? "update: failed: " + why + "\n" : String("update: ok\n"));
     for (int i = 0; i < 50 && buffer && out_n; i++) flush(), delay(10);
     delay(300);
-    if (!why.length()) ESP.restart();
+    if (!why.length()) {
+      for (int still = 0; still < 20; delay(10)) still = moving() ? 0 : still + 1;
+      ESP.restart();
+    }
     end();
     return why;
   }

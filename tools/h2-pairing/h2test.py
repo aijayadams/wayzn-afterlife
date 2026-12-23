@@ -19,9 +19,11 @@ The door key comes from WAYZN_DOOR_KEY (Home Assistant shows it under Configure 
 developer, secrets.ini at the top of the repo (api_token); --host defaults to the C5's mDNS name. Each door makes its
 own pairing code (docs/PAIRING.md).
 """
-import argparse, configparser, os, re, socket, subprocess, sys, time
+import argparse, configparser, os, re, select, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+import door  # the encrypted console: pip install noiseprotocol
 SECRETS = os.path.join(HERE, '..', '..', 'secrets.ini')
 TEST_QR, TEST_MANUAL = 'MT:Y.K9042C00KA0648G00', '3497-011-2332'
 
@@ -50,28 +52,19 @@ class Console:
             if not c.has_option('secrets', 'api_token'):
                 sys.exit('no door key: set WAYZN_DOOR_KEY (Home Assistant: Configure -> Show the door key)')
             self.token = c['secrets']['api_token'].strip()
-        self.s = socket.create_connection((host, 23), timeout=5)
-        self.buf = b''
-        self.send('auth ' + self.token)
+        self.line = door.Line(host, self.token)
 
     def send(self, line):
-        self.s.sendall((line + '\n').encode())
+        self.line.send(line)
 
     def lines(self, seconds):
         """Yield console lines for up to `seconds`."""
         end = time.time() + seconds
-        self.s.settimeout(0.5)
         while time.time() < end:
-            while b'\n' in self.buf:
-                ln, self.buf = self.buf.split(b'\n', 1)
-                yield ln.decode(errors='replace').replace(self.token, '<token>').rstrip()
-            try:
-                d = self.s.recv(4096)
-            except socket.timeout:
-                continue
-            if not d:
+            for ln in self.line.lines():
+                yield ln.replace(self.token, '<token>').rstrip()
+            if select.select([self.line.socket], [], [], 0.5)[0] and not self.line.feed():
                 return
-            self.buf += d
 
 
 def stamp(t0, msg):

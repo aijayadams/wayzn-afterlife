@@ -32,6 +32,12 @@ jobs:
         run: |
           cmp firmware/brain/src/presence2.h firmware/control/src/presence2.h
           cmp firmware/brain/src/drift.h firmware/control/src/drift.h
+          cmp firmware/brain/src/provision.h firmware/control/src/provision.h
+      - name: Encryption tests
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libsodium-dev
+          c++ -std=c++17 -O2 -Wall -Wextra -fsanitize=address,undefined -I firmware/noise firmware/noise/test/noise_test.cpp \
+            -lsodium -o /tmp/noise_test && /tmp/noise_test
       - name: ESP32 Add-on tests
         working-directory: firmware/brain
         run: |
@@ -101,11 +107,13 @@ jobs:
             firmware/control-rs/target
           key: rust-test-${{ hashFiles('firmware/control-rs/Cargo.lock') }}
       - name: Install Rust
-        run: rustup toolchain install $RUST --profile minimal && rustup default $RUST
+        run: rustup toolchain install $RUST --profile minimal --target wasm32-unknown-unknown && rustup default $RUST
       - name: The same as the C++ firmware on the same inputs
         run: cargo test --locked -p against-cpp
       - name: Its own tests, and random days with a simulated door
         run: cargo test --locked -p door-logic -p door-noise
+      - name: The door page and the C++ firmware have the encryption of this source
+        run: python3 ../../tools/page_module.py --check
 
   rust-proofs:
     name: Rust proofs

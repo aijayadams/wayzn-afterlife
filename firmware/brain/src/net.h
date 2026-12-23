@@ -47,7 +47,6 @@ namespace net {
 static StreamBufferHandle_t txbuf, rxbuf;  // to telnet / from telnet
 static SemaphoreHandle_t txlock;           // stream buffers allow one writer at a time
 static volatile bool up = false, connected = false, armed = false;
-static volatile bool updating = false;  // an encrypted update comes in: nothing may move
 static uint32_t dropped = 0;  // approximate (two writers)
 static void (*on_disconnect)() = nullptr;
 struct LogLine { struct timeval at; char s[232]; };
@@ -196,10 +195,9 @@ static void task(void *) {
             console.write("update: failed: the door is moving\n");
             console.end();
           } else {
-            updating = true;
+            // The door still opens for a dog meanwhile: the STM32 moves it, and the restart waits for that.
             out.println("# OTA update starting");
-            const String why = console.update(said.substring(7));  // restarts the board if it worked
-            updating = false;
+            const String why = console.update(said.substring(7), [] { return (bool)armed; });  // restarts the board if it worked
             out.printf("# OTA error: %s\n", why.c_str());
           }
         } else if (console.encrypted() && said == "log") {
