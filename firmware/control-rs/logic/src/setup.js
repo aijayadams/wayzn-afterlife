@@ -1,6 +1,14 @@
 const $ = id => document.getElementById(id);
 const post = async (path, body) => {
-  const r = await fetch(path, { method: 'POST', body });
+  let r;
+  for (let left = 4; !r; left--) {
+    try {
+      r = await fetch(path, { method: 'POST', body });
+    } catch (e) { // no connection: the door only has a few
+      if (!left) throw new Error("The door didn't answer. Is this phone still on its Wi-Fi?");
+      await new Promise(done => setTimeout(done, 300));
+    }
+  }
   const text = await r.text();
   if (!r.ok) throw new Error(text);
   return text;
@@ -32,17 +40,19 @@ async function send(name, password) {
 async function begin() {
   const start = Date.now();
   try {
-    const r = await fetch('/setup/noise.wasm');
-    if (!r.ok) throw new Error('the module: ' + r.status);
-    door = (await WebAssembly.instantiate(await r.arrayBuffer(), {})).instance.exports;
+    // In the page, not a file of its own: the window that phones open by themselves doesn't load one.
+    const module = Uint8Array.from(atob(MODULE), c => c.charCodeAt(0));
+    door = (await WebAssembly.instantiate(module, {})).instance.exports;
     run('start', crypto.getRandomValues(new Uint8Array(32)));
-    $('go').disabled = false;
+    $('ask').hidden = false;
     $('state').textContent = '🔒 Your Wi-Fi password will be sent to the door encrypted.';
     post('/setup/says', 'ready in ' + (Date.now() - start) + ' ms; ' + navigator.userAgent).catch(() => {});
   } catch (e) {
-    $('state').innerHTML = "<b>This window can't encrypt your password, so it won't send it.</b> Stay on this Wi-Fi, " +
-      'open Safari or Chrome yourself, and go to <b>http://192.168.4.1</b>.';
-    post('/setup/says', "can't encrypt: " + e + '; ' + navigator.userAgent).catch(() => {});
+    $('state').innerHTML = "<b>One more step.</b> This window can't encrypt your Wi-Fi password, so finish in your " +
+      'normal browser:<ol><li>Close this window. On an iPhone, tap <b>Cancel</b>, then the red button to continue ' +
+      '<b>without internet</b>. That keeps you on the door\u2019s Wi-Fi.</li>' +
+      '<li>Open Safari or Chrome.</li><li>Go to <b>http://192.168.4.1</b></li></ol>';
+    post('/setup/says', "can't encrypt: " + e + '; ' + typeof WebAssembly + '; ' + navigator.userAgent).catch(() => {});
   }
 }
 
@@ -54,9 +64,9 @@ $('form').onsubmit = async event => {
   try {
     const said = await send(name, $('psk').value);
     if (said !== 'ok') throw new Error(said);
-    $('form').hidden = $('again').hidden = true;
+    $('ask').hidden = true;
     $('state').textContent = '🔒 Sent encrypted. The door is joining ' + name +
-      ' now. This network goes away once it is on it.';
+      ' now, and this network goes away. If the password was wrong, it comes back within about a minute.';
   } catch (e) {
     $('go').disabled = false;
     $('state').textContent = e.message;

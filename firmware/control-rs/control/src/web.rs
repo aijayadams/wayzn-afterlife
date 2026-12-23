@@ -12,7 +12,7 @@ use door_logic::{
     board::Command,
     http::{Request, Wanted, escaped, parse, refusal, wanted},
     key,
-    setup::{ADDRESS, chosen, joining},
+    setup::{ADDRESS, PAGE_END, chosen, joining},
     status::About,
 };
 use embassy_net::{
@@ -28,7 +28,7 @@ const BODY_MAX: usize = 399;
 const JSON: &str = "application/json";
 const HOME: &str = include_str!("home.html");
 /// The setup page's encryption (`setup-page`).
-const NOISE: &[u8] = include_bytes!(env!("NOISE_WASM"));
+const MODULE: &str = include_str!(env!("PAGE_MODULE"));
 
 pub const VERSION: &str = match option_env!("WAYZN_VERSION") {
     Some(v) => v,
@@ -42,13 +42,13 @@ struct Response {
     preflight: bool,
     /// Look there instead.
     location: Option<String>,
-    /// This instead of `body`.
-    file: Option<&'static [u8]>,
+    /// What follows the body.
+    rest: [&'static str; 2],
 }
 
 impl Response {
     fn json(code: u16, body: impl Into<String>) -> Self {
-        Self { code, kind: JSON, body: body.into(), preflight: false, location: None, file: None }
+        Self { code, kind: JSON, body: body.into(), preflight: false, location: None, rest: [""; 2] }
     }
 
     fn page(body: impl Into<String>) -> Self {
@@ -132,13 +132,9 @@ async fn respond(asker: usize, request: &Request<'_>, body: &str) -> Response {
         }
         ("GET", "/") if on_the_setup_network(asker) => {
             setup::used();
-            return Response::page(setup::home());
+            return Response { rest: [MODULE, PAGE_END], ..Response::page(setup::home()) };
         }
         ("GET", "/") => return Response::page(HOME),
-        ("GET", "/setup/noise.wasm") if on_the_setup_network(asker) => {
-            setup::used();
-            return Response { file: Some(NOISE), kind: "application/wasm", ..Response::page("") };
-        }
         ("POST", path) if on_the_setup_network(asker) && path.starts_with("/setup/") => {
             return from_the_page(request, body);
         }
@@ -217,12 +213,15 @@ async fn send(socket: &mut TcpSocket<'_>, r: &Response) -> Option<()> {
                  Access-Control-Allow-Headers: Authorization, Content-Type\r\n\
                  Access-Control-Allow-Private-Network: true\r\nAccess-Control-Max-Age: 600\r\n";
     } else {
-        head +=
-            &format!("Content-Type: {}\r\nContent-Length: {}\r\n", r.kind, r.file.map_or(r.body.len(), <[u8]>::len));
+        head += &format!(
+            "Content-Type: {}\r\nContent-Length: {}\r\n",
+            r.kind,
+            r.body.len() + r.rest.iter().map(|t| t.len()).sum::<usize>()
+        );
     }
     head += "\r\n";
     head += &r.body;
-    for mut rest in [head.as_bytes(), r.file.unwrap_or_default()] {
+    for mut rest in [head.as_bytes(), r.rest[0].as_bytes(), r.rest[1].as_bytes()] {
         while !rest.is_empty() {
             rest = &rest[socket.write(rest).await.ok()?..];
         }

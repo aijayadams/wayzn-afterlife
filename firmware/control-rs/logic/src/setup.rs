@@ -171,6 +171,7 @@ const HEAD: &str = "<!DOCTYPE html><html><head><meta charset=utf-8>\
     <style>body{font-family:sans-serif;max-width:28em;margin:2em auto;padding:0 1em}\
     input,select,button{font-size:1.1em;width:100%;margin:.4em 0;padding:.4em}</style>";
 
+/// Up to where the module goes (base64), which [`PAGE_END`] follows.
 /// failed: the network that was tried last and didn't work.
 pub fn page(networks: &[String], failed: Option<&str>, host: &str) -> String {
     let options: String =
@@ -179,21 +180,22 @@ pub fn page(networks: &[String], failed: Option<&str>, host: &str) -> String {
         format!("<p><b>The door couldn't join {}.</b> Check the password and try again.</p>", html(n))
     });
     format!(
-        "{HEAD}</head><body><h1>Dog door setup</h1>{failed}<p>Pick your home Wi-Fi and type its password.</p>\
-         <form id=form><select id=ssid>{options}</select>\
-         <input id=other placeholder='or type a network name' autocapitalize=off autocorrect=off>\
-         <input id=psk type=password placeholder='Wi-Fi password'><button id=go disabled>Connect</button></form>\
-         <p id=state>Getting the encryption ready…</p>\
+        "{HEAD}</head><body><h1>Dog door setup</h1>{failed}\
+         <div id=state><p>Getting the encryption ready… If this doesn't go away, open http://192.168.4.1 in Safari or \
+         Chrome.</p></div>\
          <noscript><p><b>This needs JavaScript.</b> Open http://192.168.4.1 in an ordinary browser.</p></noscript>\
+         <div id=ask hidden><p>Pick your home Wi-Fi and type its password.</p><form id=form><select id=ssid>{options}</select>\
+         <input id=other placeholder='or type a network name' autocapitalize=off autocorrect=off>\
+         <input id=psk type=password placeholder='Wi-Fi password'><button id=go>Connect</button></form>\
          <form id=again method=post action=/setup/scan><button>My Wi-Fi isn't listed: look again</button></form>\
          <p>The door joins it and this network goes away. If the password was wrong, it comes back within about a \
-         minute. Then add the door in Home Assistant, or open http://{host}.local.</p>\
-         <script>{SCRIPT}</script></body></html>"
+         minute. Then add the door in Home Assistant, or open http://{host}.local.</p></div>\
+         <script>const MODULE='"
     )
 }
 
 /// Sends the password encrypted, or not at all.
-const SCRIPT: &str = include_str!("setup.js");
+pub const PAGE_END: &str = concat!("';\n", include_str!("setup.js"), "</script></body></html>");
 
 /// While it looks again.
 pub fn looking(own_name: &str) -> String {
@@ -385,6 +387,7 @@ mod tests {
         assert!(page.contains("<option value=\"&lt;i&gt;&quot;x&quot;\">") && page.contains("join &lt;b&gt;."));
         assert!(!page.contains("<i>"));
         assert!(!page.contains("/setup/wifi") && !page.contains("name=psk"), "nothing sends the password as it is");
+        assert!(page.contains("<div id=ask hidden>"), "nothing asks for it before it can be encrypted");
     }
 
     #[test]
