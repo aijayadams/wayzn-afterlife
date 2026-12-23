@@ -187,18 +187,25 @@ def log(host, key, to):
 def ask(host, key, method, path, body=None):
     """The code and the answer."""
     def post(where, data):
+        """The code and the answer."""
         try:
             r = urllib.request.Request(f"http://{host}{where}", data.encode(), {"Content-Type": "text/plain"})
             with urllib.request.urlopen(r, timeout=10) as r:
-                return r.read().decode()
+                return r.status, r.read().decode()
         except urllib.error.HTTPError as e:
-            raise Refused(e.read().decode()) from e
+            return e.code, e.read().decode()
 
-    noise = handshake(key, b"wayzn door key 1")
-    answer = post("/noise/key", bytes(noise.write_message()).hex())
-    noise.read_message(bytes.fromhex(answer[8:]))
     text = f"{method} {path}" + (f"\n{body}" if body else "")
-    answer = post("/noise/talk", answer[:8] + bytes(noise.encrypt(text.encode())).hex())
+    for _ in range(3):
+        noise = handshake(key, b"wayzn door key 1")
+        code, answer = post("/noise/key", bytes(noise.write_message()).hex())
+        if code == 200:
+            noise.read_message(bytes.fromhex(answer[8:]))
+            code, answer = post("/noise/talk", answer[:8] + bytes(noise.encrypt(text.encode())).hex())
+        if code != 410:  # 410 = the door has dropped the conversation, without doing anything: start again
+            break
+    if code != 200:
+        raise Refused(answer)
     code, _, rest = bytes(noise.decrypt(bytes.fromhex(answer))).decode().partition("\n")
     return int(code), rest
 
