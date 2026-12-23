@@ -146,8 +146,8 @@ async fn hold_still() -> bool {
     false
 }
 
-fn write_sector(at: u32, bytes: &[u8]) -> bool {
-    let mut words = vec![u32::MAX; SECTOR / 4];
+fn write_sector(at: u32, bytes: &[u8], words: &mut [u32]) -> bool {
+    words.fill(u32::MAX);
     for (word, b) in words.iter_mut().zip(bytes.chunks(4)) {
         let mut whole = [0xFF; 4];
         whole[..b.len()].copy_from_slice(b);
@@ -155,16 +155,15 @@ fn write_sector(at: u32, bytes: &[u8]) -> bool {
     }
     report::with_flash(|flash| {
         // SAFETY: inside the program slot that isn't running (see `spare`).
-        unsafe { flash.erase(at, at + SECTOR as u32).and_then(|()| flash.write(at, &words)) }.is_ok()
+        unsafe { flash.erase(at, at + SECTOR as u32).and_then(|()| flash.write(at, words)) }.is_ok()
     })
 }
 
 /// The MD5 of what is in flash now.
-fn read_back(at: u32, size: usize) -> Option<String> {
+fn read_back(at: u32, size: usize, words: &mut [u32]) -> Option<String> {
     let mut md5 = Md5::new();
-    let mut words = vec![0u32; SECTOR / 4];
     for from in (0..size).step_by(SECTOR) {
-        report::with_flash(|flash| flash.read(at + from as u32, &mut words)).ok()?;
+        report::with_flash(|flash| flash.read(at + from as u32, words)).ok()?;
         let bytes: vec::Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
         md5.update(&bytes[..SECTOR.min(size - from)]);
     }
@@ -195,7 +194,7 @@ async fn receive(stack: Stack<'static>, password: &str) -> Result<usize, Failed>
     }
     let (mut rx, mut tx) = (vec![0; 4 * 1460], [0; 256]);
     let mut tcp = TcpSocket::new(stack, &mut rx, &mut tx);
-    tcp.set_timeout(Some(Duration::from_secs(8)));
+    tcp.set_timeout(Some(Duration::from_secs(15)));
     tcp.set_nagle_enabled(false);
     with_timeout(Duration::from_secs(5), tcp.connect(invite.from))
         .await
@@ -203,7 +202,8 @@ async fn receive(stack: Stack<'static>, password: &str) -> Result<usize, Failed>
         .map_err(|_| "the sender refuses")?;
 
     let start = Instant::now();
-    let mut sector = vec![0; SECTOR];
+    // Both for the whole update: a new one for each sector may not be there when the network is busy.
+    let (mut sector, mut words) = (vec![0; SECTOR], vec![0; SECTOR / 4]);
     let (mut done, mut filled) = (0, 0);
     while done + filled < invite.size {
         let most = SECTOR.min(invite.size - done);
@@ -213,7 +213,7 @@ async fn receive(stack: Stack<'static>, password: &str) -> Result<usize, Failed>
         }
         filled += n;
         if filled == most {
-            if !write_sector(start_at + done as u32, &sector[..filled]) {
+            if !write_sector(start_at + done as u32, &sector[..filled], &mut words) {
                 return Err("flash can't be written");
             }
             (done, filled) = (done + filled, 0);
@@ -222,7 +222,7 @@ async fn receive(stack: Stack<'static>, password: &str) -> Result<usize, Failed>
         send(&mut tcp, format!("{n}").as_bytes()).await?;
     }
     let ms = start.elapsed().as_millis();
-    let good = read_back(start_at, invite.size).is_some_and(|md5| md5 == invite.md5);
+    let good = read_back(start_at, invite.size, &mut words).is_some_and(|md5| md5 == invite.md5);
     let good = good && switch();
     send(&mut tcp, if good { b"OK" } else { b"MD5 Check Failed" }).await?;
     tcp.close();

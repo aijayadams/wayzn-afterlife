@@ -22,6 +22,7 @@ mod h2;
 mod keep;
 mod light;
 mod mdns;
+mod memory;
 mod motor;
 #[path = "../../pwm-check/src/report.rs"]
 mod report;
@@ -64,6 +65,16 @@ const TRIAL_GRACE_S: u64 = 20;
 const CONFIRM_S: u32 = 20;
 const GIVE_UP_S: u32 = 300;
 const STACK: usize = 10 * 1024;
+
+/// The usual limits, 32 buffers of 1.7 KB each way, are more than there is memory: an update with a few web requests used
+/// it all up.
+fn buffers() -> ControllerConfig {
+    ControllerConfig::default()
+        .with_rx_queue_size(16)
+        .with_dynamic_rx_buf_num(16)
+        .with_tx_queue_size(16)
+        .with_dynamic_tx_buf_num(16)
+}
 
 /// Runs a task in a thread, and an executor, of its own.
 macro_rules! thread {
@@ -176,7 +187,7 @@ fn start_network(spawner: Spawner, wifi: esp_hal::peripherals::WIFI<'static>) ->
     let network = network.map(|name| (name, password.unwrap_or_default()));
     let (home, own) = (Interface::station(), Interface::access_point());
     let mac = home.mac_address();
-    let mut controller = WifiController::new(wifi, ControllerConfig::default()).map_err(|_| "Wi-Fi doesn't start")?;
+    let mut controller = WifiController::new(wifi, buffers()).map_err(|_| "Wi-Fi doesn't start")?;
     controller.set_power_saving(PowerSaveMode::None).map_err(|_| "power saving can't be turned off")?;
 
     let rng = Rng::new();
@@ -317,7 +328,9 @@ async fn main(spawner: Spawner) -> ! {
     report::watchdog_ticks(10 * report::SLOW_CLOCK_HZ);
     esp_log::init_uart!(p);
     esp_alloc::heap_allocator!(#[ram(reclaimed)] size: esp_bootloader_esp_idf::RECLAIMED_MEMORY_SIZE);
-    esp_alloc::heap_allocator!(size: 96 * 1024);
+    // What is left of the memory is this thread's stack: `status` on the console says how much of it was never used.
+    esp_alloc::heap_allocator!(size: 144 * 1024);
+    memory::paint_stack();
     match TRIAL_S {
         Some(_) => report::begin(p.FLASH),
         None => report::open(p.FLASH),

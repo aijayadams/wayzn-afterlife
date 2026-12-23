@@ -21,7 +21,7 @@ use esp_hal::{
 };
 
 use crate::{
-    claim, keep,
+    claim, keep, memory,
     motor::{FAILSAFE_MS, Motor, Parts},
     report, setup,
     shared::{self, Ticket, count, log, net, now_ms, shared},
@@ -287,6 +287,7 @@ pub async fn door(parts: Parts, button: GPIO26<'static>, install: Install, setti
             ms => control.board.held(ms),
         }
         Timer::after_millis(2).await;
+        memory::look();
         let us = last.elapsed().as_micros() as u32;
         last = Instant::now();
         if us > 20_000
