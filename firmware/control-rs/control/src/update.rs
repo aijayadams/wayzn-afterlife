@@ -210,7 +210,15 @@ async fn receive(stack: Stack<'static>, password: &str) -> Result<usize, Failed>
     let (mut done, mut filled) = (0, 0);
     while done + filled < invite.size {
         let most = SECTOR.min(invite.size - done);
-        let n = tcp.read(&mut sector[filled..most]).await.map_err(|_| "the connection broke")?;
+        let Ok(n) = tcp.read(&mut sector[filled..most]).await else {
+            let waiting = tcp.send_queue();
+            shared::log(format!(
+                "update: {} of {} bytes came; {waiting} of ours not confirmed",
+                done + filled,
+                invite.size
+            ));
+            return Err("the connection broke");
+        };
         if n == 0 {
             return Err("the sender stopped early");
         }
