@@ -8,7 +8,7 @@ Wayzn's STM32 still runs the motor, and this firmware decides when, by sending i
 
 ```
 pio run -e brain -t upload                                                                  # USB, on the bench
-WAYZN_DOOR_KEY=<the door key> pio run -e brain-ota -t upload --upload-port wayzn-esp.local  # over Wi-Fi
+WAYZN_DOOR_KEY=<the door key> python3 ../../tools/door.py wayzn-esp.local update .pio/build/brain/firmware.bin  # over Wi-Fi
 ```
 
 Never connect USB while the ESP32 is powered from the door. An update over Wi-Fi is refused while the door is moving.
@@ -60,7 +60,7 @@ Only holds that start after power-up count.
 
 ## Console
 
-`nc wayzn-esp.local 23`, first line `auth <the door key>`. `?` lists everything.
+`WAYZN_DOOR_KEY=<the door key> python3 tools/door.py wayzn-esp.local`, encrypted (`pip install noiseprotocol`). `?` lists everything.
 
 | Command | |
 |---|---|
@@ -75,7 +75,8 @@ Only holds that start after power-up count.
 | `travel set <counts>` | Set the remembered travel (expert) |
 | `raw <line>` | Send a line to the STM32 (expert; **can move the door**) |
 
-With `syslog_host` set in `secrets.ini`, every event also goes to that host as syslog (UDP 5514, name `wayzn-brain`).
+`tools/door.py <door address> log` reads every event as syslog (name `wayzn-brain`), and `--to <host>` passes it on to a syslog server.
+With `syslog_host` set in `secrets.ini`, a door whose key still works in plain sends it there itself (UDP 5514).
 
 ## Tests
 

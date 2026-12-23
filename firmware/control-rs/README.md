@@ -8,6 +8,7 @@ go from one to the other and back.
 |---|---|
 | [logic/](logic/) | Everything the door decides, without any hardware: detector, motion, door rules, settings, network packets |
 | [control/](control/) | The firmware: motor, sensors, light, Wi-Fi and storage around that logic |
+| [noise/](noise/), [setup-page/](setup-page/) | The [encryption](../../docs/API.md#encrypted), and the same for browsers |
 | [against-cpp/](against-cpp/) | Runs the C++ and the Rust logic on the same inputs and compares every output |
 | [pwm-check/](pwm-check/), [net-check/](net-check/) | Programs that check a board, or the network, on their own |
 
@@ -17,7 +18,7 @@ Send the `rust` file of a [release](https://github.com/aijayadams/wayzn-afterlif
 up, with the door still:
 
 ```
-python3 espota.py -i wayzn-control.local -a <the door key> -f wayzn-board-swap-c5-rust-<version>-update.bin
+WAYZN_DOOR_KEY=<the door key> python3 tools/door.py wayzn-control.local update wayzn-board-swap-c5-rust-<version>-update.bin
 ```
 
 It confirms itself once it has been on the network for 20 s; until then a restart brings back the firmware before it. `go back` on
@@ -27,7 +28,7 @@ A new board takes the `rust` `factory` file, [over J1](../README.md#ready-made-f
 
 ## Build it
 
-It takes [Rust](https://rustup.rs) with the target `riscv32imac-unknown-none-elf`, and
+It takes [Rust](https://rustup.rs) with the targets `riscv32imac-unknown-none-elf` and `wasm32-unknown-unknown` (for the setup page), and
 [espflash](https://github.com/esp-rs/espflash) to make the file. From `control/`:
 
 ```
@@ -38,7 +39,11 @@ espflash save-image --chip esp32c5 --flash-size 8mb --flash-mode dio target/risc
 Without `--features motor` the motor driver stays asleep, whatever is asked for. The PWM for the ESP32-C5 and two network fixes come
 from forks of esp-hal and smoltcp, named in [control/Cargo.toml](control/Cargo.toml).
 
-`log to <address>` on the console sends the log to a syslog server from the next restart on; `log off` ends it.
+`tools/door.py <door address> log` reads the log, encrypted. On a door whose key still works in plain, `log to <address>` on the
+console sends it to a syslog server from the next restart on; `log off` ends it.
+
+`tools/page_module.py` puts a change of [setup-page/](setup-page/), [noise/](noise/) or the setup page's script into the door page
+and the C++ firmware.
 
 ## Tests
 

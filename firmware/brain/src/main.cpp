@@ -1579,7 +1579,11 @@ static void command(String c) {
   String no;
   if (c.startsWith("b ")) return;  // tools/uart-sniffer/capture.py sends this on connect
   if (c == "?" || c == "help") help();
-  else if (c == "status") printStatus();
+  else if (c == "status") {
+    printStatus();
+    OUT.printf("# memory: heap %u free, lowest %u, up %lu s\n", (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
+               (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT), (unsigned long)(millis() / 1000));
+  }
   else if (c == "open") requestOpen("command", true);
   else if (c == "close") { if (!requestClose("command", no)) OUT.printf("# close refused: %s\n", no.c_str()); }
   else if (c == "stop") { last_motion = ""; motion("stop", "command"); calibrating = false; }

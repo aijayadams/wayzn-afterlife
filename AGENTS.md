@@ -68,17 +68,19 @@ The door is in service with dogs using it. These rules apply to every session th
   detector against the committed camera-labelled captures) and
   `c++ -std=c++17 -O2 -I src test/host_test.cpp -o /tmp/host_test && /tmp/host_test [capture.log ...]`.
 - **Build and flash** (from `firmware/brain`; the owner's `secrets.ini` at the top of the repo presets Wi-Fi, key and OTA
-  password; without it a door is set up per docs/PAIRING.md and OTA needs `WAYZN_DOOR_KEY=<key>`):
-  `pio run -e brain` builds; `pio run -e brain-ota -t upload --upload-port <door-address>` flashes over
-  Wi-Fi (the default port is `wayzn-esp.local`).
+  password; without it a door is set up per docs/PAIRING.md): `pio run -e brain` builds;
+  `WAYZN_DOOR_KEY=<key> tools/door.py <door-address> update <file>.bin` flashes over Wi-Fi (`pio run -e brain-ota -t upload` for a
+  door whose key still works in plain).
 - **Releases:** `gh workflow run release.yml` ([how](firmware/README.md#cutting-a-release)). Never upload a firmware file built on
   your own computer: `secrets.ini` puts your Wi-Fi password and key in it.
-- **Console:** `nc <door-address> 23`, first line `auth <the door key>`, then `?` for the commands:
+- **Console:** `WAYZN_DOOR_KEY=<key> tools/door.py <door-address>`, then `?` for the commands:
   `status`, `ge` (one frame and its rise over the background), `gebg` (relearn the empty doorway),
   `cal`, `fault clear`, `cfg` (resend the STM setup), `profile`, `log on|off`, `raw <stm line>`
   (expert only). The API (docs/API.md) does the same for Home Assistant.
-- **Logs:** with `syslog_host` set, every event goes to syslog as APP-NAME `wayzn-brain`. Read those
+- **Logs:** `tools/door.py <door-address> log` gives every event as syslog, APP-NAME `wayzn-brain` (`--to` passes it on). Read those
   first to see what the door did; they are the record of every move, refusal and fault.
+- **Encryption:** a key that was given out encrypted is never taken in plain, and a client that has spoken encrypted never goes
+  back (docs/API.md). Never add a way around either.
 - **API changes:** docs/API.md is the contract with the `wayzn` integration's local mode
   (aijayadams/wayzn). Change both together, and keep new fields additive.
 - **Door-specific values** (travel, stall allowance, thresholds) are settings set from Home Assistant,

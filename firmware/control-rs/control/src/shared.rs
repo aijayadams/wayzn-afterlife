@@ -204,13 +204,16 @@ pub mod net {
     pub static UPDATING: AtomicBool = AtomicBool::new(false);
 }
 
-static CONSOLE: Channel<CriticalSectionRawMutex, String, 32> = Channel::new();
+/// How many consoles can be open at once.
+pub const CONSOLES: usize = 2;
+static CONSOLE: [Channel<CriticalSectionRawMutex, String, 32>; CONSOLES] = [const { Channel::new() }; CONSOLES];
 
-/// To the console, if somebody is reading.
+/// To each console, if somebody is reading.
 pub fn to_console(line: String) {
-    let _ = CONSOLE.try_send(line);
+    let _ = CONSOLE[1].try_send(line.clone());
+    let _ = CONSOLE[0].try_send(line);
 }
 
-pub async fn next_console() -> String {
-    CONSOLE.receive().await
+pub async fn next_console(n: usize) -> String {
+    CONSOLE[n].receive().await
 }

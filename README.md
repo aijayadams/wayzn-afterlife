@@ -88,7 +88,8 @@ from a browser on your network ([how](docs/API.md#from-a-web-page)).
 *Configure → Show the door key*; the door page under *Door key*):
 
 ```
-WAYZN_DOOR_KEY=<the door key> pio run -e brain-ota -t upload --upload-port wayzn-esp.local
+pip install noiseprotocol
+WAYZN_DOOR_KEY=<the door key> python3 tools/door.py wayzn-esp.local update wayzn-esp32-addon-<version>-update.bin
 ```
 
 ## Getting started with the Board swap
@@ -121,7 +122,7 @@ commands and the tests to run first.
 
 | | |
 |---|---|
-| **Using it** | [Pairing guide](docs/PAIRING.md) · [Button and light (Board swap)](firmware/control/README.md#the-button) · [API and settings](docs/API.md) |
+| **Using it** | [Pairing guide](docs/PAIRING.md) · [Button and light (Board swap)](firmware/control/README.md#the-button) · [API and settings](docs/API.md) · [Encryption](docs/ENCRYPTION.md) |
 | **ESP32 Add-on** | [Wiring and design](docs/ADD-ON.md) · [Firmware](firmware/brain/README.md) |
 | **Board swap** | [The control board](docs/CONTROL-BOARD.md) · [Parts, pins and ordering](hardware/control-board/README.md) · [Firmware](firmware/control/README.md) · [Matter firmware](firmware/h2-door/README.md) |
 | **Both** | [Dog detection](docs/DETECTION.md) · [Firmware overview](firmware/README.md) |

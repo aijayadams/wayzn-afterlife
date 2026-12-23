@@ -4,6 +4,9 @@
 // PROV_BOOT_PIN: a button this file reads itself (the Add-on's BOOT button, GPIO0); -1 (Board swap) = the firmware
 // calls held() with its own button's holds.
 //
+// The door only gives out its key encrypted (../noise), and such a key is only taken encrypted ("enc" in NVS). One from
+// older firmware goes on working in plain until it is replaced.
+//
 // Kept in NVS namespace "setup" (a factory reset clears it): ssid, psk, tsha (SHA-256 of the token), tmd5 (its MD5 in
 // hex, the form ArduinoOTA takes). The token itself is never stored. Namespace "setupm" (kept by a factory reset)
 // remembers that a development build's secrets.ini values were copied in once, so a reset really goes back to a new
@@ -32,6 +35,13 @@ static Preferences st;
 static String ssid, psk, tmd5;
 static uint8_t tsha[32];
 static volatile bool claimed = false;
+static volatile bool enc = false;  // the key is only taken encrypted
+// A key to replace the present one, from when it is given out until it is first used: if it got lost on the way, the old
+// one still works.
+static String next_key;
+static uint8_t next_hash[32];
+static uint32_t next_since = 0;
+static void (*on_new_key)() = nullptr;  // conversations with the old one end
 static uint32_t claim_until = 0;  // 0 = closed (only matters once claimed)
 static bool ap_on = false;
 // The networks nearby are looked up before the setup network starts, and the page shows that list. A scan takes the one
@@ -75,8 +85,10 @@ static String md5hex(const String &t) {
   return m.toString();
 }
 // Is this the door's token? Constant time over the hash.
+static bool onlyEncrypted() { return enc; }
+// For a key that came in plain.
 static bool check(const String &t) {
-  if (!claimed || !t.length()) return false;
+  if (!claimed || enc || !t.length()) return false;
   uint8_t h[32], d = 0;
   hash(t, h);
   for (int i = 0; i < 32; i++) d |= h[i] ^ tsha[i];
@@ -105,6 +117,37 @@ static String newToken() {
   if (bits) s += A[(acc << (5 - bits)) & 31];
   return s;
 }
+// Before the key: the old one then only works encrypted should the power go in between.
+static void setEncryptedToken(const String &t) {
+  st.putBool("enc", true);
+  enc = true;
+  setToken(t);
+  claim_until = 0;
+  next_key = "";
+  if (on_new_key) on_new_key();
+}
+// Another key for somebody who has the present one, which goes on working until the new one is used.
+static String replaceToken() {
+  next_key = newToken();
+  hash(next_key, next_hash);
+  next_since = millis();
+  say->println("# setup: a new key was asked for: it counts from its first use, within 2 minutes");
+  return next_key;
+}
+// The hash of the key that waits for its first use, or null.
+static const uint8_t *nextHash() {
+  if (next_key.length() && millis() - next_since > CLAIM_WINDOW_MS) next_key = "";
+  return next_key.length() ? next_hash : nullptr;
+}
+// Somebody has proven to have this key: if it is the new one, it replaces the old one now. False = it no longer works.
+static bool used(const uint8_t h[32]) {
+  if (claimed && !memcmp(h, tsha, 32)) return true;
+  if (!nextHash() || memcmp(h, next_hash, 32)) return false;
+  const String t = next_key;
+  setEncryptedToken(t);
+  say->println("# setup: the new key is in use; the old one no longer works");
+  return true;
+}
 // A claim: open while unclaimed, or in the window after a 5 s hold. Returns the new token, or "" with why.
 #ifndef PROV_BUTTON_HINT
 #define PROV_BUTTON_HINT "claimed: hold the BOOT button 5 s to claim it again"
@@ -116,8 +159,7 @@ static String claim(const char **why) {
   }
   String t = newToken();
   bool again = claimed;
-  setToken(t);
-  claim_until = 0;
+  setEncryptedToken(t);
   say->printf("# setup: door %s; the old token no longer works\n", again ? "claimed again" : "claimed");
   return t;
 }
@@ -202,6 +244,7 @@ static void begin(const char *hostname) {
   tmd5 = st.getString("tmd5", "");
   wifi_ok = st.getBool("wok", false);
   claimed = st.getBytes("tsha", tsha, 32) == 32 && tmd5.length() == 32;
+  enc = st.getBool("enc", false);
   // A development build (secrets.ini) starts from its values, once: the door keeps its network and token across the
   // update to this firmware, and a factory reset afterwards still gives a new, unclaimed door.
   Preferences m;
@@ -306,22 +349,26 @@ static void poll(bool busy) {
 #endif
 }
 
-// The setup page for the setup network: pick a network, type its password.
+// The setup page for the setup network: pick a network, type its password, which is sent encrypted or not at all. This is
+// the first part; the rest is in ../noise/page.h.
 static String setupPage() {
   xSemaphoreTake(nets_mutex, portMAX_DELAY);
   String opts = nets;
   xSemaphoreGive(nets_mutex);
-  return String("<!DOCTYPE html><html><head><meta name=viewport content='width=device-width,initial-scale=1'>"
+  return String("<!DOCTYPE html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
                 "<title>Dog door setup</title><style>body{font-family:sans-serif;max-width:28em;margin:2em auto;padding:0 1em}"
-                "input,select,button{font-size:1.1em;width:100%;margin:.4em 0;padding:.4em}</style></head><body>"
-                "<h1>Dog door setup</h1><p>Pick your home Wi-Fi and type its password.</p>"
-                "<form method=post action=/setup/wifi><select name=ssid>") +
+                "input,select,button{box-sizing:border-box;font-size:1.1em;width:100%;margin:.4em 0;padding:.4em}</style></head>"
+                "<body><h1>Dog door setup</h1><div id=state><p>Getting the encryption ready… If this doesn't go away, open "
+                "http://192.168.4.1 in Safari or Chrome.</p></div>"
+                "<noscript><p><b>This needs JavaScript.</b> Open http://192.168.4.1 in an ordinary browser.</p></noscript>"
+                "<div id=ask hidden><p>Pick your home Wi-Fi and type its password.</p><form id=form><select id=ssid>") +
          opts +
-         "</select><input name=other placeholder='or type a network name'>"
-         "<input name=psk type=password placeholder='Wi-Fi password'><button>Connect</button></form>"
-         "<form method=post action=/setup/scan><button>My Wi-Fi isn't listed: look again</button></form>"
+         "</select><input id=other placeholder='or type a network name' autocapitalize=off autocorrect=off>"
+         "<input id=psk type=password placeholder='Wi-Fi password'><button id=go>Connect</button></form>"
+         "<form id=again method=post action=/setup/scan><button>My Wi-Fi isn't listed: look again</button></form>"
          "<p>The door joins it and this network goes away. If the password was wrong, it comes back within about a "
-         "minute. Then add the door in Home Assistant, or open http://" + String(WiFi.getHostname()) + ".local.</p></body></html>";
+         "minute. Then add the door in Home Assistant, or open http://" + String(WiFi.getHostname()) + ".local.</p></div>"
+         "<script>const MODULE='";
 }
 // "Look again": the scan starts once this page is out.
 static String scanPage() {

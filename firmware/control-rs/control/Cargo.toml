@@ -11,6 +11,7 @@ description = "The Board swap's firmware in Rust"
 allocator-api2 = { version = "0.3", default-features = false, features = ["alloc"] }
 critical-section = "1"
 door-logic = { path = "../logic" }
+door-noise = { path = "../noise" }
 embassy-executor = "0.10.0"
 embassy-futures = "0.1"
 embassy-net = { version = "0.9.0", features = ["dhcpv4", "dns", "medium-ethernet", "multicast", "slaac", "tcp", "udp"] }

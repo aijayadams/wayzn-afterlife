@@ -95,7 +95,7 @@ pub async fn sensors(
         doorway.restore(&background, &noise);
     }
     let mut tilt = ArmTilt { reference, ..ArmTilt::default() };
-    let mut recorder = syslog::on().then(|| Recorder::new(starts));
+    let mut recorder = None;
     let mut set_up = false;
     let mut kept_at = now_ms();
     let mut tick = Ticker::every(Duration::from_millis(100));
@@ -147,6 +147,9 @@ pub async fn sensors(
             s.arm = tilt.clone();
             s.accelerometer_ok = set_up;
         });
+        if recorder.is_none() && syslog::on() {
+            recorder = Some(Recorder::new(starts));
+        }
         if let Some(recorder) = &mut recorder {
             let now = Now { ms: now, panel: shared(|s| s.panel), state, present: seen.present };
             if let Some(frame) = &frame {

@@ -36,7 +36,10 @@ It needs Home Assistant 2024.11 or later.
 1. On your phone, open the Wi-Fi settings and join **`wayzn-door-`…** (the door's own network, no password). It appears
    about 10 seconds after the door starts.
 2. The setup page opens by itself. If it doesn't, go to `http://192.168.4.1`.
-3. Pick your Wi-Fi, type its password, press **Connect**.
+3. Pick your Wi-Fi, type its password, press **Connect**. The password goes to the door encrypted.
+
+If the page says it can't encrypt your password, finish in your normal browser: close the window (on an iPhone the **X** or
+**Cancel**), choose the red button to continue **without internet**, and open `http://192.168.4.1` in Safari or Chrome.
 
 That's it: the door joins your Wi-Fi and its own network disappears. Your phone goes back to your normal Wi-Fi.
 
@@ -124,6 +127,10 @@ You need the key to add the door somewhere else, or to update its firmware.
 
 - **Door page:** press **Door key** at the top.
 
+**A door set up with firmware from before encryption** still accepts its old key unencrypted. Replace it once: in Home Assistant
+choose **Replace the door key with a new one** in the same menu, or on the door page **Door key → Replace this key**. From
+then on the door only takes encrypted requests. In Home Assistant, **Connection** on the door's page shows which it is.
+
 ## More
 
 <details>
@@ -185,12 +192,8 @@ Holds between 3 and 5 seconds do nothing. The ESP32 Add-on has no setup light.
 <details>
 <summary><b>Updating the firmware</b></summary>
 
-Updates over Wi-Fi keep the Wi-Fi and the key. They need the key, and are refused until the door is claimed. From
-`firmware/brain` (ESP32 Add-on; `control-ota` from `firmware/control` for the Board swap):
-
-```
-WAYZN_DOOR_KEY=<the door key> pio run -e brain-ota -t upload --upload-port <door address>
-```
+Updates over Wi-Fi keep the Wi-Fi and the key. They need the key, and are refused until the door is claimed.
+[How to send one](../firmware/README.md#ready-made-firmware).
 
 Lost the key? Claim the door again (above) to get a new one.
 
@@ -203,8 +206,9 @@ Lost the key? Claim the door again (above) to get a new one.
   the key.
 - The door makes its key from its hardware random number generator when it is claimed. It isn't in the firmware or
   this repository, and the door stores only a scrambled copy (a hash).
-- The door page and the door's API are plain HTTP on your home network: anyone who can watch your network traffic
-  could read the key, so keep your Wi-Fi password private.
+- Everything between the door and Home Assistant, the door page or your computer is encrypted, also on your own network. While a
+  door is being set up or claimed nobody can listen in either, but somebody already on your network could pretend to be
+  the door; that takes them being there in that minute.
 - The door keeps working without Wi-Fi or a claim: it still opens for a dog by itself.
 - Developers: a `secrets.ini` at the top of the repo (see `secrets.ini.example`) is still read if it's there. Its
   Wi-Fi and token are copied into the door once, so an existing door keeps working through the update.

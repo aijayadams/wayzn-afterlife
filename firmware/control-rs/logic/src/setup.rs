@@ -169,8 +169,9 @@ pub fn networks(mut found: Vec<(String, i8)>) -> Vec<String> {
 const HEAD: &str = "<!DOCTYPE html><html><head><meta charset=utf-8>\
     <meta name=viewport content='width=device-width,initial-scale=1'><title>Dog door setup</title>\
     <style>body{font-family:sans-serif;max-width:28em;margin:2em auto;padding:0 1em}\
-    input,select,button{font-size:1.1em;width:100%;margin:.4em 0;padding:.4em}</style>";
+    input,select,button{box-sizing:border-box;font-size:1.1em;width:100%;margin:.4em 0;padding:.4em}</style>";
 
+/// Up to where the module goes (base64), which [`PAGE_END`] follows.
 /// failed: the network that was tried last and didn't work.
 pub fn page(networks: &[String], failed: Option<&str>, host: &str) -> String {
     let options: String =
@@ -179,15 +180,22 @@ pub fn page(networks: &[String], failed: Option<&str>, host: &str) -> String {
         format!("<p><b>The door couldn't join {}.</b> Check the password and try again.</p>", html(n))
     });
     format!(
-        "{HEAD}</head><body><h1>Dog door setup</h1>{failed}<p>Pick your home Wi-Fi and type its password.</p>\
-         <form method=post action=/setup/wifi><select name=ssid>{options}</select>\
-         <input name=other placeholder='or type a network name'>\
-         <input name=psk type=password placeholder='Wi-Fi password'><button>Connect</button></form>\
-         <form method=post action=/setup/scan><button>My Wi-Fi isn't listed: look again</button></form>\
+        "{HEAD}</head><body><h1>Dog door setup</h1>{failed}\
+         <div id=state><p>Getting the encryption ready… If this doesn't go away, open http://192.168.4.1 in Safari or \
+         Chrome.</p></div>\
+         <noscript><p><b>This needs JavaScript.</b> Open http://192.168.4.1 in an ordinary browser.</p></noscript>\
+         <div id=ask hidden><p>Pick your home Wi-Fi and type its password.</p><form id=form><select id=ssid>{options}</select>\
+         <input id=other placeholder='or type a network name' autocapitalize=off autocorrect=off>\
+         <input id=psk type=password placeholder='Wi-Fi password'><button id=go>Connect</button></form>\
+         <form id=again method=post action=/setup/scan><button>My Wi-Fi isn't listed: look again</button></form>\
          <p>The door joins it and this network goes away. If the password was wrong, it comes back within about a \
-         minute. Then add the door in Home Assistant, or open http://{host}.local.</p></body></html>"
+         minute. Then add the door in Home Assistant, or open http://{host}.local.</p></div>\
+         <script>const MODULE='"
     )
 }
+
+/// Sends the password encrypted, or not at all.
+pub const PAGE_END: &str = concat!("';\n", include_str!("setup.js"), "</script></body></html>");
 
 /// While it looks again.
 pub fn looking(own_name: &str) -> String {
@@ -229,9 +237,26 @@ pub fn chosen(body: &str) -> Option<(String, String)> {
     let name = typed.or_else(|| field(body, "ssid"))?;
     // One that can't be read is not the same as none.
     let password = if body.contains("psk=") { field(body, "psk")? } else { String::new() };
+    usable(name, password)
+}
+
+fn usable(name: String, password: String) -> Option<(String, String)> {
     // 0 = an open network; WPA wants at least 8.
     let fits = (1..=32).contains(&name.len()) && (password.is_empty() || (8..=63).contains(&password.len()));
     fits.then_some((name, password))
+}
+
+/// The same from the setup page, once decrypted: the name, a zero, the password.
+pub fn sent(text: &[u8]) -> Option<(String, String)> {
+    let (name, password) = core::str::from_utf8(text).ok()?.split_once('\0')?;
+    usable(name.into(), password.into())
+}
+
+/// Bytes written as hexadecimal.
+pub fn unhex(text: &str) -> Option<Vec<u8>> {
+    let (pairs, []) = text.as_bytes().as_chunks::<2>() else { return None };
+    let digit = |b: u8| (b as char).to_digit(16);
+    pairs.iter().map(|[a, b]| Some((digit(*a)? << 4 | digit(*b)?) as u8)).collect()
 }
 
 #[cfg(test)]
@@ -342,6 +367,18 @@ mod tests {
     }
 
     #[test]
+    fn what_was_sent() {
+        let is = |a: &str, b: &str| Some((String::from(a), String::from(b)));
+        assert_eq!(sent("Café &=\0p&ss=w+rd".as_bytes()), is("Café &=", "p&ss=w+rd"));
+        assert_eq!(sent(b"open\0"), is("open", ""));
+        for bad in [&b""[..], b"name", b"\0password", b"a\0short", b"a\0pass\xffword", &[b'a'; 40]] {
+            assert_eq!(sent(bad), None);
+        }
+        assert_eq!(unhex("00fFa1"), Some(vec![0, 255, 0xa1]));
+        assert!(unhex("0").is_none() && unhex("0g").is_none() && unhex("+1").is_none());
+    }
+
+    #[test]
     fn the_page() {
         let found = [("b", -70), ("", -10), ("<i>\"x\"", -50), ("b", -40)].map(|(n, d)| (String::from(n), d));
         let names = networks(found.into());
@@ -349,6 +386,8 @@ mod tests {
         let page = page(&names, Some("<b>"), "door");
         assert!(page.contains("<option value=\"&lt;i&gt;&quot;x&quot;\">") && page.contains("join &lt;b&gt;."));
         assert!(!page.contains("<i>"));
+        assert!(!page.contains("/setup/wifi") && !page.contains("name=psk"), "nothing sends the password as it is");
+        assert!(page.contains("<div id=ask hidden>"), "nothing asks for it before it can be encrypted");
     }
 
     #[test]
