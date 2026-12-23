@@ -1,4 +1,4 @@
-//! What the setup page needs to talk to the door encrypted. A page served over plain HTTP gets no encryption from the
+//! What the setup page and the door page need to talk to the door encrypted. A page served over plain HTTP gets no encryption from the
 //! browser, but it can run this. Everything goes through [`BUFFER`]: the page writes there, calls, and reads the result.
 
 #![cfg_attr(target_arch = "wasm32", no_std)]
@@ -9,6 +9,7 @@ use alloc::vec::Vec;
 use core::cell::UnsafeCell;
 
 use door_noise::{Kind, Phone, Seed, Talk};
+use sha2::{Digest, Sha256};
 
 /// The door's status is the longest it has to take.
 const SIZE: usize = 4096;
@@ -50,7 +51,7 @@ pub extern "C" fn buffer() -> *mut u8 {
 
 fn begin(kind: Kind) -> i32 {
     let Ok(seed) = Seed::try_from(given(32)) else { return -1 };
-    get(&BUFFER)[..64].fill(0);
+    get(&BUFFER)[..256].fill(0);
     let Some((phone, hello)) = Phone::start(seed, kind) else { return -1 };
     *get(&PHONE) = Some(phone);
     give(Some(hello))
@@ -68,10 +69,11 @@ pub extern "C" fn start_claim() -> i32 {
     begin(Kind::Claim)
 }
 
-/// With its key: after the random bytes, the key's SHA-256.
+/// With its key: that comes after the random bytes.
 #[unsafe(no_mangle)]
-pub extern "C" fn start_key() -> i32 {
-    let Ok(key) = given(64)[32..].try_into() else { return -1 };
+pub extern "C" fn start_key(len: usize) -> i32 {
+    let Some(key) = given(len).get(32..).filter(|key| !key.is_empty()) else { return -1 };
+    let key = Sha256::digest(key).into();
     begin(Kind::Key(key))
 }
 
@@ -96,7 +98,7 @@ pub extern "C" fn open(len: usize) -> i32 {
 mod alone {
     use core::alloc::{GlobalAlloc, Layout};
 
-    /// Never gives anything back: a page makes a few conversations of a few kilobytes and is gone.
+    /// Never gives anything back: a page that stays open loads the module anew now and then.
     struct Bump(super::Page<(usize, usize)>);
 
     // SAFETY: each piece is new, aligned, and inside the memory asked for.

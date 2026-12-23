@@ -6,12 +6,13 @@ license = "MIT"
 publish = false
 description = "The encryption for the door's setup page, for browsers (WebAssembly)"
 
-# Built by control/build.rs.
+# Built by control/build.rs, and by tools/page_module.py for the door page and the C++ firmware.
 [lib]
 crate-type = ["cdylib"]
 
 [dependencies]
 door-noise = { path = "../noise" }
+sha2 = { version = "0.10", default-features = false }
 
 [profile.release]
 opt-level = "z"
