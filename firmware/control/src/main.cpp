@@ -546,8 +546,8 @@ RTC_NOINIT_ATTR static RtcKeep rtc;
 // position (an older kept state reads as not stowed).
 static constexpr uint32_t RTC_MAGIC = 0x57434232;
 static portMUX_TYPE dw_mux = portMUX_INITIALIZER_UNLOCKED;
-struct DoorwaySnap { bool clear, present, reading; const char *state; float peak, score; int peak_i, residue; uint32_t relearns, ms; };
-static DoorwaySnap dw_snap = {false, false, false, "starting", 0, 0, -1, 0, 0, 0};
+struct DoorwaySnap { bool clear, present, reading; const char *state; float peak, score; int peak_i, residue; uint32_t relearns, ms; bool first_close; };
+static DoorwaySnap dw_snap = {false, false, false, "starting", 0, 0, -1, 0, 0, 0, false};
 static volatile bool dw_closed = false, dw_known = false, dw_still = true;
 static volatile float dw_open_frac = -1;  // how far open, 0 closed .. 1 at the open position; < 0 unknown (presence2.h [7])
 static uint32_t rtc_sum() {
@@ -559,7 +559,7 @@ static DoorwaySnap doorway() {
   portENTER_CRITICAL(&dw_mux);
   DoorwaySnap s = dw_snap;
   portEXIT_CRITICAL(&dw_mux);
-  if (millis() - s.ms > 1000) s.clear = s.present = s.reading = false, s.state = "sensor task stopped";
+  if (millis() - s.ms > 1000) s.clear = s.present = s.reading = s.first_close = false, s.state = "sensor task stopped";
   return s;
 }
 static Doorway dw;
@@ -621,7 +621,7 @@ static void doorway_task(void *) {
     tilt_read();
     uint32_t now = millis();
     DoorwaySnap s = {dw.clear(now), dw.last.present && dw.reading(now) && !dw.warming, dw.reading(now), dw.state(now), dw.last.peak, dw.last.score,
-                     dw.last.peak_i, dw.last.residue, dw.relearns, now};
+                     dw.last.peak_i, dw.last.residue, dw.relearns, now, dw.first_close(now)};
     portENTER_CRITICAL(&dw_mux);
     dw_snap = s;
     portEXIT_CRITICAL(&dw_mux);
@@ -900,13 +900,16 @@ static char leg_dir = 0;                // direction of the running leg, 0 = at 
 static int now_ma = 0, move_top_ma = -1, move_ma = 0, move_limit_ma = 0, move_effort = -1;  // for the API
 static bool use_doorway = true;         // setting obstruction_detection
 static bool doorway_ok() { DoorwaySnap s = doorway(); return use_doorway ? s.clear : s.reading; }
+// Heat doesn't forbid closing here: the doorway is clear, or it is one of the door's own closes, in its last 5 cm
+// (nearly_shut) or the first since a cold start (Doorway::first_close).
+static bool heat_allows(bool own) { return (own && (nearly_shut(pos_x(), door_closed, homed) || doorway().first_close)) || doorway_ok(); }
 static const char *service_move(char dir, Ended *how);  // answers the API during a move; a reason to stop, or null
 static int soft_limit = 0;  // a lower limit for the whole operation (stowing the arm); 0 = none
 static constexpr int STOW_MA = 450;
 static bool attended = true;  // a console move: it stops if the console goes silent. The door's own moves don't need one
 
 // watch: a closing leg that must not start, or go on, with the doorway not clear. Off only for the short back-offs and
-// the last 5 cm of the door's own closes (nearly_shut).
+// where heat_allows says so.
 static LegResult run_leg(const char *name, char dir, int goal, float speed, int limit = 0, bool use_learned = false,
                          bool watch = true) {
   watch = watch && dir == 'b';
@@ -919,7 +922,7 @@ static LegResult run_leg(const char *name, char dir, int goal, float speed, int 
     say("%s: refused (OTA, encoder, console, VM %.2f V or nFAULT)\n", name, vm);
     return r;
   }
-  if (watch && !(use_learned && nearly_shut(pos_x(), door_closed, homed)) && !doorway_ok()) {
+  if (watch && !heat_allows(use_learned)) {
     say("%s: not closing, doorway %s\n", name, doorway().state);
     r.how = last_how = Ended::DOORWAY;
     return r;
@@ -967,7 +970,7 @@ static LegResult run_leg(const char *name, char dir, int goal, float speed, int 
       if (client.read() == 'x') stop = "console", r.how = Ended::USER;
     }
     if (attended && (now - rx_t > 1500 || !client.connected())) stop = "console lost";
-    if (watch && !stop && !(use_learned && nearly_shut(pos_x(), door_closed, homed)) && !doorway_ok()) stop = "doorway not clear", r.how = Ended::DOORWAY;
+    if (watch && !stop && !heat_allows(use_learned)) stop = "doorway not clear", r.how = Ended::DOORWAY;
     if (!stop) stop = service_move(dir, &r.how);
     if ((vm = vm_volts()) >= 9.0f) vm_low_since = 0;
     else if (!vm_low_since) vm_low_since = now;
