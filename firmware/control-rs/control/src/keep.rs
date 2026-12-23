@@ -15,12 +15,26 @@ const BACKGROUND: u32 = 8;
 const FAULTS: [Fault; 4] = [Fault::CouldNotOpen, Fault::Oscillation, Fault::InTheWay, Fault::Cycling];
 
 #[ram(unstable(rtc_fast, persistent))]
-static mut MEMORY: [u32; WORDS] = [0; WORDS];
+static mut MEMORY: [u32; OTHER + WORDS] = [0; OTHER + WORDS];
+/// The start of it: the C++ firmware keeps the same things there, for its own restarts.
+const OTHER: usize = 256;
+
+/// The door may move from here on, so what the C++ firmware knew about its place is no longer true. A build that can't
+/// move it leaves that alone: after a trial the C++ firmware goes on where it was.
+pub fn may_move() {
+    if cfg!(feature = "motor") {
+        all(|m| m[..OTHER].fill(0));
+    }
+}
+
+fn all<T>(f: impl FnOnce(&mut [u32; OTHER + WORDS]) -> T) -> T {
+    let memory = &raw mut MEMORY;
+    // SAFETY: the only reference to it, and no interrupt comes in between.
+    critical_section::with(|_| f(unsafe { &mut *memory }))
+}
 
 fn memory<T>(f: impl FnOnce(&mut [u32; WORDS]) -> T) -> T {
-    // SAFETY: the only reference to it, and no interrupt comes in between.
-    let memory = &raw mut MEMORY;
-    critical_section::with(|_| f(unsafe { &mut *memory }))
+    all(|m| f(m.last_chunk_mut().unwrap()))
 }
 
 fn sum(m: &[u32; WORDS]) -> u32 {
