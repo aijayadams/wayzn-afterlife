@@ -14,7 +14,7 @@ use embassy_time::{Duration, Instant, Timer, with_timeout};
 use crate::{
     claim, report,
     shared::{self, net, now_ms, shared},
-    storage, update, web,
+    storage, syslog, update, web,
 };
 
 const LINE_MAX: usize = 200;
@@ -117,6 +117,16 @@ async fn command(line: &str) -> String {
             Err(_) => "setup hold <ms>\n".into(),
         };
     }
+    if let Some(to) = line.strip_prefix("log ") {
+        let to = to.strip_prefix("to ").unwrap_or(to);
+        if to != "off" && syslog::place(to).is_none() {
+            return "log to <IPv4 address>[:<port>] | log off\n".into();
+        } else if shared(|s| s.panel.is_some_and(|p| p.moving.is_some())) {
+            return "the door is moving\n".into();
+        }
+        let stored = storage::save_log(to);
+        return if stored { "stored: from the next restart on (reboot)\n" } else { "NOT stored\n" }.into();
+    }
     let ask = match line {
         "" => return String::new(),
         "?" | "help" => {
@@ -124,6 +134,7 @@ async fn command(line: &str) -> String {
                     a new door: door measure (the arm off the panel), then door set up (the panel on it; both move it)\n\
                     ge (what the doorway's sensor sees) | arm | arm ref | arm ref clear (how the arm hangs with the panel on it)\n\
                     go back (to the firmware before this one) | reboot\n\
+                    log to <address>[:<port>] | log off (syslog, over UDP; port 5514 if not said)\n\
                     wifi drop (for 40 s) | setup hold <ms> (as the button: 5000 claim, 15000 factory reset) | web (the last connections)\n"
                 .into();
         }

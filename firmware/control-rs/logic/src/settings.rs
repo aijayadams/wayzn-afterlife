@@ -167,3 +167,126 @@ impl Learned {
         Some(v[0] + (v[1] - v[0]) * ((speed - 400.0) / 400.0).clamp(0.0, 2.0))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec;
+
+    use super::*;
+
+    const CLOSED: i32 = 13_424;
+
+    fn set(body: &str) -> Result<Settings, String> {
+        Settings::default().changed(body, Some(CLOSED))
+    }
+
+    /// Every number's limits (docs/API.md): the last value that is taken at either end, and the first that isn't.
+    #[test]
+    fn limits() {
+        let inch = COUNTS_PER_INCH as f64;
+        let full = CLOSED as f64;
+        for (key, lo, hi) in [
+            ("hold_s", 3.0, 600.0),
+            ("open_percent", 15.0, 100.0),
+            ("open_inches", 0.15 * full / inch, full / inch + 0.05),
+            ("open_counts", -full, -0.15 * full),
+            ("expected_travel", 0.0, 40_000.0),
+            ("expected_travel_inches", 0.0, 40_000.0 / inch),
+            ("stall_allowance", 0.0, 200.0),
+            ("stall_allowance_inches", 0.0, 200.0 / inch),
+            ("presence_threshold", 0.5, 10.0),
+            ("occupied_threshold", 0.4, OCC_PEAK_MAX as f64),
+            ("noise_c", 0.2, 2.0),
+        ] {
+            let step = (hi - lo) / 1000.0;
+            let ok = |v: f64| set(&format!("{{\"{key}\":{v}}}")).is_ok();
+            assert!(ok(lo + step / 10.0) || lo == 0.0, "{key} just above {lo}");
+            assert!(lo != 0.0 || ok(0.0), "{key} 0");
+            assert!(ok(hi - step / 10.0), "{key} just below {hi}");
+            assert!(!ok(lo - step), "{key} below {lo}");
+            assert!(!ok(hi + step), "{key} above {hi}");
+        }
+        for body in ["{\"expected_travel\":1999}", "{\"expected_travel_inches\":2}"] {
+            assert!(set(body).is_err(), "{body}: far too short to be a door");
+        }
+    }
+
+    #[test]
+    fn what_they_become() {
+        let s = set("{\"open_percent\":50,\"hold_s\":19.6,\"expected_travel_inches\":17.5,\"presence_threshold\":1.5,\
+                     \"occupied_threshold\":0.5,\"auto_open\":true,\"auto_close\":false,\"obstruction_detection\":false,\
+                     \"stall_allowance_inches\":0.1}")
+        .unwrap();
+        assert_eq!((s.open_counts, s.hold_s, s.expected_travel, s.stall_allowance), (-6712, 20, 13_423, 77));
+        assert_eq!((s.presence, s.occupied), (1.5, 0.5));
+        assert_eq!((s.auto_open, s.auto_close, s.obstruction), (true, false, false));
+        assert_eq!(set("{\"open_inches\":10}").unwrap().open_counts, -7670);
+        // All the way is all the way, also when a calibration finds another end later.
+        for all in ["{\"open_percent\":100}", "{\"open_counts\":-13424}", "{\"open_inches\":17.5}"] {
+            assert_eq!(set(all).unwrap().open_counts, 0, "{all}");
+        }
+        assert_eq!(set("{}"), Ok(Settings::default()));
+    }
+
+    #[test]
+    fn all_or_nothing() {
+        for bad in [
+            "{\"hold_s\":30,\"nonsense\":1}",
+            "{\"hold_s\":30,\"auto_open\":1}",
+            "{\"hold_s\":\"30\"}",
+            "{\"hold_s\":null}",
+            "{\"hold_s\":1e999}",
+            "{\"hold_s\":30",
+            "[]",
+            "7",
+            "",
+        ] {
+            assert!(set(bad).is_err(), "{bad}");
+        }
+    }
+
+    fn ramp() -> Learned {
+        // 400 counts/s: 100, 110 ... opening, 1000 more closing; 800: twice that.
+        Learned(core::array::from_fn(|fast| {
+            core::array::from_fn(|closing| {
+                core::array::from_fn(|i| ((100 + 10 * i + 1000 * closing) * (1 + fast)) as u16)
+            })
+        }))
+    }
+
+    #[test]
+    fn learned_as_bytes() {
+        let bytes = ramp().to_bytes();
+        assert_eq!(bytes.len(), 260, "what the C++ firmware stores");
+        assert_eq!(Learned::from_bytes(&bytes), Some(ramp()));
+        assert_eq!((&bytes[..4], &bytes[4..8]), (&b"1NRL"[..], &[100, 0, 110, 0][..]));
+        assert_eq!(Learned::from_bytes(&bytes[..259]), None);
+        assert_eq!(Learned::from_bytes(&[&bytes[..], &[0]].concat()), None);
+        assert_eq!(Learned::from_bytes(&vec![0; 260]), None);
+    }
+
+    #[test]
+    fn learned_between_the_slots() {
+        const TRAVEL: i32 = 3200; // 100 counts a slot, its middle at 50
+        let l = ramp();
+        let at = |x, speed| l.normal_ma(false, x, TRAVEL, speed).unwrap();
+        for (x, ma) in [(50, 100.0), (100, 105.0), (150, 110.0), (175, 112.5), (2050, 300.0)] {
+            assert!((at(x, 400.0) - ma).abs() < 0.01, "at {x}: {}", at(x, 400.0));
+        }
+        assert_eq!((at(-500, 400.0), at(9999, 400.0)), (100.0, 410.0), "past the ends: as at the ends");
+        assert_eq!((at(50, 800.0), at(50, 600.0)), (200.0, 150.0));
+        assert_eq!((at(50, 0.0), at(50, 1200.0), at(50, 5000.0)), (100.0, 300.0, 300.0));
+        assert_eq!(l.normal_ma(true, 50, TRAVEL, 400.0), Some(1100.0));
+    }
+
+    #[test]
+    fn learned_with_gaps() {
+        let mut l = ramp();
+        l.0[0][0][1] = 0;
+        l.0[1][0][1] = 0;
+        assert_eq!(l.normal_ma(false, 100, 3200, 400.0), Some(100.0), "from the slot next to it");
+        assert_eq!(l.normal_ma(false, 200, 3200, 400.0), Some(120.0));
+        l.0[1][0][2] = 0;
+        assert_eq!(l.normal_ma(false, 200, 3200, 400.0), None, "nothing known at one of the speeds");
+    }
+}

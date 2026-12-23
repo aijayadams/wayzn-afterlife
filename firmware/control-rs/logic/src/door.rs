@@ -462,3 +462,230 @@ impl DoorLogic {
         self.note = "staying open until it is cleared";
     }
 }
+
+/// Proofs, for the Kani model checker: they hold in every state these rules allow, at every time, whatever happens
+/// next, not just in the states some test reaches. `cargo kani -p door-logic`
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    impl<const N: usize> Recent<N> {
+        fn any() -> Self {
+            let n = kani::any();
+            kani::assume(n <= N);
+            Self { at: kani::any(), n }
+        }
+    }
+
+    fn any_act() -> Act {
+        match kani::any::<u8>() % 5 {
+            0 => Act::Home,
+            1 => Act::Open,
+            2 => Act::Close,
+            3 => Act::Calibrate,
+            _ => Act::Stow,
+        }
+    }
+
+    fn any_end() -> Ended {
+        match kani::any::<u8>() % 6 {
+            0 => Ended::Done,
+            1 => Ended::User,
+            2 => Ended::Doorway { moved: kani::any() },
+            3 => Ended::Blocked,
+            4 => Ended::Failed,
+            _ => Ended::Replaced,
+        }
+    }
+
+    fn any_fault() -> Fault {
+        match kani::any::<u8>() % 4 {
+            0 => Fault::CouldNotOpen,
+            1 => Fault::Oscillation,
+            2 => Fault::InTheWay,
+            _ => Fault::Cycling,
+        }
+    }
+
+    fn any_door() -> DoorIn {
+        DoorIn { now: kani::any(), known: kani::any(), open: kani::any(), clear: kani::any(), present: kani::any() }
+    }
+
+    /// What is true at all times: at the start, and after everything that can happen (`always`, below).
+    fn sound(d: &DoorLogic) -> bool {
+        // A close is never queued as a move: it has to wait for the doorway.
+        !matches!(d.want, Some((Act::Close, _)))
+            // With a fault, or the panel off the arm, no close is waiting.
+            && !(d.close.is_some() && (d.fault.is_some() || d.stowed))
+            && !(d.arm_up && !d.stowed)
+            && !(d.stowed && d.tries > 0)
+            && d.close.is_none_or(|c| c.need >= CLEAR_MS)
+            && d.reversals.n <= 3 && d.solid.n <= 3 && d.cycles.n <= 10
+            // After the last try there is no further one.
+            && (d.tries < TRIES || d.tries == TRIES && !matches!(d.want, Some((Act::Home | Act::Open, _))))
+    }
+
+    /// Any state at all in which `sound` holds.
+    fn any_logic() -> DoorLogic {
+        let d = DoorLogic {
+            auto_open: kani::any(),
+            auto_close: kani::any(),
+            hold_s: kani::any(),
+            hold: kani::any(),
+            stowed: kani::any(),
+            arm_up: kani::any(),
+            fault: kani::any::<bool>().then(any_fault),
+            note: "",
+            want: kani::any::<bool>().then(|| (any_act(), kani::any())),
+            close: kani::any::<bool>().then(|| WaitingClose { asked: kani::any(), need: kani::any() }),
+            clear_since: kani::any(),
+            open_since: kani::any(),
+            reversals: Recent::any(),
+            solid: Recent::any(),
+            cycles: Recent::any(),
+            tries: kani::any(),
+            stopped: kani::any(),
+            was_present: kani::any(),
+            closing_auto: kani::any(),
+            close_after_cal: kani::any(),
+        };
+        // As the settings allow (`Settings::changed`).
+        kani::assume((3..=600).contains(&d.hold_s));
+        kani::assume(sound(&d));
+        d
+    }
+
+    /// Anything that can happen while nothing moves, or during a move.
+    fn event(d: &mut DoorLogic) {
+        let (now, known) = (kani::any(), kani::any());
+        match kani::any::<u8>() % 7 {
+            0 => d.begin(now, known),
+            1 => d.open(now, known, kani::any()),
+            2 => _ = d.close(now, known),
+            3 => {
+                // `Control` refuses it while stowed or with a fault.
+                kani::assume(!d.stowed && d.fault.is_none());
+                d.calibrate(now, kani::any());
+            }
+            4 => d.press(now, known, kani::any()),
+            5 => d.arm(now, kani::any()),
+            _ => d.clear_fault(),
+        }
+    }
+
+    /// Nothing that can happen breaks `sound`, overflows or panics. With it, every proof below holds for ever.
+    #[kani::proof]
+    #[kani::unwind(12)]
+    fn always() {
+        assert!(sound(&DoorLogic::default()));
+        let mut d = any_logic();
+        let tries = d.tries;
+        event(&mut d);
+        assert!(sound(&d));
+        assert!(d.tries <= tries, "only a move counts as a try");
+    }
+
+    /// The same for a move, with something happening during it.
+    #[kani::proof]
+    #[kani::unwind(12)]
+    fn always_after_a_move() {
+        let mut d = any_logic();
+        let act = d.next(&any_door());
+        assert!(sound(&d));
+        let Some(act) = act else { return };
+        if kani::any() {
+            event(&mut d);
+        }
+        d.ended(act, any_end(), kani::any(), kani::any());
+        assert!(sound(&d));
+    }
+
+    /// Never into a dog, never blind, never with a fault or with the panel off the arm.
+    #[kani::proof]
+    #[kani::unwind(12)]
+    fn when_it_closes() {
+        let mut d = any_logic();
+        let door = any_door();
+        if d.next(&door) == Some(Act::Close) {
+            assert!(door.clear && door.known);
+            assert!(d.fault.is_none() && !d.stowed && !d.arm_up);
+            assert!(since(door.now, d.clear_since) >= CLEAR_MS, "clear for less than 3 s");
+        }
+    }
+
+    /// An open is never refused and never waits, whatever the state: fault, stop, retry, close. Only with the arm
+    /// swung up is there nothing to open with.
+    #[kani::proof]
+    #[kani::unwind(12)]
+    fn an_open_always_opens() {
+        let mut d = any_logic();
+        kani::assume(!d.arm_up);
+        let door = any_door();
+        d.open(door.now, door.known, kani::any());
+        let act = d.next(&door);
+        assert_eq!(act, Some(if door.known { Act::Open } else { Act::Home }));
+    }
+
+    /// A dog that arrives at a shut door is let out at once: also with a fault, after a stop, and between two tries.
+    #[kani::proof]
+    #[kani::unwind(12)]
+    fn never_locks_a_dog_out() {
+        let mut d = any_logic();
+        kani::assume(d.auto_open && !d.stowed && !d.was_present);
+        kani::assume(!matches!(d.want, Some((Act::Calibrate | Act::Stow, _))));
+        let mut door = any_door();
+        (door.present, door.open) = (true, false);
+        assert!(matches!(d.next(&door), Some(Act::Open | Act::Home)));
+    }
+
+    /// With the arm off the panel, only the arm moves.
+    #[kani::proof]
+    #[kani::unwind(12)]
+    fn stowed_moves_only_the_arm() {
+        let mut d = any_logic();
+        kani::assume(d.stowed);
+        assert!(matches!(d.next(&any_door()), None | Some(Act::Stow)));
+    }
+
+    /// Not knowing where the panel is, it looks for the open end and nothing else.
+    #[kani::proof]
+    #[kani::unwind(12)]
+    fn position_unknown() {
+        let mut d = any_logic();
+        let mut door = any_door();
+        door.known = false;
+        assert!(!matches!(d.next(&door), Some(Act::Open | Act::Close)));
+    }
+
+    /// A close that ends early always opens the door again, at once. Unless somebody stopped it there, or asked for
+    /// something else.
+    #[kani::proof]
+    #[kani::unwind(12)]
+    fn a_failed_close_opens() {
+        let mut d = any_logic();
+        kani::assume(!d.stowed);
+        let how = any_end();
+        kani::assume(matches!(how, Ended::Blocked | Ended::Failed | Ended::Doorway { moved: true }));
+        let mut door = any_door();
+        d.ended(Act::Close, how, door.now, door.known);
+        door.open = false;
+        assert!(matches!(d.next(&door), Some(Act::Open | Act::Home)));
+    }
+
+    /// Three reversals within 2 minutes are a fault, whatever came before.
+    #[kani::proof]
+    #[kani::unwind(12)]
+    fn oscillating_is_a_fault() {
+        let mut d = any_logic();
+        kani::assume(!d.stowed);
+        let start: u32 = kani::any();
+        let (a, b): (u32, u32) = (kani::any(), kani::any());
+        kani::assume(a <= b && b < REVERSAL_MS);
+        for after in [0, a, b] {
+            let how = any_end();
+            kani::assume(matches!(how, Ended::Blocked | Ended::Failed | Ended::Doorway { moved: true }));
+            d.ended(Act::Close, how, start.wrapping_add(after), kani::any());
+        }
+        assert!(d.fault.is_some() && d.close.is_none());
+    }
+}

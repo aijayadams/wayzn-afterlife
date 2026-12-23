@@ -94,7 +94,7 @@ pub async fn sensors(
         doorway.restore(&background, &noise);
     }
     let mut tilt = ArmTilt { reference, ..ArmTilt::default() };
-    let mut recorder = syslog::ON.then(|| Recorder::new(starts));
+    let mut recorder = syslog::on().then(|| Recorder::new(starts));
     let mut set_up = false;
     let mut kept_at = now_ms();
     let mut tick = Ticker::every(Duration::from_millis(100));

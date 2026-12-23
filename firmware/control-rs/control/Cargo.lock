@@ -116,12 +116,9 @@ dependencies = [
  "esp-nvs",
  "esp-radio",
  "esp-rtos",
- "hmac",
  "log",
  "md-5",
  "nb 1.1.0",
- "pbkdf2",
- "sha2 0.10.9",
  "smoltcp",
  "static_cell",
 ]
@@ -393,9 +390,12 @@ dependencies = [
 name = "door-logic"
 version = "0.1.0"
 dependencies = [
+ "hmac",
  "libm",
+ "pbkdf2",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]

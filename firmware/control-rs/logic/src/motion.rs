@@ -280,3 +280,105 @@ impl LegControl {
         s
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whatever the encoder and the current say, also nonsense: the duty stays within its limits, a leg that has ended
+    /// stays ended, and it always ends within its time at a standstill.
+    #[test]
+    fn any_input() {
+        let mut seed = 1u64;
+        let mut below = |n: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % n
+        };
+        for round in 0..3000 {
+            let cfg = LegConfig { push_ok: round % 2 == 0, ..Default::default() };
+            let mut leg = LegControl::new(cfg, below(14_000) as i32);
+            let (mut us, mut moved, mut ma) = (below(1 << 32) as u32, 0, 0.0);
+            let mut ended = None;
+            for _ in 0..below(6000) {
+                us = us.wrapping_add([0, 900, 1000, 1100, 30_000][below(5) as usize]);
+                if below(20) == 0 {
+                    moved = [moved, moved + 50, moved - 50, 0, 100_000_000, -100_000_000][below(6) as usize];
+                }
+                moved += below(2) as i32;
+                if below(30) == 0 {
+                    ma = [0.0, 50.0, 330.0, 700.0, 1e6][below(5) as usize];
+                }
+                let normal = (below(3) > 0).then_some(Normal { ma: 330.0, margin_ma: 250.0 });
+                let leg_is = leg.step(us, moved, ma, normal);
+                assert!((0.0..=85.0).contains(&leg.duty), "{}", leg.duty);
+                assert!(ended.is_none_or(|e| e == leg_is));
+                if leg_is != Leg::Running {
+                    assert_eq!(leg.duty, 0.0);
+                    ended = Some(leg_is);
+                }
+            }
+        }
+    }
+
+    /// Steps every ms with this current, moving at the speed that is asked for. How it ended, and when, ms.
+    fn run(cfg: LegConfig, normal: Option<Normal>, ma: impl Fn(u32) -> f32) -> (Leg, u32) {
+        let mut leg = LegControl::new(cfg, 13_000);
+        let mut x = 0.0;
+        for ms in 0..60_000 {
+            x += leg.want / 1000.0;
+            let is = leg.step(ms * 1000, x as i32, ma(ms), normal);
+            if is != Leg::Running {
+                return (is, ms);
+            }
+        }
+        panic!("it never ended");
+    }
+
+    #[test]
+    fn what_stops_it() {
+        let cfg = LegConfig::default();
+        let normal = Some(Normal { ma: 330.0, margin_ma: 250.0 });
+        let from_3_s = |then: f32| move |ms| if ms < 3000 { 330.0 } else { then };
+        assert_eq!(run(cfg, normal, |_| 330.0).0, Leg::Arrived);
+        let (why, at) = run(cfg, normal, from_3_s(900.0));
+        assert!(matches!(why, Leg::Blocked(_)) && at < 3060, "{why:?} at {at}");
+        let high = LegConfig { limit_ma: 2000.0, fast_ma: 850.0, ..cfg };
+        assert_eq!(run(high, None, from_3_s(851.0)), (Leg::Blocked(Blocked::Peak), 3009));
+        assert_eq!(run(high, None, from_3_s(849.0)).0, Leg::Arrived);
+        let (why, at) = run(cfg, None, from_3_s(520.0));
+        assert!(why == Leg::Blocked(Blocked::OverLimit) && (3050..3250).contains(&at), "{why:?} at {at}");
+        assert_eq!(run(cfg, None, from_3_s(499.0)).0, Leg::Arrived);
+        let high = LegConfig { limit_ma: 850.0, fast_ma: 1050.0, ..cfg };
+        let (why, at) = run(high, normal, from_3_s(650.0));
+        assert!(why == Leg::Blocked(Blocked::RoseAboveNormal) && at < 3200, "{why:?} at {at}");
+        assert_eq!(run(high, normal, |_| 460.0).0, Leg::Arrived, "only a stiffer door");
+        assert!(matches!(run(high, normal, |_| 740.0).0, Leg::Blocked(_)), "too stiff to be in order");
+        // A dog that shoves the opening panel doesn't stop it; one that never lets go does.
+        let push = LegConfig { push_ok: true, ..high };
+        let shove = |from: u32, to: u32| move |ms| if (from..to).contains(&ms) { 650.0 } else { 330.0 };
+        assert_eq!(run(push, normal, shove(3000, 4500)).0, Leg::Arrived);
+        assert_eq!(run(push, normal, shove(3000, 60_000)).0, Leg::Blocked(Blocked::PushedTooLong));
+    }
+}
+
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    /// However stiff a door has been: this much current over the learned normal always means something is in the way.
+    #[kani::proof]
+    fn no_stiffness_hides_a_dog() {
+        let mut w = LoadWatch { top: 0.0, extra: kani::any(), t: kani::any(), last: kani::any() };
+        kani::assume(w.extra <= LoadWatch::MAX_EXTRA_MA && w.extra >= -2000.0);
+        kani::assume(w.t >= 0.0 && w.t < 100.0 && (-20_000..20_000).contains(&w.last));
+        let (dt, moved, ma): (f32, i32, f32) = kani::any();
+        let normal = Normal { ma: kani::any(), margin_ma: 250.0 };
+        kani::assume(dt > 0.0 && dt < 0.5 && (-20_000..20_000).contains(&moved));
+        kani::assume((0.0..=2000.0).contains(&ma) && (0.0..=1500.0).contains(&normal.ma));
+        let blocked = w.blocked(dt, moved, ma, normal);
+        assert!(w.extra <= LoadWatch::MAX_EXTRA_MA);
+        assert!(blocked || ma - normal.ma <= LoadWatch::MAX_EXTRA_MA + normal.margin_ma);
+    }
+}

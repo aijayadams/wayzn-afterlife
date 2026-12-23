@@ -52,3 +52,63 @@ impl ArmTilt {
 fn norm(v: [f32; 3]) -> f32 {
     sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The board turned by so many degrees, weighing `mg`.
+    fn turned(deg: f32, mg: f32) -> [f32; 3] {
+        let a = deg.to_radians();
+        [mg * libm::sinf(a), 0.0, mg * libm::cosf(a)]
+    }
+
+    struct Arm(ArmTilt, u32);
+
+    impl Arm {
+        fn new() -> Self {
+            Self(ArmTilt { reference: Some(turned(0.0, 1000.0)), ..Default::default() }, u32::MAX - 5000)
+        }
+        /// How long until it changes its mind, ms.
+        fn hold(&mut self, a: [f32; 3], s: u32) -> Option<u32> {
+            let (start, up) = (self.1, self.0.up);
+            for _ in 0..s * 10 {
+                self.1 = self.1.wrapping_add(100);
+                self.0.update(a, self.1);
+                if self.0.up != up {
+                    return Some(since(self.1, start));
+                }
+            }
+            None
+        }
+    }
+
+    #[test]
+    fn up_and_down_again() {
+        for side in [1.0, -1.0] {
+            let mut arm = Arm::new();
+            assert_eq!(arm.hold(turned(0.0, 1000.0), 10), None);
+            assert_eq!(arm.hold(turned(side * 33.0, 1000.0), 60), None, "not far enough");
+            assert!((1000..2000).contains(&arm.hold(turned(side * 80.0, 1000.0), 10).unwrap()));
+            assert!((arm.0.angle - 80.0).abs() < 35.0);
+            assert_eq!(arm.hold(turned(side * 22.0, 1000.0), 60), None, "between the two: still up");
+            assert!((2000..3500).contains(&arm.hold(turned(side * 5.0, 1000.0), 10).unwrap()));
+            assert_eq!(arm.hold(turned(side * 22.0, 1000.0), 60), None, "and still down");
+        }
+    }
+
+    #[test]
+    fn a_short_swing_or_a_shake_is_nothing() {
+        let mut arm = Arm::new();
+        arm.hold(turned(0.0, 1000.0), 5);
+        for _ in 0..20 {
+            assert_eq!(arm.hold(turned(60.0, 1000.0), 1), None);
+            assert_eq!(arm.hold(turned(0.0, 1000.0), 2), None);
+        }
+        assert_eq!(arm.hold(turned(80.0, 1500.0), 30), None, "that isn't gravity");
+        assert_eq!(arm.hold(turned(80.0, 500.0), 30), None);
+        assert_eq!(arm.hold([0.0; 3], 30), None);
+        let mut unset = Arm(ArmTilt::default(), 0);
+        assert_eq!(unset.hold(turned(90.0, 1000.0), 30), None, "it can't tell");
+    }
+}

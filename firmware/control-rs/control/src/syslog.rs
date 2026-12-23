@@ -1,11 +1,15 @@
-//! Every event also goes to syslog (RFC 5424 over UDP) in a build with `SYSLOG_HOST` (an IPv4 address) and
-//! `SYSLOG_PORT` set. Until the clock is set, the receiver's time counts.
+//! Every event also goes to syslog (RFC 5424 over UDP), if the console was told where (`log to`), or a build with
+//! `SYSLOG_HOST` (an IPv4 address) and `SYSLOG_PORT` set. Until the clock is set, the receiver's time counts.
 
 use alloc::{format, string::String};
+use core::{
+    net::SocketAddrV4,
+    sync::atomic::{AtomicBool, Ordering::Relaxed},
+};
 
 use embassy_futures::select::{Either, select};
 use embassy_net::{
-    IpEndpoint, Ipv4Address, Stack,
+    IpEndpoint, Stack,
     udp::{PacketMetadata, UdpSocket},
 };
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel};
@@ -14,6 +18,7 @@ use embassy_time::{Instant, Timer};
 use crate::{
     clock,
     shared::{address, shared},
+    storage,
 };
 
 const HOST: Option<&str> = option_env!("SYSLOG_HOST");
@@ -25,12 +30,34 @@ static LINES: Channel<CriticalSectionRawMutex, String, 48> = Channel::new();
 
 /// Indented lines are details: not sent.
 pub fn send(line: &str) {
-    if HOST.is_some() && !line.starts_with(' ') {
+    if on() && !line.starts_with(' ') {
         let _ = LINES.try_send(line.into());
     }
 }
 
-pub const ON: bool = HOST.is_some();
+static ON: AtomicBool = AtomicBool::new(false);
+
+pub fn on() -> bool {
+    ON.load(Relaxed)
+}
+
+/// `192.0.2.1` or `192.0.2.1:514`.
+pub fn place(text: &str) -> Option<SocketAddrV4> {
+    text.parse().ok().or_else(|| Some(SocketAddrV4::new(text.parse().ok()?, 5514)))
+}
+
+/// Once the store can be read, and before anything asks whether it is `on`.
+pub fn start() {
+    ON.store(wanted().is_some(), Relaxed);
+}
+
+fn wanted() -> Option<SocketAddrV4> {
+    if let Some(stored) = storage::get::<String>("setup", "log") {
+        return place(&stored); // "off" is no place
+    }
+    let host = HOST?.parse().ok()?;
+    Some(SocketAddrV4::new(host, PORT.and_then(|p| p.parse().ok()).unwrap_or(5514)))
+}
 
 /// A frame of a recording. Leaves room for everything else; false = not now.
 pub fn frame(line: String) -> bool {
@@ -71,8 +98,8 @@ fn beat() -> String {
 
 #[embassy_executor::task]
 pub async fn syslog(stack: Stack<'static>) {
-    let Some(host) = HOST.and_then(|h| h.parse::<Ipv4Address>().ok()) else { return };
-    let to = IpEndpoint::new(host.into(), PORT.and_then(|p| p.parse().ok()).unwrap_or(5514));
+    let Some(to) = wanted() else { return };
+    let to = IpEndpoint::new((*to.ip()).into(), to.port());
     let (mut rx_meta, mut tx_meta) = ([PacketMetadata::EMPTY; 1], [PacketMetadata::EMPTY; 8]);
     let (mut rx, mut tx) = ([0; 64], [0; 1536]);
     let mut socket = UdpSocket::new(stack, &mut rx_meta, &mut rx, &mut tx_meta, &mut tx);

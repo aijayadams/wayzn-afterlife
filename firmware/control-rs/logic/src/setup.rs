@@ -269,6 +269,21 @@ mod tests {
     }
 
     #[test]
+    fn what_a_phone_is_told() {
+        let mut l = Leases::default();
+        let offer = l.answer(&ask(1, 1, &[])).unwrap();
+        assert_eq!(offer.len(), 300, "some old clients want at least this much");
+        assert_eq!((&offer[..3], offer[10], &offer[28..34]), (&[2, 1, 6][..], 0x80, &[0, 0, 0, 0, 0, 1][..]));
+        let options: &[u8] = &[
+            99, 130, 83, 99, 53, 1, 2, 54, 4, 192, 168, 4, 1, 51, 4, 0, 0, 14, 16, 1, 4, 255, 255, 255, 0, 3, 4, 192,
+            168, 4, 1, 6, 4, 192, 168, 4, 1, 255, 0,
+        ];
+        assert_eq!(&offer[236..236 + options.len()], options);
+        let no = l.answer(&ask(3, 1, &[50, 4, 10, 0, 0, 7])).unwrap();
+        assert_eq!(&no[240..251], [53, 1, 6, 54, 4, 192, 168, 4, 1, 255, 0], "a no gives nothing");
+    }
+
+    #[test]
     fn a_renewal_and_too_many_phones() {
         let mut l = Leases::default();
         for mac in 0..20 {
@@ -291,6 +306,12 @@ mod tests {
         assert_eq!((&a[..2], a[7], &a[a.len() - 4..]), (&[5, 6][..], 1, &ADDRESS[..]));
         let none = name_answer(&q(28)).unwrap();
         assert_eq!((none[7], none[3] & 15), (0, 0), "no IPv6 address, but no error");
+        let long = |n: u8| {
+            let mut q = [5, 6, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, n].to_vec();
+            q.resize(13 + n as usize, b'x');
+            [&q[..], &[0, 0, 1, 0, 1]].concat()
+        };
+        assert!(name_answer(&long(63)).is_some() && name_answer(&long(64)).is_none(), "63 is the most there is");
         assert!(name_answer(&a).is_none(), "answers aren't questions");
     }
 
@@ -335,5 +356,24 @@ mod tests {
         assert!(comes_up(false, false, 0));
         assert!(comes_up(true, false, 61) && !comes_up(true, false, 60));
         assert!(!comes_up(true, true, 100_000), "a network that is only away");
+    }
+}
+
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    /// Whatever a phone asks: no crash, and never an address that isn't this door's.
+    #[kani::proof]
+    #[kani::unwind(26)]
+    fn any_name_question() {
+        const N: usize = 24;
+        let packet: [u8; N] = kani::any();
+        let len = kani::any();
+        kani::assume(len <= N);
+        if let Some(a) = name_answer(&packet[..len]) {
+            assert!(a[..2] == packet[..2] && a[2] & 0x80 != 0);
+            assert!(a[7] == 0 || a[a.len() - 4..] == ADDRESS);
+        }
     }
 }

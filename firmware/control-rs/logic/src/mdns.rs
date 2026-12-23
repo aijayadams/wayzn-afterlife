@@ -39,6 +39,10 @@ fn read_name(packet: &[u8], mut at: usize) -> Option<(String, usize)> {
                 if !name.is_empty() {
                     name.push('.');
                 }
+                // No name is longer; pointers could make it say the same over and over.
+                if name.len() + n > 255 {
+                    return None;
+                }
                 for b in packet.get(at + 1..at + 1 + n)? {
                     name.push(b.to_ascii_lowercase() as char);
                 }
@@ -239,6 +243,88 @@ mod tests {
         let a = |class, plain| h.answer(&ask("wayzn-control.local", A, class), plain).unwrap();
         assert!(!a(IN, false).direct && a(IN | TOP, false).direct && a(IN, true).direct);
         assert_eq!((u16_at(&a(IN, false).packet, 0), u16_at(&a(IN, true).packet, 0)), (Some(0), Some(77)));
+    }
+
+    /// One record of an answer: its name, kind, class, how long it is true, and what it says.
+    type Record = (String, u16, u16, u32, Vec<u8>);
+
+    fn records(packet: &[u8]) -> Vec<Record> {
+        assert_eq!(u16_at(packet, 2), Some(0x8400));
+        assert_eq!((u16_at(packet, 4), u16_at(packet, 8), u16_at(packet, 10)), (Some(0), Some(0), Some(0)));
+        let (mut at, mut all) = (12, Vec::new());
+        for _ in 0..u16_at(packet, 6).unwrap() {
+            let (name, next) = read_name(packet, at).unwrap();
+            let len = u16_at(packet, next + 8).unwrap() as usize;
+            let ttl = u32::from_be_bytes(packet[next + 4..next + 8].try_into().unwrap());
+            let (kind, class) = (u16_at(packet, next).unwrap(), u16_at(packet, next + 2).unwrap());
+            at = next + 10 + len;
+            all.push((name, kind, class, ttl, packet[next + 10..at].into()));
+        }
+        assert_eq!(at, packet.len(), "nothing after the last");
+        all
+    }
+
+    #[test]
+    fn what_it_says() {
+        let all = records(&host().announce(false));
+        let of = |name: &str, kind| {
+            let mut found = all.iter().filter(|r| r.0 == name && r.1 == kind);
+            let r = found.next().unwrap();
+            assert!(found.next().is_none() || name.starts_with("_services"));
+            // Many doors may offer the same kind of service; the rest is only this one's.
+            assert_eq!((r.2, r.3), (if kind == PTR { 1 } else { 0x8001 }, 120));
+            r.4.clone()
+        };
+        assert_eq!(all.len(), 9);
+        assert_eq!(of("wayzn-control.local", A), [192, 0, 2, 7]);
+        assert_eq!(of("wayzn-control._wayzn._tcp.local", TXT), b"\x0Fmodel=boardswap\x09claimed=1");
+        assert_eq!(of("wayzn-control._telnet._tcp.local", TXT), [0], "never quite empty");
+        let srv = of("wayzn-control._telnet._tcp.local", SRV);
+        assert_eq!(
+            (&srv[..6], read_name(&srv, 6).unwrap().0.as_str()),
+            (&[0, 0, 0, 0, 0, 23][..], "wayzn-control.local")
+        );
+        assert_eq!(read_name(&of("_wayzn._tcp.local", PTR), 0).unwrap().0, "wayzn-control._wayzn._tcp.local");
+        assert!(records(&host().announce(true)).iter().all(|r| r.3 == 0), "a goodbye");
+    }
+
+    #[test]
+    fn several_questions_at_once() {
+        let mut q = ask("another.local", A, IN);
+        q.extend_from_slice(&ask("wayzn-control.local", ANY, IN | TOP)[12..]);
+        q[5] = 2;
+        let a = host().answer(&q, false).unwrap();
+        assert!(a.direct && records(&a.packet).len() == 1);
+        q[5] = 3;
+        assert!(host().answer(&q, false).is_none(), "one is missing");
+    }
+
+    #[test]
+    fn a_name_too_long() {
+        let mut to = Vec::new();
+        put_name(&mut to, &"x".repeat(200));
+        assert_eq!((to[0], to.len()), (63, 65));
+        // 63 letters, and then the same again.
+        let mut q = header(0, false, 1, 0);
+        q.push(63);
+        q.resize(12 + 64, b'x');
+        q.extend_from_slice(&[0xC0, 12, 0, 1, 0, 1]);
+        assert!(read_name(&q, 12).is_none());
+    }
+
+    /// Theirs may come after others, and among the extras at the end.
+    #[test]
+    fn taken_among_others() {
+        let mut p = header(0, true, 1, 0);
+        put_name(&mut p, "a.local");
+        p.extend_from_slice(&[0, 1, 0, 1]);
+        put_record(&mut p, "b.local", A, 9, &[1, 1, 1, 1]);
+        put_record(&mut p, "door.local", TXT, 9, &[0]);
+        put_record(&mut p, "Door.local", A, 9, &[2, 2, 2, 2]);
+        (p[7], p[9], p[11]) = (1, 1, 1);
+        assert!(taken(&p, "door", [3, 3, 3, 3]) && !taken(&p, "door", [2, 2, 2, 2]));
+        p[11] = 0;
+        assert!(!taken(&p, "door", [3, 3, 3, 3]), "it says there are only two");
     }
 
     #[test]

@@ -10,6 +10,7 @@ use crate::{
 use critical_section::Mutex;
 use door_logic::{
     board::Command,
+    http::{Request, Wanted, escaped, parse, refusal, wanted},
     setup::{ADDRESS, chosen, joining},
     status::About,
 };
@@ -50,45 +51,8 @@ impl Response {
     }
 
     fn refused(code: u16, reason: &str) -> Self {
-        Self::json(code, format!("{{\"ok\":false,\"reason\":\"{}\"}}", escaped(reason)))
+        Self::json(code, refusal(reason))
     }
-}
-
-fn escaped(s: &str) -> String {
-    let mut o = String::new();
-    for c in s.chars() {
-        if matches!(c, '"' | '\\') {
-            o.push('\\');
-        }
-        if c >= ' ' {
-            o.push(c);
-        }
-    }
-    o
-}
-
-struct Request<'a> {
-    method: &'a str,
-    path: &'a str,
-    key: Option<&'a str>,
-}
-
-/// The first line and the headers, and how long the body is.
-fn parse(head: &str) -> Option<(Request<'_>, usize)> {
-    let mut lines = head.split("\r\n");
-    let mut first = lines.next()?.split(' ');
-    let (method, target) = (first.next()?, first.next()?);
-    let mut request = Request { method, path: target.split('?').next()?, key: None };
-    let mut length = 0;
-    for (name, value) in lines.filter_map(|l| l.split_once(':')) {
-        let value = value.trim();
-        if name.eq_ignore_ascii_case("content-length") {
-            length = value.parse().ok()?;
-        } else if name.eq_ignore_ascii_case("authorization") {
-            request.key = value.strip_prefix("Bearer ");
-        }
-    }
-    Some((request, length))
 }
 
 /// The setup page's forms: on the setup network, or a new network with the door's key.
@@ -138,35 +102,11 @@ async fn respond(asker: usize, request: &Request<'_>, body: &str) -> Response {
         }
         _ => {}
     }
-    let command = match (request.method, request.path) {
-        ("GET", "/api/status" | "/api/matter") => None,
-        ("POST", "/api/open") => Some(Command::Open),
-        ("POST", "/api/close") => Some(Command::Close),
-        ("POST", "/api/stop") => Some(Command::Stop),
-        ("POST", "/api/clear_fault") => Some(Command::ClearFault),
-        ("POST", "/api/calibrate") => Some(Command::Calibrate),
-        ("POST", "/api/relearn") => Some(Command::Relearn),
-        ("POST", "/api/matter/open") => Some(Command::MatterOpen),
-        ("POST", "/api/settings") => Some(Command::Settings(body.into())),
-        ("POST", "/api/auto") => {
-            let packed: String = body.chars().filter(|c| *c != ' ').collect();
-            if packed.contains("\"on\":true") {
-                Some(Command::Auto(true))
-            } else if packed.contains("\"on\":false") {
-                Some(Command::Auto(false))
-            } else if claim::right(request.key) {
-                return Response::refused(400, "body must be {\"on\":true|false}");
-            } else {
-                None
-            }
-        }
-        _ => return Response::refused(404, "not found"),
-    };
-    if !claim::right(request.key) {
-        return Response::refused(401, if net::CLAIMED.load(Relaxed) { "unauthorized" } else { "not claimed" });
-    }
-    let Some(command) = command else {
-        if request.path == "/api/matter" {
+    let right = claim::right(request.key);
+    let command = match wanted(request, body, right, net::CLAIMED.load(Relaxed)) {
+        Err((code, why)) => return Response::refused(code, why),
+        Ok(Wanted::Command(command)) => command,
+        Ok(Wanted::Matter) => {
             return match shared(|s| s.matter.clone()) {
                 None => Response::refused(503, "the Thread radio hasn't given its pairing code yet"),
                 Some(m) => Response::json(
@@ -181,12 +121,14 @@ async fn respond(asker: usize, request: &Request<'_>, body: &str) -> Response {
                 ),
             };
         }
-        let uptime_s = Instant::now().as_secs() as u32;
-        let about = About { version: VERSION, built: env!("BUILT"), uptime_s };
-        return match shared(|s| s.status.clone()) {
-            Some(status) => Response::json(200, status.json(about, now_ms())),
-            None => Response::refused(503, "starting"),
-        };
+        Ok(Wanted::Status) => {
+            let uptime_s = Instant::now().as_secs() as u32;
+            let about = About { version: VERSION, built: env!("BUILT"), uptime_s };
+            return match shared(|s| s.status.clone()) {
+                Some(status) => Response::json(200, status.json(about, now_ms())),
+                None => Response::refused(503, "starting"),
+            };
+        }
     };
     let failed = if matches!(command, Command::Settings(_)) { 400 } else { 409 };
     match shared::ask(asker, command).await {

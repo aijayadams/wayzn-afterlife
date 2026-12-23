@@ -4,10 +4,10 @@
 use alloc::{format, string::String};
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
+use door_logic::key;
 use embassy_time::Instant;
 use esp_hal::rng::Trng;
-use md5::Md5;
-use sha2::{Digest, Sha256};
+use md5::{Digest, Md5};
 
 use crate::{
     shared::{self, log, net, shared},
@@ -34,20 +34,14 @@ pub fn open_again() {
     log("setup: button held 5 s: the door can be claimed again for 2 minutes".into());
 }
 
-/// Is this the door's key? The same time for every wrong one.
-pub fn right(key: Option<&str>) -> bool {
-    let (Some(key), Some(hash)) = (key, shared(|s| s.key)) else { return false };
-    let given = Sha256::digest(key.as_bytes());
-    !key.is_empty() && given.iter().zip(hash).fold(0, |d, (a, b)| d | (a ^ b)) == 0
+pub fn right(given: Option<&str>) -> bool {
+    key::right(given, shared(|s| s.key))
 }
 
-/// 32 random bytes in base32, without padding: 52 characters.
 fn new_key() -> Option<String> {
-    const LETTERS: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
     let mut bytes = [0; 32];
     Trng::try_new().ok()?.read(&mut bytes);
-    let bit = |i: usize| bytes.get(i / 8).map_or(0, |b| b >> (7 - i % 8) & 1);
-    Some((0..52).map(|c| LETTERS[(0..5).fold(0, |v, b| v << 1 | bit(c * 5 + b)) as usize] as char).collect())
+    Some(key::text(&bytes))
 }
 
 /// The new key, told once and stored nowhere.
@@ -60,9 +54,9 @@ pub fn claim() -> Result<String, &'static str> {
     if shared(|s| s.panel.is_some_and(|p| p.moving.is_some())) {
         return Err("the door is moving: try again");
     }
-    let key = new_key().ok_or("no random numbers yet: try again")?;
-    let hash: [u8; 32] = Sha256::digest(key.as_bytes()).into();
-    let md5: String = Md5::digest(key.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+    let new = new_key().ok_or("no random numbers yet: try again")?;
+    let hash: [u8; 32] = key::hash(&new);
+    let md5 = key::hex(&Md5::digest(new.as_bytes()));
     if !storage::save_key(&hash, &md5) {
         return Err("the key can't be stored");
     }
@@ -70,5 +64,5 @@ pub fn claim() -> Result<String, &'static str> {
     load();
     shared::NEW_KEY.signal(());
     log(format!("setup: door claimed{}", if again { " again; the old key no longer works" } else { "" }));
-    Ok(key)
+    Ok(new)
 }

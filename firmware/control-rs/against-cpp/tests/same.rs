@@ -682,7 +682,8 @@ fn decisions() {
     assert_eq!(acts.len(), 30);
     assert_eq!(faults.len(), 5); // four, and none
     let all = include_str!("../../logic/src/door.rs");
-    let missed: Vec<_> = all
+    let (rules, _proofs) = all.split_once("#[cfg(kani)]").unwrap();
+    let missed: Vec<_> = rules
         .split('"')
         .skip(1)
         .step_by(2)

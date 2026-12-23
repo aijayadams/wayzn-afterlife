@@ -198,6 +198,11 @@ pub fn save_network(name: &str, password: &str) -> bool {
     save_worked(false) && put::<&str, String>("setup", "ssid", name) && put::<&str, String>("setup", "psk", password)
 }
 
+/// Where the log goes; "off" = nowhere.
+pub fn save_log(to: &str) -> bool {
+    put::<&str, String>("setup", "log", to)
+}
+
 /// The network has been joined.
 pub fn save_worked(worked: bool) -> bool {
     put::<bool, bool>("setup", "wok", worked)
@@ -213,7 +218,7 @@ pub fn forget_setup() -> bool {
         }) == Some(true)
     };
     // All of them, even if one fails.
-    ["ssid", "psk", "wok", "tsha", "tmd5"].map(gone) == [true; 5]
+    ["ssid", "psk", "wok", "tsha", "tmd5", "log"].map(gone) == [true; 6]
 }
 
 /// Every value there is, as text, except the ones named.

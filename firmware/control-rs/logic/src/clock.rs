@@ -24,7 +24,7 @@ pub fn answer(packet: &[u8], cookie: u64) -> Option<u64> {
     let (s, fraction) = (word(40)?, word(44)?);
     // The count starts again from 0 in 2036.
     let s = if s < 1 << 31 { s + (1 << 32) } else { s };
-    Some((s - TO_1970_S) * 1000 + ((fraction * 1000) >> 32))
+    Some(s.checked_sub(TO_1970_S)? * 1000 + ((fraction * 1000) >> 32))
 }
 
 /// As the log wants it: 2026-12-22T22:39:05.120Z.
@@ -87,6 +87,26 @@ mod tests {
             let mut p = good;
             p[at] = value;
             assert_eq!(answer(&p, 7), None);
+        }
+        assert_eq!(answer(&reply(7, 1 << 31, 0), 7), None, "1968");
+        assert_eq!(answer(&reply(7, TO_1970_S as u32, 0), 7), Some(0));
+    }
+}
+
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    /// Whatever arrives: no crash, and a time only from the server that was asked.
+    #[kani::proof]
+    #[kani::unwind(50)]
+    fn any_answer() {
+        let (packet, cookie): ([u8; 48], u64) = kani::any();
+        let len = kani::any();
+        kani::assume(len <= 48);
+        if let Some(ms) = answer(&packet[..len], cookie) {
+            assert!(len == 48 && packet[24..32] == cookie.to_be_bytes());
+            assert!(ms / 1000 < 1 << 33);
         }
     }
 }

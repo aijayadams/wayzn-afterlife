@@ -23,14 +23,11 @@ esp-log = { git = "https://github.com/aijayadams/esp-hal", rev = "a958367c2c1d0e
 esp-nvs = "0.6.3"
 esp-radio = { git = "https://github.com/aijayadams/esp-hal", rev = "a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7", features = ["esp32c5", "log-04", "unstable", "wifi"] }
 esp-rtos = { git = "https://github.com/aijayadams/esp-hal", rev = "a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7", features = ["esp32c5", "embassy", "esp-radio", "log-04"] }
-hmac = { version = "0.12", default-features = false }
 log = "0.4"
 md-5 = { version = "0.10", default-features = false }
 nb = "1"
-pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 # Only for its limits: an IPv4 address and two IPv6 ones; homes with several IPv6 routers.
 smoltcp = { version = "0.13", default-features = false, features = ["iface-max-addr-count-4", "iface-max-route-count-8"] }
-sha2 = { version = "0.10", default-features = false }
 static_cell = "2.1.0"
 
 [features]

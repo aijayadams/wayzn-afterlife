@@ -4,6 +4,7 @@
 |---|---|---|---|
 | [brain/](brain/) | ESP32 Add-on | A classic ESP32 dev board wired to Wayzn's control board | Door logic, dog detection, Wi-Fi API. Sends commands to Wayzn's STM32, which runs the motor |
 | [control/](control/) | Board swap | The ESP32-C5 on [our control board](../hardware/control-board/) | The same, and drives the motor itself |
+| [control-rs/](control-rs/) | Board swap | The same ESP32-C5 | The same as control/, written in Rust |
 | [h2-door/](h2-door/) | Board swap | The ESP32-H2 on the same board | Matter over Thread. Passes commands to the C5 and reports the door's state |
 | [matter-door/](matter-door/) | Both | | The Matter pairing code, shared with h2-door, and the Matter door used by the Add-on's experimental build |
 
@@ -26,7 +27,7 @@ flowchart LR
 
 ## Ready-made firmware
 
-Every [release](https://github.com/aijayadams/wayzn-afterlife/releases/latest) has all three firmwares, built and ready to flash.
+Every [release](https://github.com/aijayadams/wayzn-afterlife/releases/latest) has every firmware, built and ready to flash.
 `status` on the console and `/api/status` show which release a door runs.
 
 **A new ESP32 Add-on or Board swap C5:** connect it to your computer and write the `factory` file at address `0x0`. Either use
@@ -48,6 +49,8 @@ python3 espota.py -i wayzn-esp.local -a <the door key> -f wayzn-esp32-addon-<ver
 python3 espota.py -i wayzn-control.local -a <the door key> -f wayzn-board-swap-c5-<version>-update.bin
 ```
 
+The `rust` file is the same firmware [written in Rust](control-rs/README.md); it is sent the same way.
+
 **The Board swap's H2:** unzip its file into a folder, then from a copy of this repo (about 2 minutes, through the C5):
 
 ```
@@ -57,7 +60,7 @@ WAYZN_DOOR_KEY=<the door key> python3 tools/h2-pairing/h2test.py flash <folder>
 
 ## Cutting a release
 
-Each push runs the tests and builds all three firmwares ([ci.yml](../.github/workflows/ci.yml)). To release what is on `main`:
+Each push runs the tests and builds every firmware ([ci.yml](../.github/workflows/ci.yml)). To release what is on `main`:
 
 ```
 gh workflow run release.yml -f version=2026.12.21 -f notes="What changed"

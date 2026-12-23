@@ -5,8 +5,9 @@
 //! itself too, or the board comes back to this one.
 
 use alloc::{format, string::String, vec};
-use core::{fmt::Write, sync::atomic::Ordering::Relaxed};
+use core::sync::atomic::Ordering::Relaxed;
 
+use door_logic::key::{hex, reply_to, same};
 use embassy_futures::select::{Either, select};
 use embassy_net::{
     IpEndpoint, Stack,
@@ -20,9 +21,7 @@ use esp_bootloader_esp_idf::{
     partitions::{PARTITION_TABLE_MAX_LEN, PartitionType, read_partition_table},
 };
 use esp_hal::{flash::Flash, rng::Rng};
-use hmac::Hmac;
-use md5::Md5;
-use sha2::{Digest, Sha256};
+use md5::{Digest, Md5};
 
 use crate::{
     report,
@@ -32,30 +31,8 @@ use crate::{
 
 const PORT: u16 = 3232;
 const SECTOR: usize = 4096;
-/// As in ArduinoOTA.
-const ROUNDS: u32 = 10_000;
 
 type Failed = &'static str;
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().fold(String::new(), |mut s, b| {
-        let _ = write!(s, "{b:02x}");
-        s
-    })
-}
-
-/// What `espota.py` must answer to `nonce`. password: as stored, already hashed.
-fn reply_to(password: &str, nonce: &str, cnonce: &str) -> String {
-    let mut key = [0; 32];
-    let salt = format!("{nonce}:{cnonce}");
-    let _ = pbkdf2::pbkdf2::<Hmac<Sha256>>(password.as_bytes(), salt.as_bytes(), ROUNDS, &mut key);
-    hex(&Sha256::digest(format!("{}:{nonce}:{cnonce}", hex(&key))))
-}
-
-/// The same time for every wrong answer.
-fn same(a: &str, b: &str) -> bool {
-    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |d, (a, b)| d | (a ^ b)) == 0
-}
 
 struct Invite {
     from: IpEndpoint,
@@ -86,7 +63,7 @@ async fn invited(socket: &UdpSocket<'_>, password: &str) -> Result<Invite, Faile
             // The answer comes from the same address, but from another port.
             (["200", cnonce, given], Some((invite, nonce))) if invite.from.addr == sender.endpoint.addr => {
                 let start = Instant::now();
-                let right = same(&reply_to(password, &nonce, cnonce), given);
+                let right = same(reply_to(password, &nonce, cnonce).as_bytes(), given.as_bytes());
                 shared::log(format!("update: password checked in {} ms, right: {right}", start.elapsed().as_millis()));
                 if right {
                     socket.send_to(b"OK", sender).await.map_err(|_| "no reply possible")?;

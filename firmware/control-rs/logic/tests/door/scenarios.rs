@@ -1,343 +1,14 @@
-//! The whole control loop on a simulated door: a motor, a panel, a frame with a seal, things in the way, and dogs.
-
-use std::{
-    collections::VecDeque,
-    fmt,
-    future::Future,
-    pin::pin,
-    task::{Context, Poll, Waker},
-};
+//! One thing at a time, and exactly what the door does about it.
 
 use door_logic::{
-    board::{Board, Command, Dir, Kept, Light, PanelNow, Reply, View},
+    board::{Board, Command, Light},
     control::{Control, Install},
     door::Fault,
-    doorway::State,
     settings::{Learned, Settings},
-    status::{About, Status},
+    status::About,
 };
 
-const TRAVEL: i32 = 13_600;
-const CLOSED: f32 = 13_424.0;
-
-struct Sim {
-    us: u64,
-    /// Counts from open, and counts/s towards closed.
-    x: f32,
-    v: f32,
-    /// The encoder's count at the open end.
-    zero: i32,
-    dir: Dir,
-    duty: f32,
-    awake: bool,
-    fed_us: u64,
-    /// The longest the motor ran without being steered.
-    unsteered_ms: u32,
-    /// Something solid here, met when closing.
-    block: Option<f32>,
-    /// Extra current all the way, mA.
-    stiff: f32,
-    /// Both happen once the panel gets to 5000 while it closes.
-    arm_up_halfway: bool,
-    ask_halfway: Option<Command>,
-    /// The program hangs once it is here: nothing is steered for a second.
-    hang_at: Option<f32>,
-    /// Heat in the doorway / a dog that wants out, while the panel is at `heat_from` or further closed.
-    heat: bool,
-    dog: bool,
-    heat_from: f32,
-    reading: bool,
-    /// Not closed since a cold start.
-    first_close: bool,
-    arm_up: bool,
-    pressed: bool,
-    supply: u32,
-    fault: bool,
-    asked: VecDeque<Command>,
-    replies: Vec<Reply>,
-    status: Option<Status>,
-    /// What the Thread chip would have been told, without repeats.
-    matter: Vec<String>,
-    kept: Option<Kept>,
-    light: Light,
-    held: Vec<u32>,
-    saved: Vec<Settings>,
-    saved_closed: Option<i32>,
-    saved_travel: Option<i32>,
-    saved_on: Option<bool>,
-    /// The panel isn't on the arm: no frame to meet.
-    bare: bool,
-    saved_learned: Option<Learned>,
-    /// The most current that flowed while pressed against something, mA.
-    push: f32,
-    log: Vec<String>,
-}
-
-impl Sim {
-    fn at(x: f32) -> Self {
-        Sim {
-            us: 5_000_000,
-            x,
-            v: 0.0,
-            zero: 777,
-            dir: Dir::Open,
-            duty: 0.0,
-            awake: false,
-            fed_us: 0,
-            unsteered_ms: 0,
-            block: None,
-            stiff: 0.0,
-            arm_up_halfway: false,
-            ask_halfway: None,
-            hang_at: None,
-            heat: false,
-            dog: false,
-            heat_from: f32::MIN,
-            reading: true,
-            first_close: false,
-            arm_up: false,
-            pressed: false,
-            supply: 12_000,
-            fault: false,
-            asked: VecDeque::new(),
-            replies: Vec::new(),
-            status: None,
-            matter: Vec::new(),
-            kept: None,
-            light: Light::None,
-            held: Vec::new(),
-            saved: Vec::new(),
-            saved_closed: None,
-            saved_travel: None,
-            saved_on: None,
-            bare: false,
-            saved_learned: None,
-            push: 0.0,
-            log: Vec::new(),
-        }
-    }
-
-    /// The drive cuts its own current at the ends.
-    fn at_end(&self) -> bool {
-        match self.dir {
-            Dir::Open => self.x <= 0.0,
-            Dir::Close => self.x >= TRAVEL as f32,
-        }
-    }
-
-    /// Current from pressing into the frame's seal, or into something.
-    fn load(&self) -> f32 {
-        if self.dir == Dir::Open {
-            return 0.0;
-        }
-        let into = |from: f32| (self.x - from).max(0.0) * 12.0;
-        (if self.bare { 0.0 } else { into(CLOSED - 30.0) }) + self.block.map_or(0.0, into)
-    }
-
-    fn ma(&self) -> f32 {
-        if !self.awake || self.duty == 0.0 || self.at_end() { 0.0 } else { 330.0 + self.stiff + self.load() }
-    }
-
-    fn step(&mut self, dt: f32) {
-        self.us += (dt * 1e6) as u64;
-        if self.awake && self.us - self.fed_us > 400_000 {
-            self.awake = false;
-        }
-        let drive = if self.awake { self.duty } else { 0.0 };
-        if drive > 0.0 {
-            self.unsteered_ms = self.unsteered_ms.max(((self.us - self.fed_us) / 1000) as u32);
-        }
-        let speed = ((drive - 10.5) * 17.5 - self.load() * 1.3).max(0.0);
-        let speed = if self.at_end() { 0.0 } else { speed };
-        let want = if self.dir == Dir::Close { speed } else { -speed };
-        self.v += (want - self.v) * (dt / 0.03).min(1.0);
-        self.x = (self.x + self.v * dt).clamp(-3.0, TRAVEL as f32 + 3.0);
-        if self.load() > 0.0 {
-            self.push = self.push.max(self.ma());
-        }
-    }
-}
-
-impl Board for Sim {
-    type Ticket = ();
-
-    fn now_ms(&self) -> u32 {
-        (self.us / 1000) as u32
-    }
-    fn now_us(&self) -> u32 {
-        self.us as u32
-    }
-    async fn wait_ms(&mut self, ms: u32) {
-        let hang = self.awake && self.duty > 0.0 && self.hang_at.is_some_and(|at| self.x >= at);
-        let ms = if hang { 1000 } else { ms };
-        if hang {
-            self.hang_at = None;
-        }
-        (0..ms).for_each(|_| self.step(0.001));
-        if self.awake && self.dir == Dir::Close && self.x >= 5000.0 {
-            self.arm_up |= std::mem::take(&mut self.arm_up_halfway);
-            self.asked.extend(self.ask_halfway.take());
-        }
-    }
-    fn alive(&mut self) {}
-    fn log(&mut self, line: fmt::Arguments) {
-        self.log.push(format!("{:8.2} {line}", self.us as f64 / 1e6));
-    }
-    fn encoder(&mut self) -> Option<i32> {
-        Some(self.zero - self.x.round() as i32)
-    }
-    fn supply_mv(&mut self) -> u32 {
-        self.supply
-    }
-    fn current_mv(&mut self, _: u32) -> i32 {
-        (self.ma() * 3.0) as i32 + 6
-    }
-    fn driver_fault(&mut self) -> bool {
-        self.fault
-    }
-    fn button_pressed(&mut self) -> bool {
-        self.pressed
-    }
-    fn wake(&mut self, dir: Dir) -> bool {
-        (self.dir, self.duty, self.awake, self.fed_us) = (dir, 0.0, true, self.us);
-        true
-    }
-    fn duty(&mut self, percent: f32) -> bool {
-        (self.duty, self.fed_us) = (percent, self.us);
-        self.awake
-    }
-    fn sleep(&mut self) {
-        (self.duty, self.awake) = (0.0, false);
-    }
-    fn view(&mut self) -> View {
-        let near = self.x >= self.heat_from;
-        let state = match (self.reading, (self.heat || self.dog) && near) {
-            (false, _) => State::NotReading,
-            (_, true) => State::Occupied,
-            _ => State::Clear,
-        };
-        View {
-            state,
-            clear: state == State::Clear,
-            present: self.reading && self.dog && near,
-            first_close: self.reading && self.first_close,
-        }
-    }
-    fn arm_up(&mut self) -> Option<bool> {
-        Some(self.arm_up)
-    }
-    fn panel(&mut self, now: PanelNow) {
-        self.first_close &= !now.closed;
-    }
-    fn relearn(&mut self) {}
-    fn levels(&mut self, _: f32, _: f32) {}
-    fn updating(&mut self) -> bool {
-        false
-    }
-    fn request(&mut self) -> Option<((), Command)> {
-        self.asked.pop_front().map(|c| ((), c))
-    }
-    fn answer(&mut self, _: (), reply: Reply) {
-        self.replies.push(reply);
-    }
-    fn publish(&mut self, status: Status) {
-        let line = status.matter_line();
-        if self.matter.last() != Some(&line) {
-            self.matter.push(line);
-        }
-        self.status = Some(status);
-    }
-    fn open_matter(&mut self) -> bool {
-        false
-    }
-    fn held(&mut self, ms: u32) {
-        self.held.push(ms);
-    }
-    fn light(&mut self, light: Light) {
-        self.light = light;
-    }
-    fn keep(&mut self, kept: Option<Kept>) {
-        self.kept = kept;
-    }
-    fn save_settings(&mut self, settings: &Settings) {
-        assert!(!self.awake, "a flash write with the motor on");
-        self.saved.push(settings.clone());
-    }
-    fn save_on(&mut self, on: bool) {
-        assert!(!self.awake, "a flash write with the motor on");
-        self.saved_on = Some(on);
-    }
-    fn save_travel(&mut self, travel: i32) {
-        assert!(!self.awake, "a flash write with the motor on");
-        self.saved_travel = Some(travel);
-    }
-    fn save_closed(&mut self, closed: Option<i32>) {
-        assert!(!self.awake, "a flash write with the motor on");
-        self.saved_closed = closed;
-    }
-    fn save_learned(&mut self, learned: &Learned) {
-        assert!(!self.awake, "a flash write with the motor on");
-        self.saved_learned = Some(learned.clone());
-    }
-}
-
-/// The simulated board never really waits, so a future is done at its first poll.
-fn run<T>(f: impl Future<Output = T>) -> T {
-    match pin!(f).poll(&mut Context::from_waker(Waker::noop())) {
-        Poll::Ready(v) => v,
-        Poll::Pending => panic!("the simulated board waited"),
-    }
-}
-
-type Door = Control<Sim>;
-
-/// Set up, at x. kept: as after a software restart, else as after a power cut.
-fn door(x: f32, kept: bool) -> Door {
-    let install = Install {
-        on: true,
-        travel: Some(TRAVEL),
-        closed: Some(CLOSED as i32),
-        learned: Some(Learned([[[330; 32]; 2]; 2])),
-        ..Install::default()
-    };
-    let kept = kept.then(|| Kept { pos: Some(x as i32), ..Kept::default() });
-    let settings = Settings { auto_open: true, ..Settings::default() };
-    Control::new(Sim::at(x), install, settings, kept)
-}
-
-/// Runs the loop until `end` holds with nothing moving; panics after `s` seconds.
-fn until(d: &mut Door, s: u32, what: &str, mut end: impl FnMut(&mut Door) -> bool) {
-    let t0 = d.board.us;
-    while !end(d) {
-        if d.board.us - t0 > s as u64 * 1_000_000 {
-            panic!("not within {s} s: {what}\n{}", d.board.log.join("\n"));
-        }
-        run(async {
-            d.step().await;
-            d.board.wait_ms(2).await;
-        });
-    }
-}
-
-fn for_s(d: &mut Door, s: u32) {
-    let end = d.board.us + s as u64 * 1_000_000;
-    until(d, s + 60, "time passes", |d| d.board.us >= end);
-}
-
-fn ask(d: &mut Door, c: Command) -> Reply {
-    d.board.asked.push_back(c);
-    let n = d.board.replies.len();
-    until(d, 20, "an answer", |d| d.board.replies.len() > n);
-    d.board.replies[n].clone()
-}
-
-fn state(d: &Door) -> &'static str {
-    d.board.status.as_ref().unwrap().state
-}
-
-fn log_has(d: &Door, what: &str) -> usize {
-    d.board.log.iter().filter(|l| l.contains(what)).count()
-}
+use crate::sim::*;
 
 #[test]
 fn power_cut_finds_the_open_end() {
@@ -417,6 +88,31 @@ fn heat_in_the_last_5_cm_doesnt_stop_a_close() {
     assert_eq!(log_has(&d, "opening again"), 0);
 }
 
+/// The same for a dog, with the door opening by itself: it completes the close, then opens fully.
+#[test]
+fn a_dog_in_the_last_5_cm_waits_until_it_is_shut() {
+    let mut d = door(40.0, true);
+    d.board.dog = true;
+    d.board.heat_from = CLOSED - 1500.0;
+    assert!(ask(&mut d, Command::Close).ok);
+    until(&mut d, 30, "closed", |d| d.is_closed());
+    assert_eq!(log_has(&d, "opening again"), 0);
+    until(&mut d, 20, "open", |d| d.is_open());
+    assert_eq!(log_has(&d, "a dog wants out"), 1);
+}
+
+#[test]
+fn a_dog_doesnt_stop_the_first_close_after_a_power_cut() {
+    let mut d = door(3000.0, false);
+    d.board.first_close = true;
+    until(&mut d, 60, "open end found", |d| d.known() && d.is_open());
+    (d.board.dog, d.board.heat_from) = (true, 4000.0);
+    assert!(ask(&mut d, Command::Close).ok);
+    until(&mut d, 40, "closed", |d| d.is_closed());
+    assert_eq!(log_has(&d, "opening again"), 0);
+    until(&mut d, 20, "open", |d| d.is_open());
+}
+
 #[test]
 fn heat_doesnt_stop_the_first_close_after_a_power_cut() {
     let mut d = door(3000.0, false);
@@ -490,6 +186,19 @@ fn something_solid() {
     d.board.pressed = false;
     for_s(&mut d, 1);
     assert_eq!(d.door.fault, None);
+}
+
+/// Stopped anywhere, also in the last millimetres: the next close ends on the seal, not "in the way".
+#[test]
+fn closes_from_everywhere() {
+    for from in (0..13_380).step_by(1000).chain(13_200..13_384) {
+        let mut d = door(from as f32, true);
+        assert!(ask(&mut d, Command::Close).ok);
+        until(&mut d, 30, "closed", |d| d.is_closed() || d.door.hold);
+        for_s(&mut d, 1);
+        assert!(d.is_closed() && !d.door.hold, "from {from}: {}", d.board.log.join("\n"));
+        assert!((540.0..760.0).contains(&d.board.push), "from {from}: pressed home with {} mA", d.board.push);
+    }
 }
 
 #[test]
@@ -748,4 +457,149 @@ fn what_matter_hears() {
     d.board.arm_up = true;
     for_s(&mut d, 20);
     assert!(line(&d).contains("pos=unknown main=disengaged dir=-") && line(&d).contains("acc=- "), "{}", line(&d));
+}
+
+#[test]
+fn settings_take_effect_at_once() {
+    let mut d = door(40.0, true);
+    for body in [r#"{"auto_close": false}"#, r#"{"presence_threshold": 2.5, "occupied_threshold": 0.45}"#] {
+        assert!(ask(&mut d, Command::Settings(body.into())).ok);
+    }
+    assert_eq!(d.board.levels, (2.5, 0.45), "the detector hears of it");
+    for_s(&mut d, 120);
+    assert!(d.is_open(), "it doesn't close by itself");
+    assert!(ask(&mut d, Command::Settings(r#"{"auto_close": true, "hold_s": 5}"#.into())).ok);
+    until(&mut d, 40, "closed", |d| d.is_closed());
+    // Dogs are left to Home Assistant.
+    assert!(ask(&mut d, Command::Auto(false)).ok);
+    d.board.dog = true;
+    for_s(&mut d, 30);
+    assert!(d.is_closed() && !d.board.saved.last().unwrap().auto_open);
+}
+
+#[test]
+fn opens_as_far_as_it_is_told() {
+    let mut d = door(CLOSED, true);
+    assert!(ask(&mut d, Command::Settings(r#"{"open_percent": 40}"#.into())).ok);
+    assert!(ask(&mut d, Command::Open).ok);
+    until(&mut d, 30, "open", |d| d.is_open());
+    for_s(&mut d, 1);
+    assert!((d.board.x - CLOSED * 0.6).abs() < 20.0, "{}", d.board.x);
+    // Asked again it stays, and never moves towards closed to get there.
+    let mut d = door(3000.0, true);
+    d.settings.open_counts = -5370;
+    assert!(ask(&mut d, Command::Open).ok);
+    for_s(&mut d, 10);
+    assert_eq!((d.board.x, state(&d)), (3000.0, "open"));
+}
+
+/// With heat in the doorway not stopping a close, the sensor still has to work, and dogs still get out.
+#[test]
+fn heat_check_turned_off() {
+    let mut d = door(40.0, true);
+    assert!(ask(&mut d, Command::Settings(r#"{"obstruction_detection": false}"#.into())).ok);
+    assert_eq!(log_has(&d, "obstruction detection is OFF"), 1);
+    d.board.heat = true;
+    assert_eq!(ask(&mut d, Command::Close).reason, "");
+    until(&mut d, 30, "closed", |d| d.is_closed());
+    d.board.heat = false;
+    d.board.dog = true;
+    until(&mut d, 30, "open", |d| d.is_open());
+    d.board.dog = false;
+    d.board.reading = false;
+    assert_eq!(ask(&mut d, Command::Close).reason, "Grid-EYE not reading");
+    assert!(ask(&mut d, Command::Settings(r#"{"obstruction_detection": true}"#.into())).ok);
+    assert_eq!(log_has(&d, "obstruction detection is OFF"), 1);
+}
+
+#[test]
+fn stop_ends_what_is_waiting() {
+    let mut d = door(40.0, true);
+    assert!(ask(&mut d, Command::Settings(r#"{"auto_close": false}"#.into())).ok);
+    d.board.heat = true;
+    assert_eq!(ask(&mut d, Command::Close).reason, "waiting for the doorway to clear");
+    for_s(&mut d, 1);
+    assert_eq!(d.board.light, Light::Waiting);
+    assert!(d.board.status.as_ref().unwrap().close_pending);
+    assert!(ask(&mut d, Command::Stop).ok);
+    d.board.heat = false;
+    for_s(&mut d, 60);
+    assert!(d.is_open() && !d.board.status.as_ref().unwrap().close_pending);
+}
+
+/// Something solid an inch short of the frame is taken for the closed door, unless the door knows what to expect.
+#[test]
+fn calibrating_against_something_solid() {
+    for (expected, saved) in [(CLOSED as i32, false), (0, true)] {
+        let mut d = door(40.0, true);
+        d.board.saved_closed = None;
+        d.settings.expected_travel = expected;
+        d.board.block = Some(12_664.0);
+        assert!(ask(&mut d, Command::Calibrate).ok);
+        until(&mut d, 200, "over", |d| log_has(d, "closed: touched") > 0 && d.is_open());
+        assert_eq!(d.board.saved_closed.is_some(), saved);
+    }
+    // Further out it can't be the frame.
+    let mut d = door(40.0, true);
+    d.board.block = Some(9000.0);
+    assert!(ask(&mut d, Command::Calibrate).ok);
+    until(&mut d, 200, "over", |d| log_has(d, "something in the way") > 0 && d.is_open());
+    assert_eq!((d.board.saved_closed, d.board.saved_learned.is_some()), (None, false));
+}
+
+/// Stopped anywhere in a calibration, it keeps what it knew, and works.
+#[test]
+fn a_calibration_that_is_stopped() {
+    for s in (1..150).step_by(7) {
+        let mut d = door(CLOSED, true);
+        let end = d.board.us + s * 1_000_000;
+        // Longer than the pause between two moves.
+        d.board.every_ms = Some(Box::new(move |b| b.pressed = (end..end + 600_000).contains(&b.us)));
+        assert!(ask(&mut d, Command::Calibrate).ok);
+        until(&mut d, 400, "over", |d| !d.is_closed() && log_has(d, "door: calibrating") > 0 || d.board.us > end);
+        for_s(&mut d, 2);
+        d.board.every_ms = None;
+        assert_eq!(d.board.saved_learned, None, "stopped after {s} s");
+        assert!(ask(&mut d, Command::Open).ok);
+        until(&mut d, 90, "open", |d| d.is_open());
+        assert!(ask(&mut d, Command::Close).ok);
+        until(&mut d, 60, "closed", |d| d.is_closed());
+        assert_eq!(d.door.fault, None);
+    }
+}
+
+#[test]
+fn last_move_and_limits() {
+    let mut d = door(CLOSED, true);
+    d.board.stiff = 60.0;
+    assert!(ask(&mut d, Command::Open).ok);
+    until(&mut d, 30, "open", |d| d.is_open());
+    for_s(&mut d, 1);
+    let last = d.board.status.as_ref().unwrap().last_move.unwrap();
+    assert!((380..=400).contains(&last.peak.unwrap()), "{last:?}");
+    d.board.block = Some(6000.0);
+    assert!(ask(&mut d, Command::Close).ok);
+    until(&mut d, 30, "met it", |d| log_has(d, "in the way") > 0);
+    for_s(&mut d, 1);
+    assert!(d.board.push < 1100.0, "pushed with {} mA", d.board.push);
+    let json: serde_json::Value = serde_json::from_str(
+        &d.board.status.as_ref().unwrap().json(About { version: "", built: "", uptime_s: 0 }, d.board.now_ms()),
+    )
+    .unwrap();
+    assert_eq!(json["motor_current"], 0, "at rest");
+}
+
+/// docs/API.md is the contract with Home Assistant: it names everything the status has.
+#[test]
+fn status_as_documented() {
+    let docs = include_str!("../../../../../docs/API.md");
+    let mut d = door(CLOSED, true);
+    for_s(&mut d, 1);
+    let about = About { version: "1", built: "now", uptime_s: 7 };
+    let json: serde_json::Value =
+        serde_json::from_str(&d.board.status.as_ref().unwrap().json(about, d.board.now_ms())).unwrap();
+    let names = json.as_object().unwrap().keys().chain(json["settings"].as_object().unwrap().keys());
+    let missing: Vec<_> =
+        names.filter(|n| !docs.contains(&format!("`{n}`")) && !docs.contains(&format!("\"{n}\""))).collect();
+    assert!(missing.is_empty(), "not in docs/API.md: {missing:?}");
 }

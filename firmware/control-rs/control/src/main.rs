@@ -331,6 +331,7 @@ async fn main(spawner: Spawner) -> ! {
     if !storage::open() {
         fail("the settings can't be read");
     }
+    syslog::start();
     let starts = storage::count_start();
     claim::load();
     let (install, door_settings, arm) = if PRETEND { pretend() } else { stored() };

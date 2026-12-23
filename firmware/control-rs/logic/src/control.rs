@@ -437,10 +437,17 @@ impl<B: Board> Control<B> {
         if dir == Dir::Open { up } else { -up }
     }
 
-    /// Heat doesn't forbid closing here: the doorway is clear, or it is one of the door's own closes, in its last
-    /// 5 cm or the first since a cold start.
+    /// Heat doesn't forbid closing here: the doorway is clear, or it is one of the door's own closes, where only the
+    /// current stops it.
     fn heat_allows(&mut self, own: bool) -> bool {
-        own && (nearly_shut(self.pos(), self.install.closed) || self.board.view().first_close) || self.doorway_ok()
+        let first = self.board.view().first_close;
+        own && self.only_current_stops(first) || self.doorway_ok()
+    }
+
+    /// In the last 5 cm of a close, and in the first one since a cold start. A dog still there once it is shut gets a
+    /// full open.
+    fn only_current_stops(&mut self, first_close: bool) -> bool {
+        first_close || nearly_shut(self.pos(), self.install.closed)
     }
 
     /// What this stretch usually takes; 0 mA where nothing was learned.
@@ -543,7 +550,7 @@ impl<B: Board> Control<B> {
         let (Some(x), Some(travel), Some(closed)) = (self.pos(), self.install.travel, self.install.closed) else {
             return Ended::Failed;
         };
-        let to = if x < closed - PRESS_FROM { closed - PRESS_FROM } else { closed };
+        let to = closed - PRESS_FROM;
         let mut r = LegResult { end: Leg::Arrived, stopped: false, moved: 0, how: Ended::Done };
         if x < to {
             r = self.leg(LegPlan { learned: true, ..LegPlan::new("go", Dir::Close, to - x, 800.0) }).await;
@@ -681,6 +688,7 @@ impl<B: Board> Control<B> {
             && self.known()
             && self.door.auto_open
             && view.present
+            && !self.only_current_stops(view.first_close)
         {
             stop = Some(("a dog wants out", Ended::Doorway { moved: false }));
         }
