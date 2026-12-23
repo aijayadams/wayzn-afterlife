@@ -28,7 +28,11 @@ static String hello(noise::Kind kind, const uint8_t *key, const String &text) {
   if (n < 0) return "";
   noise::Talk talk;
   esp_fill_random(secret, sizeof secret);  // true random with the radio on
+  // The Add-on's web server runs at idle priority, where this takes twice as long (a tenth of a second is enough).
+  const UBaseType_t prio = uxTaskPriorityGet(nullptr);
+  if (prio < 2) vTaskPrioritySet(nullptr, 2);
   const bool ok = noise::answer(kind, key, in, n, secret, to, talk);
+  if (prio < 2) vTaskPrioritySet(nullptr, prio);
   sodium_memzero(secret, sizeof secret);
   if (!ok) return "";
   // The place of a free one, else of an unproven one, else of the one unused for the longest.
