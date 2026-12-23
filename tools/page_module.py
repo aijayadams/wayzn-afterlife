@@ -6,6 +6,7 @@ The Rust firmware builds its own. Run it after a change there; needs Rust with t
 import base64
 import re
 import subprocess
+import zlib
 from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
@@ -20,10 +21,12 @@ html, n = re.subn(r'const MODULE = "[^"]*";', lambda _: f'const MODULE = "{text}
 assert n == 1
 page.write_text(html)
 
-script = (rust / "logic/src/setup.js").read_text()
-assert ')JS"' not in script
+script = (rust / "logic/src/setup.js").read_bytes()
+squeeze = zlib.compressobj(9, zlib.DEFLATED, -15)
+small = squeeze.compress(module + script) + squeeze.flush()
+rows = "\n".join("    " + "".join(f"{b}," for b in small[i : i + 32]) for i in range(0, len(small), 32))
 (root / "firmware/noise/page.h").write_text(
-    "// Made by tools/page_module.py: the setup page's script and its encryption (WebAssembly, in base64).\n#pragma once\n"
-    f'static const char kPageModule[] PROGMEM = "{text}";\n'
-    f'static const char kPageScript[] PROGMEM = R"JS({script})JS";\n')
-print(f"{len(module)} bytes")
+    "// Made by tools/page_module.py: the setup page's encryption (WebAssembly), and its script after that. Deflated.\n"
+    f"#pragma once\nstatic constexpr size_t PAGE_MODULE = {len(module)}, PAGE_SCRIPT = {len(script)};  // bytes unpacked\n"
+    f"static const uint8_t kPage[] PROGMEM = {{\n{rows}\n}};\n")
+print(f"{len(module)} bytes, with the script {len(small)} deflated")

@@ -38,6 +38,7 @@
 #define PROV_BOOT_PIN -1
 #define PROV_BUTTON_HINT "claimed: hold the door's button 5 s to claim it again"
 #include "api.h"
+#include "line.h"
 #include "door.h"
 #include "doorway.h"
 #include "motion.h"
@@ -60,9 +61,8 @@ constexpr int LED = 25, BTN = 26;
 static const char *HOSTNAME = "wayzn-control";
 
 static WiFiServer telnet(23);
-static WiFiClient client;
-static bool client_auth = false;
-static String uart_line, net_line;
+static Line console, log_reader;  // ../noise/line.h; the second has asked for the log
+static String uart_line;
 static bool ota_active = false;
 #ifndef SYSLOG_HOST
 #define SYSLOG_HOST ""
@@ -70,9 +70,10 @@ static bool ota_active = false;
 #ifndef SYSLOG_PORT
 #define SYSLOG_PORT 5514
 #endif
-// Events also go to syslog (RFC 5424 over UDP, sent by the API task) when secrets.ini names a host. Not the replies to
-// console commands, nor indented detail lines.
-struct LogLine { char s[232]; };
+// Events also go to syslog (RFC 5424, sent by the API task): encrypted to whoever asked for it on the console
+// (tools/door.py log), or over UDP when secrets.ini names a host and the door still takes its key in plain. Not the replies
+// to console commands, nor indented detail lines. With nobody reading, the newest are kept.
+struct LogLine { struct timeval at; char s[232]; };
 static QueueHandle_t logq = nullptr;
 static bool in_command = false;
 
@@ -93,12 +94,14 @@ static void say(const char *fmt, ...) {
   va_end(ap);
   Serial.print(buf);
   // Never wait for the console: a client that stopped reading must not hold up a move.
-  if (client && client.connected() && client_auth) send(client.fd(), buf, strlen(buf), MSG_DONTWAIT);
-  if (logq && SYSLOG_HOST[0] && !in_command && buf[0] != ' ' && buf[0] != '\n' && strncmp(buf, "h2", 2) && strncmp(buf, "ge", 2) && strncmp(buf, "F ", 2)) {
+  if (console.known()) console.write(buf, strlen(buf));
+  if (logq && !in_command && buf[0] != ' ' && buf[0] != '\n' && strncmp(buf, "h2", 2) && strncmp(buf, "ge", 2) && strncmp(buf, "F ", 2)) {
     LogLine l;
     strlcpy(l.s, buf, sizeof l.s);
     l.s[strcspn(l.s, "\n")] = 0;
-    xQueueSend(logq, &l, 0);
+    gettimeofday(&l.at, nullptr);
+    LogLine oldest;
+    if (xQueueSend(logq, &l, 0) != pdTRUE) xQueueReceive(logq, &oldest, 0), xQueueSend(logq, &l, 0);
   }
 }
 
@@ -921,7 +924,7 @@ static LegResult run_leg(const char *name, char dir, int goal, float speed, int 
   LegResult r = {Leg::RUNNING, true, 0, Ended::FAILED};
   last_how = Ended::FAILED;
   float vm = vm_volts();
-  if (ota_active || !enc_unit || (attended && (!client_auth || !client.connected())) || vm < 9.0f || !digitalRead(pin::DRV_NFAULT)) {
+  if (ota_active || !enc_unit || (attended && !console.connected()) || vm < 9.0f || !digitalRead(pin::DRV_NFAULT)) {
     say("%s: refused (OTA, encoder, console, VM %.2f V or nFAULT)\n", name, vm);
     return r;
   }
@@ -968,11 +971,12 @@ static LegResult run_leg(const char *name, char dir, int goal, float speed, int 
     if (digitalRead(pin::BTN)) btn_since = 0;
     else if (!btn_since) btn_since = now;
     else if (now - btn_since >= 5) stop = "button", r.how = Ended::USER;
-    while (client.available()) {
+    String said;
+    while (console.known() && console.poll(said) == Line::SAID) {  // a new one waits: its handshake takes too long for here
       rx_t = now;
-      if (client.read() == 'x') stop = "console", r.how = Ended::USER;
+      if (said.startsWith("x")) stop = "console", r.how = Ended::USER;
     }
-    if (attended && (now - rx_t > 1500 || !client.connected())) stop = "console lost";
+    if (attended && (now - rx_t > 1500 || !console.connected())) stop = "console lost";
     if (watch && !stop && !heat_allows(use_learned)) stop = "doorway not clear", r.how = Ended::DOORWAY;
     if (!stop) stop = service_move(dir, &r.how);
     if ((vm = vm_volts()) >= 9.0f) vm_low_since = 0;
@@ -1666,7 +1670,7 @@ static void inputs_poll() {
     if (t - btn_down >= prov::HOLD_RESET_MS) led(16, 0, 0);
     else led(0, 10, 10);
   }
-  if (op_wait != Op::NONE && ((int32_t)(t - op_until) >= 0 || !client_auth || !client.connected())) {
+  if (op_wait != Op::NONE && ((int32_t)(t - op_until) >= 0 || !console.connected())) {
     op_wait = Op::NONE;
     say("move done: cancelled, no button press in time or the console went away\n");
   }
@@ -1956,6 +1960,19 @@ static void command(String line) {
   }
 }
 
+// An update comes in, over either way: nothing moves until it is over.
+static void ota_start() {
+  ota_active = true;
+  motor_off();
+  disableLoopWDT();  // the update runs inside one pass of the loop
+  led(16, 0, 16);
+  say("OTA update starting\n");
+}
+static void ota_failed() {
+  ota_active = false;
+  enableLoopWDT();
+}
+
 static void poll_console() {
   while (Serial.available()) {
     char c = Serial.read();
@@ -1966,56 +1983,45 @@ static void poll_console() {
       uart_line += c;
     }
   }
-  if (telnet.hasClient()) {
-    if (client && client.connected()) client.stop();  // newest wins
-    client = telnet.accept();
-    client_auth = false;
-    net_line = "";
-  }
-  while (client && client.connected() && client.available()) {
-    char c = client.read();
-    if (c != '\n' && c != '\r') {
-      if (net_line.length() < 200) net_line += c;
+  if (telnet.hasClient()) console.attach(telnet.accept());  // newest wins
+  String line;
+  for (Line::Event e; (e = console.poll(line)) != Line::NONE;) {
+    if (e == Line::GONE) break;
+    if (e == Line::KNOWN) {
+      console.write(String("ok, ") + HOSTNAME + "\n");
       continue;
     }
-    String line = net_line;
-    net_line = "";
+    const bool encrypted = console.encrypted();
     line.trim();
-    if (line.isEmpty()) continue;
-    if (!client_auth) {
-      if (line.startsWith("auth ") && prov::check(line.substring(5))) {
-        client_auth = true;
-        client.printf("ok, %s\n", HOSTNAME);
-      } else {
-        client.print(prov::claimed ? "auth required\n" : "not claimed yet: claim the door first (docs/PAIRING.md)\n");
-        client.stop();
-      }
-      continue;
+    if (encrypted && line.startsWith("update ")) {
+      ota_start();
+      const String why = console.update(line.substring(7));
+      ota_failed();
+      say("OTA error: %s\n", why.c_str());
+    } else if (encrypted && line == "log") {
+      if (log_reader.connected()) console.write("log: somebody else reads it\n");
+      else console.write("log: go\n"), console.moveTo(log_reader);
+    } else if (!line.isEmpty()) {
+      command(line);
     }
-    command(line);
   }
 }
 
 // ---------------------------------------------------------------- Wi-Fi + OTA
 // The API server and syslog, in a task of their own: neither may hold up the door loop.
 static volatile bool api_up = false;
-static void syslog_send(WiFiUDP &udp, const char *line) {
+static int syslog_text(const LogLine &l, char *msg, size_t size) {
   char ts[40] = "-";
-  struct timeval tv;
-  gettimeofday(&tv, nullptr);
-  if (tv.tv_sec > 1700000000) {
+  if (l.at.tv_sec > 1700000000) {
     struct tm t;
-    gmtime_r(&tv.tv_sec, &t);
+    gmtime_r(&l.at.tv_sec, &t);
     size_t k = strftime(ts, sizeof ts, "%Y-%m-%dT%H:%M:%S", &t);
-    snprintf(ts + k, sizeof ts - k, ".%03ldZ", (long)(tv.tv_usec / 1000));
+    snprintf(ts + k, sizeof ts - k, ".%03ldZ", (long)(l.at.tv_usec / 1000));
   }
+  const char *line = l.s;
   const int sev = strstr(line, "FAULT") ? 3 : strstr(line, "refused") || strstr(line, "not reading") ? 4
                   : !strncmp(line, "door", 4) || !strncmp(line, "api", 3) || !strncmp(line, "go", 2) ? 5 : 6;
-  char msg[320];
-  int m = snprintf(msg, sizeof msg, "<%d>1 %s %s wayzn-control - - - %s", 16 * 8 + sev, ts, HOSTNAME, line);
-  if (!udp.beginPacket(SYSLOG_HOST, SYSLOG_PORT)) return;
-  udp.write((const uint8_t *)msg, min(m, (int)sizeof msg - 1));
-  udp.endPacket();
+  return min(snprintf(msg, size, "<%d>1 %s %s wayzn-control - - - %s", 16 * 8 + sev, ts, HOSTNAME, line), (int)size - 1);
 }
 static void api_task(void *) {
   WiFiUDP udp;
@@ -2024,8 +2030,20 @@ static void api_task(void *) {
     if (api_up && !begun) begun = true, api::begin();
     api::poll();
     LogLine l;
-    for (int i = 0; begun && SYSLOG_HOST[0] && WiFi.status() == WL_CONNECTED && i < 8 && xQueueReceive(logq, &l, 0) == pdTRUE; i++)
-      syslog_send(udp, l.s);
+    char msg[320];
+    String said;
+    log_reader.poll(said);  // it says nothing: only to see that it is still there
+    const bool plain = SYSLOG_HOST[0] && !prov::onlyEncrypted() && WiFi.status() == WL_CONNECTED;
+    for (int i = 0; begun && i < 8 && (log_reader.known() ? log_reader.room(sizeof msg) : plain) && xQueueReceive(logq, &l, 0) == pdTRUE; i++) {
+      int n = syslog_text(l, msg, sizeof msg - 1);
+      if (log_reader.known()) {
+        msg[n] = '\n';
+        log_reader.write(msg, n + 1);
+      } else if (udp.beginPacket(SYSLOG_HOST, SYSLOG_PORT)) {
+        udp.write((const uint8_t *)msg, n);
+        udp.endPacket();
+      }
+    }
     vTaskDelay(pdMS_TO_TICKS(5));
   }
 }
@@ -2054,17 +2072,10 @@ static void net_begin() {
   // An empty OTA_PASS (a build without secrets.ini) counts as none: never an update without a password.
   if (strlen(OTA_PASS)) ArduinoOTA.setPassword(OTA_PASS);
   ArduinoOTA.setMdnsEnabled(false);  // MDNS is started below
-  ArduinoOTA.onStart([] {
-    ota_active = true;
-    motor_off();
-    disableLoopWDT();  // the update runs inside one pass of the loop
-    led(16, 0, 16);
-    say("OTA update starting\n");
-  });
+  ArduinoOTA.onStart(ota_start);
   ArduinoOTA.onEnd([] { say("OTA update done, rebooting\n"); });
   ArduinoOTA.onError([](ota_error_t e) {
-    ota_active = false;
-    enableLoopWDT();
+    ota_failed();
     say("OTA error %d\n", (int)e);
   });
 }
@@ -2098,7 +2109,8 @@ static void net_poll() {
     say("wifi lost\n");
   }
   if (up) {
-    if (strlen(OTA_PASS) || prov::claimed) ArduinoOTA.handle();  // no updates until the owner has claimed the door
+    // The way in plain. No updates until the owner has claimed the door.
+    if ((strlen(OTA_PASS) || prov::claimed) && !prov::onlyEncrypted()) ArduinoOTA.handle();
     if (!prov::claimed) {  // unclaimed: blink yellow (docs/PAIRING.md)
       uint32_t t = millis();
       if (t - last_blink > 1000) last_blink = t, led(12, 8, 0);

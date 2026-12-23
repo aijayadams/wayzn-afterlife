@@ -9,11 +9,14 @@
 //   POST /api/relearn  -> the Grid-EYE detector relearns the background (doorway must be clear)
 //   POST /api/auto     body {"on":true|false} -> Grid-EYE auto-open on or off (saved)
 //   POST /api/settings body: any subset of the "settings" object in /api/status -> all or nothing
-//   POST /api/claim    -> {"ok":true,"token":"..."} (no auth): open while the door is unclaimed, or 2 min after a
+//   POST /api/key      -> {"ok":true,"token":"..."}: a new key, only encrypted. It replaces the old one when first used
+//   POST /api/claim    -> {"ok":true,"token":"..."} (no auth, only encrypted): open while the door is unclaimed, or 2 min after a
 //                         5 s hold of the door's button; else 403 (docs/API.md)
-//   GET  /             -> the setup page on the setup network; elsewhere a small page that can claim the door
+//   GET  /             -> the setup page on the setup network; elsewhere where to claim the door
+//   POST /noise/...    -> the same requests encrypted (docs/API.md, "Encrypted"; ../noise)
 // Every other request needs `Authorization: Bearer <the door's key>`; an unclaimed door answers 401 with
-// "not claimed". LAN only, plain HTTP. mDNS: _wayzn-brain._tcp and _wayzn._tcp (TXT model, claimed) on port 80.
+// "not claimed". A key that was given out encrypted is only
+// taken encrypted. LAN only. mDNS: _wayzn-brain._tcp and _wayzn._tcp (TXT model, claimed) on port 80.
 //
 // Threading: the HTTP server runs in its own task. It never touches door state: it
 // reads a snapshot the door loop publishes, and hands commands to the door loop through a
@@ -24,7 +27,11 @@
 #include <WebServer.h>
 #include "freertos/queue.h"
 
+
 #include "provision.h"
+#include "talks.h"
+#include "page.h"
+#include <miniz.h>  // in the ROM
 
 namespace api {
 
@@ -125,38 +132,62 @@ static void release() {
 // is still what lets a request in.
 static void cors() { web->sendHeader("Access-Control-Allow-Origin", "*"); }
 
+// A request that came encrypted: its body, and the answer until that is encrypted too. Null = in plain.
+struct Sealed {
+  String body;
+  int code = 404;
+  String answer = "{\"ok\":false,\"reason\":\"not found\"}";
+};
+static Sealed *sealed = nullptr;
+static void reply(int code, const char *type, const String &body) {
+  if (sealed) sealed->code = code, sealed->answer = body;
+  else web->send(code, type, body);
+}
+static String body() { return sealed ? sealed->body : web->arg("plain"); }
+
 static bool bearerOk() {
+  if (sealed) return true;
   String h = web->header("Authorization");
   return h.startsWith("Bearer ") && prov::check(h.substring(7));
 }
 static bool authorized() {
+  if (sealed) return true;
   cors();
   if (bearerOk()) return true;
   n_denied++;
-  web->send(401, "application/json",
+  if (prov::claimed && prov::onlyEncrypted()) {
+    reply(401, "application/json", "{\"ok\":false,\"reason\":\"this door only takes encrypted requests\",\"noise\":1}");
+    return false;
+  }
+  reply(401, "application/json",
             prov::claimed ? "{\"ok\":false,\"reason\":\"unauthorized\"}" : "{\"ok\":false,\"reason\":\"not claimed\"}");
   return false;
 }
 static void updateTxt() { MDNS.addServiceTxt("wayzn", "tcp", "claimed", prov::claimed ? "1" : "0"); }
+static void giveKey(const String &key, const char *why) {
+  if (key.length()) reply(200, "application/json", String("{\"ok\":true,\"token\":\"") + key + "\"}");
+  else reply(403, "application/json", String("{\"ok\":false,\"reason\":\"") + why + "\"}");
+}
 static void handleClaim() {
-  cors();
-  const char *why = "";
-  String t = prov::claim(&why);
-  if (!t.length()) {
-    web->send(403, "application/json", String("{\"ok\":false,\"reason\":\"") + why + "\"}");
+  if (sealed) {
+    const char *why = "";
+    giveKey(prov::claim(&why), why);
+    updateTxt();
     return;
   }
-  updateTxt();
-  web->send(200, "application/json", String("{\"ok\":true,\"token\":\"") + t + "\"}");
+  cors();
+  prov::say->println("# setup: somebody asked for the key without encryption: refused");
+  giveKey("", "only encrypted: update what you claim the door with");
+}
+static void handleNewKey() {
+  if (sealed) giveKey(prov::replaceToken(), "");
+  else if (authorized()) reply(403, "application/json", "{\"ok\":false,\"reason\":\"only encrypted\"}");
 }
 static const char kHome[] PROGMEM = R"HTML(<!DOCTYPE html><html><head><meta name=viewport content='width=device-width,initial-scale=1'>
-<title>Dog door</title><style>body{font-family:sans-serif;max-width:28em;margin:2em auto;padding:0 1em}
-button{font-size:1.1em;width:100%;padding:.4em}code{word-break:break-all;font-size:1.1em}</style></head><body>
-<h1>Dog door</h1><p>Add it in Home Assistant (Settings, Devices &amp; services), or claim it here to get its key.</p>
-<button onclick=claim()>Claim this door</button><p id=out></p>
-<script>async function claim(){const r=await fetch('/api/claim',{method:'POST'});const j=await r.json();
-document.getElementById('out').innerHTML=j.ok?'Your key (shown once, copy it now):<br><code>'+j.token+'</code>'
-:'Not claimed: '+j.reason;}</script></body></html>)HTML";
+<title>Dog door</title><style>body{font-family:sans-serif;max-width:28em;margin:2em auto;padding:0 1em}</style></head><body>
+<h1>Dog door</h1><p>Add it in Home Assistant (Settings, Devices &amp; services), or open the
+<a href=https://aijayadams.github.io/wayzn-afterlife/door/>door page</a> and type this door's address there.
+Both claim it and talk to it encrypted.</p></body></html>)HTML";
 
 static String jsonEscape(const char *s) {
   String o;
@@ -197,7 +228,7 @@ static void handleStatus() {
            s.effort_limit > 0 ? s.effort_limit / 1000.0f : -1.0f,
            s.auto_mode ? "true" : "false", s.auto_close ? "true" : "false", s.obst ? "true" : "false",
            (unsigned long)s.hold_s, s.open_percent, s.open_inches, s.open_counts, s.expected_travel, s.expected_travel_inches, s.stall_allowance, s.stall_allowance / 767.0f, s.presence_th, s.occupied_th);
-  web->send(200, "application/json", b);
+  reply(200, "application/json", b);
 }
 
 static void handleCmd(Cmd c, bool arg = false, const String *body = nullptr) {
@@ -210,7 +241,7 @@ static void handleCmd(Cmd c, bool arg = false, const String *body = nullptr) {
   r.body[0] = 0;
   if (body) {
     if (body->length() >= sizeof r.body) {
-      web->send(413, "application/json", "{\"ok\":false,\"reason\":\"body too long\"}");
+      reply(413, "application/json", "{\"ok\":false,\"reason\":\"body too long\"}");
       return;
     }
     strlcpy(r.body, body->c_str(), sizeof r.body);
@@ -220,7 +251,7 @@ static void handleCmd(Cmd c, bool arg = false, const String *body = nullptr) {
   r.reason[0] = 0;
   Request *rp = &r;
   if (xQueueSend(reqq, &rp, 0) != pdTRUE) {
-    web->send(503, "application/json", "{\"ok\":false,\"reason\":\"busy\"}");
+    reply(503, "application/json", "{\"ok\":false,\"reason\":\"busy\"}");
     return;
   }
   // The door loop answers within a pass (~1 ms). Wait for it: it holds a pointer to r.
@@ -228,17 +259,19 @@ static void handleCmd(Cmd c, bool arg = false, const String *body = nullptr) {
   String resp = String("{\"ok\":") + (r.ok ? "true" : "false");
   if (r.reason[0]) resp += String(",\"reason\":\"") + jsonEscape(r.reason) + "\"";
   resp += "}";
-  web->send(r.ok ? 200 : (c == CMD_SETTINGS ? 400 : 409), "application/json", resp);
+  reply(r.ok ? 200 : (c == CMD_SETTINGS ? 400 : 409), "application/json", resp);
 }
 
-// Called from the net task once Wi-Fi is up, and then every pass.
-static void begin() {
-  web = new WebServer(80);
-  const char *hdrs[] = {"Authorization"};
-  web->collectHeaders(hdrs, 1);
-  web->on("/api/status", HTTP_GET, handleStatus);
-  web->on("/api/claim", HTTP_POST, handleClaim);
-  web->on("/api/matter", HTTP_GET, [] {
+struct Route {
+  const char *path;
+  HTTPMethod method;
+  void (*handle)();
+};
+static const Route kRoutes[] = {
+    {"/api/status", HTTP_GET, handleStatus},
+    {"/api/claim", HTTP_POST, handleClaim},
+    {"/api/key", HTTP_POST, handleNewKey},
+    {"/api/matter", HTTP_GET, [] {
     // This door's Matter pairing code, behind the key (docs/API.md).
     if (!authorized()) return;
     Snapshot s;
@@ -246,49 +279,192 @@ static void begin() {
     s = snap;
     portEXIT_CRITICAL(&mux);
     if (!s.matter_qr[0]) {
-      web->send(503, "application/json", "{\"ok\":false,\"reason\":\"the Thread radio hasn't given its pairing code yet\"}");
+      reply(503, "application/json", "{\"ok\":false,\"reason\":\"the Thread radio hasn't given its pairing code yet\"}");
       return;
     }
     char b[200];
     snprintf(b, sizeof b, "{\"ok\":true,\"qr\":\"%s\",\"manual\":\"%s\",\"window_open\":%s,\"fabrics\":%d}", s.matter_qr,
              s.matter_manual, s.matter_window ? "true" : "false", s.matter_fabrics);
-    web->send(200, "application/json", b);
-  });
-  web->on("/api/matter/open", HTTP_POST, [] { handleCmd(CMD_MATTER_OPEN); });
+    reply(200, "application/json", b);
+    }},
+    {"/api/matter/open", HTTP_POST, [] { handleCmd(CMD_MATTER_OPEN); }},
+    {"/api/open", HTTP_POST, [] { handleCmd(CMD_OPEN); }},
+    {"/api/close", HTTP_POST, [] { handleCmd(CMD_CLOSE); }},
+    {"/api/stop", HTTP_POST, [] { handleCmd(CMD_STOP); }},
+    {"/api/clear_fault", HTTP_POST, [] { handleCmd(CMD_CLEAR_FAULT); }},
+    {"/api/calibrate", HTTP_POST, [] { handleCmd(CMD_CALIBRATE); }},
+    {"/api/relearn", HTTP_POST, [] { handleCmd(CMD_RELEARN); }},
+    {"/api/settings", HTTP_POST, [] {
+    String b = body();
+    handleCmd(CMD_SETTINGS, false, &b);
+    }},
+    {"/api/auto", HTTP_POST, [] {
+    // Body {"on":true} / {"on":false}. Anything else is rejected rather than guessed.
+    String b = body();
+    b.replace(" ", "");
+    if (b.indexOf("\"on\":true") >= 0) handleCmd(CMD_AUTO, true);
+    else if (b.indexOf("\"on\":false") >= 0) handleCmd(CMD_AUTO, false);
+    else if (authorized()) reply(400, "application/json", "{\"ok\":false,\"reason\":\"body must be {\\\"on\\\":true|false}\"}");
+    }},
+};
+
+// `noise`: this comes from a door that speaks encrypted, not from old firmware that doesn't know the path.
+static void notIn(const char *why) {
+  web->send(401, "application/json", String("{\"ok\":false,\"reason\":\"") + why + "\",\"noise\":1}");
+}
+// Encrypted conversations: `claim` and `key` start one, `talk` goes on. Inside is a request as without encryption, and
+// back comes the code, a line break, and the answer.
+static void handleHello(noise::Kind kind) {
+  cors();
+  if (kind == noise::KEY && !prov::claimed) return notIn("not claimed");
+  const String text = web->arg("plain");
+  String to = talks::hello(kind, kind == noise::KEY ? prov::tsha : nullptr, text);
+  // Or with the key that is to replace it.
+  if (!to.length() && kind == noise::KEY && prov::nextHash()) to = talks::hello(kind, prov::nextHash(), text);
+  if (to.length()) web->send(200, "text/plain", to);
+  else notIn("unauthorized");
+}
+static void handleTalk() {
+  cors();
+  String said;
+  talks::Conversation *c = talks::open(web->arg("plain"), said);
+  if (!c || c->kind == noise::SETUP) {
+    web->send(410, "application/json", "{\"ok\":false,\"reason\":\"start again\"}");
+    return;
+  }
+  const int line = said.indexOf('\n'), space = said.indexOf(' ');
+  const String method = said.substring(0, space), path = said.substring(space + 1, line < 0 ? said.length() : line);
+  Sealed s;
+  if (line >= 0) s.body = said.substring(line + 1);
+  talks::Conversation mine = *c;  // a new key ends them all, but this one has its answer to come
+  if (c->kind == noise::KEY && !prov::used(c->key)) {
+    s.code = 409, s.answer = "{\"ok\":false,\"reason\":\"this key no longer works\"}";
+  } else if (c->kind == noise::CLAIM && path != "/api/claim") {
+    s.code = 401, s.answer = "{\"ok\":false,\"reason\":\"not in this conversation\"}";
+  } else {
+    sealed = &s;
+    for (const Route &r : kRoutes)
+      if (path == r.path && method == (r.method == HTTP_GET ? "GET" : "POST") && (c->kind == noise::CLAIM || strcmp(r.path, "/api/claim"))) {
+        r.handle();
+        break;
+      }
+    sealed = nullptr;
+  }
+  const String to = talks::seal(mine, String(s.code) + "\n" + s.answer);
+  if (mine.kind == noise::KEY && (!memcmp(mine.key, prov::tsha, 32) || (prov::nextHash() && !memcmp(mine.key, prov::nextHash(), 32)))) *c = mine;
+  else c->id = 0;
+  web->send(200, "text/plain", to);
+}
+
+// The page's encryption, unpacked by the chip's ROM and sent as base64, and then its script. False = no memory.
+static bool sendPage() {
+  static const char kMiddle[] = "';\n";
+  constexpr size_t OUT = TINFL_LZ_DICT_SIZE, TEXT = 1536;
+  tinfl_decompressor *z = (tinfl_decompressor *)malloc(sizeof *z);
+  uint8_t *out = (uint8_t *)malloc(OUT);
+  char *text = (char *)malloc(TEXT + 8);
+  const uint8_t *in = kPage, *end = kPage + sizeof kPage;
+  uint8_t three[3];
+  size_t at = 0, n3 = 0, n = 0, done = 0;
+  tinfl_status st = z && out && text ? TINFL_STATUS_HAS_MORE_OUTPUT : TINFL_STATUS_FAILED;
+  if (z) tinfl_init(z);
+  auto flush = [&] { if (n) web->sendContent(text, n), n = 0; };
+  auto four = [&] {  // three bytes as four letters; what is missing at the end as "="
+    static const char A[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    for (size_t i = n3; i < 3; i++) three[i] = 0;
+    text[n++] = A[three[0] >> 2];
+    text[n++] = A[(three[0] & 3) << 4 | three[1] >> 4];
+    text[n++] = n3 > 1 ? A[(three[1] & 15) << 2 | three[2] >> 6] : '=';
+    text[n++] = n3 > 2 ? A[three[2] & 63] : '=';
+    n3 = 0;
+  };
+  while (st == TINFL_STATUS_HAS_MORE_OUTPUT) {
+    size_t from = end - in, to = OUT - at;
+    st = tinfl_decompress(z, in, &from, out, out + at, &to, 0);
+    in += from;
+    for (size_t i = at; i < at + to; i++) {
+      if (done++ < PAGE_MODULE) {
+        three[n3++] = out[i];
+        if (n3 == 3 || done == PAGE_MODULE) four();
+        if (done == PAGE_MODULE) memcpy(text + n, kMiddle, 3), n += 3;
+      } else {
+        text[n++] = out[i];
+      }
+      if (n >= TEXT) flush();
+    }
+    at = (at + to) % OUT;
+  }
+  flush();
+  free(z), free(out), free(text);
+  return st == TINFL_STATUS_DONE;
+}
+// For a test without leaving the network: -DSETUP_AT_HOME serves the setup page there too.
+static bool settingUp() {
+#ifdef SETUP_AT_HOME
+  return true;
+#else
+  return prov::ap_on;
+#endif
+}
+// The setup network's page, and what it sends: the network's name, a zero byte and the password, encrypted.
+static void setupPage() {
+  static const char kEnd[] = "</script></body></html>";
+  const String head = prov::setupPage();
+  web->setContentLength(head.length() + (PAGE_MODULE + 2) / 3 * 4 + 3 + PAGE_SCRIPT + strlen(kEnd));
+  web->send(200, "text/html", head);
+  if (sendPage()) web->sendContent(kEnd);
+  else web->client().stop();  // half a page: the phone says so, and loads it again
+}
+static void handleJoin() {
+  String said;
+  talks::Conversation *c = settingUp() ? talks::open(web->arg("plain"), said) : nullptr;
+  if (!c || c->kind != noise::SETUP) { web->send(400, "text/plain", "The encryption failed. Reload the page and try again."); return; }
+  const int zero = said.indexOf('\0');
+  const String name = said.substring(0, zero), password = zero < 0 ? "" : said.substring(zero + 1);
+  const bool good = zero > 0 && name.length() <= 32 && (!password.length() || (password.length() >= 8 && password.length() <= 63));
+  web->send(200, "text/plain", talks::seal(*c, good ? "ok" : "This network name or password can't be right: a password has 8 to 63 characters."));
+  c->id = 0;
+  if (!good) return;
+  delay(300);  // the answer goes out before the radio changes channel
+  prov::say->println("# setup: a network came encrypted");
+  prov::saveWifi(name, password);
+}
+
+// Called from the net task once Wi-Fi is up, and then every pass.
+static void begin() {
+  web = new WebServer(80);
+  prov::on_new_key = talks::endAll;
+  const char *hdrs[] = {"Authorization"};
+  web->collectHeaders(hdrs, 1);
+  for (const Route &r : kRoutes) web->on(r.path, r.method, r.handle);
+  web->on("/noise/key", HTTP_POST, [] { handleHello(noise::KEY); });
+  web->on("/noise/claim", HTTP_POST, [] { handleHello(noise::CLAIM); });
+  web->on("/noise/talk", HTTP_POST, handleTalk);
   web->on("/", HTTP_GET, [] {
-    if (prov::ap_on && WiFi.status() != WL_CONNECTED) web->send(200, "text/html", prov::setupPage());
+#ifdef SETUP_AT_HOME
+    if (web->hasArg("setup")) return setupPage();
+#endif
+    if (prov::ap_on && WiFi.status() != WL_CONNECTED) setupPage();
     else web->send_P(200, "text/html", kHome);
   });
   web->on("/setup/scan", HTTP_POST, [] {
     if (!prov::ap_on) { web->send(403, "text/plain", "only on the setup network"); return; }
     web->send(200, "text/html", prov::scanPage());
   });
-  web->on("/setup/wifi", HTTP_POST, [] {
-    // Only on the setup network (the door has no working Wi-Fi), or with the door's key.
-    if (!prov::ap_on && !bearerOk()) { web->send(403, "text/plain", "only on the setup network"); return; }
-    String s = web->arg("other").length() ? web->arg("other") : web->arg("ssid");
-    if (!s.length() || s.length() > 32 || web->arg("psk").length() > 63) { web->send(400, "text/plain", "network name or password not valid"); return; }
-    prov::saveWifi(s, web->arg("psk"));
-    web->send(200, "text/html", "<!DOCTYPE html><meta name=viewport content='width=device-width'><p>Joining " + s +
-                                    ". This network goes away once the door is on it.</p>");
+  web->on("/setup/hello", HTTP_POST, [] {
+    const String to = settingUp() ? talks::hello(noise::SETUP, nullptr, web->arg("plain")) : String();
+    web->send(to.length() ? 200 : 400, "text/plain", to);
   });
-  web->on("/api/open", HTTP_POST, [] { handleCmd(CMD_OPEN); });
-  web->on("/api/close", HTTP_POST, [] { handleCmd(CMD_CLOSE); });
-  web->on("/api/stop", HTTP_POST, [] { handleCmd(CMD_STOP); });
-  web->on("/api/clear_fault", HTTP_POST, [] { handleCmd(CMD_CLEAR_FAULT); });
-  web->on("/api/calibrate", HTTP_POST, [] { handleCmd(CMD_CALIBRATE); });
-  web->on("/api/relearn", HTTP_POST, [] { handleCmd(CMD_RELEARN); });
-  web->on("/api/settings", HTTP_POST, [] {
-    String b = web->arg("plain");
-    handleCmd(CMD_SETTINGS, false, &b);
+  web->on("/setup/join", HTTP_POST, handleJoin);
+  web->on("/setup/says", HTTP_POST, [] {  // how the page gets on in this phone
+    String said = web->arg("plain").substring(0, 180);
+    for (unsigned i = 0; i < said.length(); i++)
+      if (said[i] < ' ' || said[i] > '~') said.setCharAt(i, '?');
+    if (settingUp()) prov::say->printf("# setup: page: %s\n", said.c_str());
+    web->send(200, "text/plain", "");
   });
-  web->on("/api/auto", HTTP_POST, [] {
-    // Body {"on":true} / {"on":false}. Anything else is rejected rather than guessed.
-    String b = web->arg("plain");
-    b.replace(" ", "");
-    if (b.indexOf("\"on\":true") >= 0) handleCmd(CMD_AUTO, true);
-    else if (b.indexOf("\"on\":false") >= 0) handleCmd(CMD_AUTO, false);
-    else if (authorized()) web->send(400, "application/json", "{\"ok\":false,\"reason\":\"body must be {\\\"on\\\":true|false}\"}");
+  web->on("/setup/wifi", HTTP_POST, [] {  // the older page's form
+    web->send(403, "text/plain", "a network is only taken encrypted here: use the page");
   });
   web->onNotFound([] {
     cors();
@@ -311,6 +487,7 @@ static void begin() {
   MDNS.addService("wayzn-brain", "tcp", 80);
   MDNS.addService("wayzn", "tcp", 80);  // the integration's discovery (docs/API.md)
   MDNS.addServiceTxt("wayzn", "tcp", "model", "boardswap");
+  MDNS.addServiceTxt("wayzn", "tcp", "noise", "1");
   updateTxt();
 }
 static void poll() {

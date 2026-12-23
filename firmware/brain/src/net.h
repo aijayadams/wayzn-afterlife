@@ -1,11 +1,11 @@
 // Wi-Fi console + OTA for wayzn-brain (forked from tools/uart-sniffer/src/net.h). Header-only; include once.
 //
 // - Joins the Wi-Fi the owner set up (src/provision.h; a setup network when it has none), hostname wayzn-esp.
-// - Telnet console on port 23 (nc wayzn-esp.local 23): the same output as USB serial,
-//   and it takes the same commands, once the client's first line is `auth <the door's token>` (a wrong
-//   first line disconnects it). One client at a time; a new one replaces the old.
-// - ArduinoOTA (password: the door's token; a development build's OTA_PASS), handled only while disarmed, so an update can't
-//   start while motion commands are allowed.
+// - Console on port 23, encrypted (tools/door.py; ../noise/line.h): the same output as USB serial, and it takes the same
+//   commands, an update, and gives the log to whoever stores it. In plain (nc wayzn-esp.local 23, first line `auth <the
+//   door's token>`) only for a key that still works in plain. One client at a time; a new one replaces the old.
+// - ArduinoOTA (password: the door's token; a development build's OTA_PASS), for a key that still works in plain. Updates
+//   only while disarmed, so none can start while motion commands are allowed.
 //
 // All network work runs in its own task on core 0 (with the Wi-Fi stack). The sniffer
 // loop on core 1 only touches two stream buffers and never waits on the network: a
@@ -24,8 +24,8 @@
 #include <sys/time.h>
 #include <time.h>
 
-// Syslog (RFC 5424 over UDP) of every event line ("# ..."), except raw Grid-EYE frames and the
-// Grid-EYE debug stream. SYSLOG_HOST is an IP (no DNS dependency); empty disables it.
+// Syslog (RFC 5424) of every event line ("# ..."), except raw Grid-EYE frames and the Grid-EYE debug stream: encrypted to
+// whoever asked for it on the console, or over UDP if the door still takes its key in plain. SYSLOG_HOST is an IP (no DNS dependency); empty disables it.
 #ifndef SYSLOG_HOST
 #define SYSLOG_HOST ""
 #endif
@@ -40,15 +40,17 @@
 #define HOSTNAME "wayzn-esp"
 #endif
 #include "provision.h"
+#include "line.h"
 
 namespace net {
 
 static StreamBufferHandle_t txbuf, rxbuf;  // to telnet / from telnet
 static SemaphoreHandle_t txlock;           // stream buffers allow one writer at a time
 static volatile bool up = false, connected = false, armed = false;
+static volatile bool updating = false;  // an encrypted update comes in: nothing may move
 static uint32_t dropped = 0;  // approximate (two writers)
 static void (*on_disconnect)() = nullptr;
-struct LogLine { char s[232]; };
+struct LogLine { struct timeval at; char s[232]; };
 static QueueHandle_t logq;
 static uint32_t log_dropped = 0, log_sent = 0;
 static char linebuf[sizeof(LogLine::s)];
@@ -80,7 +82,9 @@ static void collect(const uint8_t *b, size_t n) {
     if (event && logq) {
       LogLine ll;
       strlcpy(ll.s, linebuf + 2, sizeof ll.s);
-      if (xQueueSend(logq, &ll, 0) != pdTRUE) log_dropped++;
+      gettimeofday(&ll.at, nullptr);
+      LogLine oldest;  // with nobody reading, the newest are kept
+      if (xQueueSend(logq, &ll, 0) != pdTRUE) xQueueReceive(logq, &oldest, 0), xQueueSend(logq, &ll, 0), log_dropped++;
     }
     linelen = 0;
   }
@@ -107,10 +111,9 @@ class Tee : public Print {
 };
 static Tee out;
 
-static void sendSyslog(WiFiUDP &udp, const LogLine &ll) {
+static int syslogText(const LogLine &ll, char *msg, size_t size) {
   char ts[40] = "-";
-  struct timeval tv;
-  gettimeofday(&tv, nullptr);
+  const struct timeval &tv = ll.at;
   if (tv.tv_sec > 1700000000) {  // NTP has set the clock
     struct tm t;
     gmtime_r(&tv.tv_sec, &t);
@@ -118,26 +121,16 @@ static void sendSyslog(WiFiUDP &udp, const LogLine &ll) {
     snprintf(ts + k, sizeof ts - k, ".%03ldZ", (long)(tv.tv_usec / 1000));
   }
   int pri = 16 * 8 + severity(ll.s);  // local0
-  char msg[320];
-  int m = snprintf(msg, sizeof msg, "<%d>1 %s %s wayzn-brain - - - %s", pri, ts, HOSTNAME, ll.s);
-  if (udp.beginPacket(SYSLOG_HOST, SYSLOG_PORT)) {
-    udp.write((const uint8_t *)msg, m < (int)sizeof msg ? m : sizeof msg - 1);
-    if (udp.endPacket()) log_sent++;
-  }
+  return min(snprintf(msg, size, "<%d>1 %s %s wayzn-brain - - - %s", pri, ts, HOSTNAME, ll.s), (int)size - 1);
 }
 
 static void task(void *) {
   WiFiServer server(23);
-  WiFiClient client;
+  static Line console, log_reader;  // the second has asked for the log
   WiFiUDP syslog_udp;
   constexpr size_t kChunk = 1024;
-  static uint8_t *chunk = (uint8_t *)malloc(kChunk);  // heap, not static RAM (the Matter build has none to spare)
-  while (!chunk) vTaskDelay(pdMS_TO_TICKS(100)), chunk = (uint8_t *)malloc(kChunk);
-  static size_t pend_len = 0, pend_off = 0;
-  static uint32_t last_progress = 0;
-  static bool authed = false;
-  static char auth_line[160];
-  static size_t auth_len = 0;
+  static char *chunk = (char *)malloc(kChunk);  // heap, not static RAM (the Matter build has none to spare)
+  while (!chunk) vTaskDelay(pdMS_TO_TICKS(100)), chunk = (char *)malloc(kChunk);
   for (;;) {
     prov::poll(armed);
     static bool said_wifi = false;
@@ -172,78 +165,71 @@ static void task(void *) {
       if (on_up) on_up();
     }
     if (up) {
-      if (!armed && (dev_ota || prov::claimed)) ArduinoOTA.handle();  // no updates until the owner has claimed the door
+      if (!armed && (dev_ota || prov::claimed) && !prov::onlyEncrypted()) ArduinoOTA.handle();  // no updates until the owner has claimed the door
       if (server.hasClient()) {
-        WiFiClient n = server.accept();
-        if (client) client.stop();
-        client = n;
-        client.setNoDelay(true);
-        connected = false;  // no output and no commands until the client sends `auth <API token>`
-        authed = false;
-        auth_len = 0;
-        pend_len = pend_off = 0;
-        last_progress = millis();
-        client.print("# wayzn-brain console: send `auth <api token>`\r\n");
+        connected = false;  // no output and no commands until it has shown the door's key
+        console.attach(server.accept());
       }
-      bool has = client && client.connected();
-      if (connected && !has) {
-        connected = false;
-        if (on_disconnect) on_disconnect();
+      // Never waits for the console: a client that stops reading (a laptop asleep) must not stall this task, which also
+      // serves the HTTP API. Line sends what the socket takes, and drops a client that has taken nothing for 30 s.
+      while (connected && console.room(kChunk)) {
+        const size_t n = xStreamBufferReceive(txbuf, chunk, kChunk, 0);
+        if (!n) break;
+        console.write(chunk, n);
       }
-      if (has) {
-        // Never block on the console: a client that stops reading (a laptop asleep) must not
-        // stall this task, which also serves the HTTP API. Send what the socket takes right
-        // now (MSG_DONTWAIT), keep the rest for the next pass, and drop a client that has
-        // taken nothing for 30 s. (NetworkClient::write retries for up to ~10 s.)
-        if (pend_off >= pend_len) {
-          pend_len = xStreamBufferReceive(txbuf, chunk, kChunk, 0);
-          pend_off = 0;
-        }
-        if (pend_len > pend_off) {
-          int r = send(client.fd(), chunk + pend_off, pend_len - pend_off, MSG_DONTWAIT);
-          if (r > 0) {
-            pend_off += r;
-            last_progress = millis();
-          } else if (millis() - last_progress > 30000) {
-            Serial.println("# telnet client not reading for 30 s: disconnected");
-            client.stop();
-            pend_len = pend_off = 0;
+      String said;
+      for (Line::Event e; (e = console.poll(said)) != Line::NONE;) {
+        if (e == Line::KNOWN) {
+          console.write("ok, " HOSTNAME "\n");
+          xSemaphoreTake(txlock, portMAX_DELAY);
+          xStreamBufferReset(txbuf);  // under the lock: the door loop writes it
+          connected = true;
+          xSemaphoreGive(txlock);
+          out.printf("# console: somebody with the key is here%s\n", console.encrypted() ? ", encrypted" : "");
+        } else if (e == Line::GONE) {
+          if (connected && on_disconnect) on_disconnect();
+          connected = false;
+          break;
+        } else if (console.encrypted() && said.startsWith("update ")) {
+          connected = false;
+          if (armed) {
+            console.write("update: failed: the door is moving\n");
+            console.end();
+          } else {
+            updating = true;
+            out.println("# OTA update starting");
+            const String why = console.update(said.substring(7));  // restarts the board if it worked
+            updating = false;
+            out.printf("# OTA error: %s\n", why.c_str());
+          }
+        } else if (console.encrypted() && said == "log") {
+          if (log_reader.connected()) {
+            console.write("log: somebody else reads it\n");
+          } else {
+            connected = false;
+            console.write("log: go\n");
+            console.moveTo(log_reader);
           }
         } else {
-          last_progress = millis();
-        }
-        while (client.available()) {
-          uint8_t c = client.read();
-          if (authed) {
-            xStreamBufferSend(rxbuf, &c, 1, 0);
-            continue;
-          }
-          if (c == '\r') continue;
-          if (c != '\n') {
-            if (auth_len < sizeof auth_line - 1) auth_line[auth_len++] = (char)c;
-            continue;
-          }
-          auth_line[auth_len] = 0;
-          if (!strncmp(auth_line, "auth ", 5) && prov::check(String(auth_line + 5))) {
-            authed = true;
-            xSemaphoreTake(txlock, portMAX_DELAY);
-            xStreamBufferReset(txbuf);  // under the lock: the door loop writes it
-            connected = true;
-            xSemaphoreGive(txlock);
-            out.println("# telnet client authenticated (send ? for help)");
-          } else {
-            client.print(prov::claimed ? "# auth failed\r\n" : "# not claimed yet: claim the door first (docs/PAIRING.md)\r\n");
-            client.stop();
-            Serial.println("# telnet: wrong auth line, disconnected");
-            break;
-          }
+          said += '\n';
+          xStreamBufferSend(rxbuf, said.c_str(), said.length(), 0);
         }
       }
+      log_reader.poll(said);  // it says nothing: only to see that it is still there
     }
     if (up && on_poll) on_poll();
-    if (up && SYSLOG_HOST[0]) {
-      LogLine ll;
-      for (int i = 0; i < 8 && xQueueReceive(logq, &ll, 0) == pdTRUE; i++) sendSyslog(syslog_udp, ll);
+    LogLine ll;
+    char msg[320];
+    const bool plain = up && SYSLOG_HOST[0] && !prov::onlyEncrypted();
+    for (int i = 0; i < 8 && (log_reader.known() ? log_reader.room(sizeof msg) : plain) && xQueueReceive(logq, &ll, 0) == pdTRUE; i++) {
+      const int n = syslogText(ll, msg, sizeof msg - 1);
+      if (log_reader.known()) {
+        msg[n] = '\n';
+        if (log_reader.write(msg, n + 1)) log_sent++;
+      } else if (syslog_udp.beginPacket(SYSLOG_HOST, SYSLOG_PORT)) {
+        syslog_udp.write((const uint8_t *)msg, n);
+        if (syslog_udp.endPacket()) log_sent++;
+      }
     }
     vTaskDelay(pdMS_TO_TICKS(5));
   }

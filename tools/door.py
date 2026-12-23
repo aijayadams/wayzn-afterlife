@@ -188,7 +188,8 @@ def ask(host, key, method, path, body=None):
     """The code and the answer."""
     def post(where, data):
         try:
-            with urllib.request.urlopen(urllib.request.Request(f"http://{host}{where}", data.encode()), timeout=10) as r:
+            r = urllib.request.Request(f"http://{host}{where}", data.encode(), {"Content-Type": "text/plain"})
+            with urllib.request.urlopen(r, timeout=10) as r:
                 return r.read().decode()
         except urllib.error.HTTPError as e:
             raise Refused(e.read().decode()) from e
