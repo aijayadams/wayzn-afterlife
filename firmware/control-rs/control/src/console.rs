@@ -14,7 +14,7 @@ use embassy_time::{Duration, Instant, Timer, with_timeout};
 use crate::{
     claim, report,
     shared::{self, net, now_ms, shared},
-    update, web,
+    storage, update, web,
 };
 
 const LINE_MAX: usize = 200;
@@ -62,6 +62,37 @@ fn status() -> String {
     )
 }
 
+/// new: set the arm's normal place to how it hangs now (true), or to none.
+fn arm(new: Option<bool>) -> String {
+    let (tilt, ok, moving) =
+        shared(|s| (s.arm.clone(), s.accelerometer_ok, s.panel.is_some_and(|p| p.moving.is_some())));
+    let mut reference = tilt.reference;
+    if let Some(set) = new {
+        if moving {
+            return "the door is moving\n".into();
+        } else if !set && tilt.up {
+            return "the arm is swung up: put it back first\n".into();
+        } else if set && (!ok || tilt.g.is_none()) {
+            return "the accelerometer doesn't answer\n".into();
+        }
+        reference = tilt.g.filter(|_| set).map(|g| g.map(|v| (v + if v < 0.0 { -0.5 } else { 0.5 }) as i32 as f32));
+        if !storage::save_arm(reference) {
+            return "NOT stored\n".into();
+        }
+        shared(|s| s.new_arm = Some(reference));
+    }
+    let place = match reference {
+        None => "no reference: set it with the arm on the panel (arm ref)".into(),
+        Some(r) if new.is_some() => format!("reference stored: {r:?} mg"),
+        Some(r) => {
+            let place = if tilt.up { "swung up" } else { "on the panel" };
+            format!("{place}, {:.0} degrees from the reference {r:?} mg", tilt.angle)
+        }
+    };
+    let bad = if ok { "" } else { "; ACCELEROMETER NOT ANSWERING" };
+    format!("arm: {place}; now {:.0?} mg{bad}\n", tilt.g.unwrap_or_default())
+}
+
 async fn command(line: &str) -> String {
     if let Some(ms) = line.strip_prefix("setup hold ") {
         return match ms.parse() {
@@ -75,7 +106,9 @@ async fn command(line: &str) -> String {
     let ask = match line {
         "" => return String::new(),
         "?" | "help" => {
-            return "status | door open|close|stop | door clear | door auto on|off | calibrate | relearn\n\
+            return "status | door open|close|stop | door clear | door auto on|off | door on|off | calibrate | relearn\n\
+                    a new door: door measure (the arm off the panel), then door set up (the panel on it; both move it)\n\
+                    arm | arm ref | arm ref clear (how the arm hangs with the panel on it)\n\
                     go back (to the firmware before this one) | reboot\n\
                     wifi drop (for 40 s) | setup hold <ms> (as the button: 5000 claim, 15000 factory reset) | web (the last connections)\n"
                 .into();
@@ -94,6 +127,13 @@ async fn command(line: &str) -> String {
             }
             report::restart()
         }
+        "arm" => return arm(None),
+        "arm ref" => return arm(Some(true)),
+        "arm ref clear" => return arm(Some(false)),
+        "door on" => Command::On(true),
+        "door off" => Command::On(false),
+        "door measure" => Command::Measure,
+        "door set up" => Command::SetUp,
         "door open" => Command::Open,
         "door close" => Command::Close,
         "door stop" => Command::Stop,

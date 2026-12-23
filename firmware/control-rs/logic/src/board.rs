@@ -83,6 +83,12 @@ pub enum Command {
     Relearn,
     /// Open Matter pairing.
     MatterOpen,
+    /// Move by itself: at power-up, for the button, for dogs.
+    On(bool),
+    /// A new door, before the panel is on the arm: how far the arm goes.
+    Measure,
+    /// Then, with the panel on: where the door is closed and what current is normal. Turns it on.
+    SetUp,
 }
 
 impl Command {
@@ -98,6 +104,10 @@ impl Command {
             Command::Calibrate => "calibrate",
             Command::Relearn => "relearn",
             Command::MatterOpen => "matter_open",
+            Command::On(true) => "door on",
+            Command::On(false) => "door off",
+            Command::Measure => "measure",
+            Command::SetUp => "set up",
         }
     }
 }
@@ -162,6 +172,8 @@ pub trait Board {
     fn keep(&mut self, kept: Option<Kept>);
     // Flash writes stall the program for tens of ms: only asked for with the motor asleep.
     fn save_settings(&mut self, settings: &Settings);
-    fn save_closed(&mut self, closed: i32);
+    fn save_on(&mut self, on: bool);
+    fn save_travel(&mut self, travel: i32);
+    fn save_closed(&mut self, closed: Option<i32>);
     fn save_learned(&mut self, learned: &Learned);
 }

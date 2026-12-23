@@ -19,7 +19,8 @@ pub struct ArmTilt {
     pub g: Option<[f32; 3]>,
     pub angle: f32,
     pub up: bool,
-    since: u32,
+    /// Internal: since when it might be changing.
+    pub since: u32,
 }
 
 impl ArmTilt {

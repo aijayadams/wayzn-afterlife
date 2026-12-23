@@ -14,6 +14,7 @@ use door_logic::{
     doorway::State,
     matter::Pairing,
     status::Status,
+    tilt::ArmTilt,
 };
 use embassy_net::{Stack, StaticConfigV4};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel, signal::Signal};
@@ -32,6 +33,10 @@ pub struct Seen {
 pub struct Shared {
     pub seen: Option<Seen>,
     pub panel: Option<PanelNow>,
+    pub arm: ArmTilt,
+    pub accelerometer_ok: bool,
+    /// Set another normal place for the arm, or none.
+    pub new_arm: Option<Option<[f32; 3]>>,
     pub relearn: bool,
     pub presence: f32,
     pub occupied: f32,
@@ -46,6 +51,9 @@ pub struct Shared {
 static SHARED: Mutex<RefCell<Shared>> = Mutex::new(RefCell::new(Shared {
     seen: None,
     panel: None,
+    arm: ArmTilt { reference: None, g: None, angle: 0.0, up: false, since: 0 },
+    accelerometer_ok: false,
+    new_arm: None,
     relearn: false,
     presence: 1.0,
     occupied: OCC_PEAK_MAX,

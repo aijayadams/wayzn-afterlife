@@ -61,6 +61,10 @@ struct Sim {
     held: Vec<u32>,
     saved: Vec<Settings>,
     saved_closed: Option<i32>,
+    saved_travel: Option<i32>,
+    saved_on: Option<bool>,
+    /// The panel isn't on the arm: no frame to meet.
+    bare: bool,
     saved_learned: Option<Learned>,
     /// The most current that flowed while pressed against something, mA.
     push: f32,
@@ -101,6 +105,9 @@ impl Sim {
             held: Vec::new(),
             saved: Vec::new(),
             saved_closed: None,
+            saved_travel: None,
+            saved_on: None,
+            bare: false,
             saved_learned: None,
             push: 0.0,
             log: Vec::new(),
@@ -121,7 +128,7 @@ impl Sim {
             return 0.0;
         }
         let into = |from: f32| (self.x - from).max(0.0) * 12.0;
-        into(CLOSED - 30.0) + self.block.map_or(0.0, into)
+        (if self.bare { 0.0 } else { into(CLOSED - 30.0) }) + self.block.map_or(0.0, into)
     }
 
     fn ma(&self) -> f32 {
@@ -246,9 +253,17 @@ impl Board for Sim {
         assert!(!self.awake, "a flash write with the motor on");
         self.saved.push(settings.clone());
     }
-    fn save_closed(&mut self, closed: i32) {
+    fn save_on(&mut self, on: bool) {
         assert!(!self.awake, "a flash write with the motor on");
-        self.saved_closed = Some(closed);
+        self.saved_on = Some(on);
+    }
+    fn save_travel(&mut self, travel: i32) {
+        assert!(!self.awake, "a flash write with the motor on");
+        self.saved_travel = Some(travel);
+    }
+    fn save_closed(&mut self, closed: Option<i32>) {
+        assert!(!self.awake, "a flash write with the motor on");
+        self.saved_closed = closed;
     }
     fn save_learned(&mut self, learned: &Learned) {
         assert!(!self.awake, "a flash write with the motor on");
@@ -497,6 +512,61 @@ fn calibration() {
     until(&mut d, 200, "given up", |d| log_has(d, "expected travel") > 0);
     assert_eq!(d.board.saved_closed, None);
     until(&mut d, 30, "open", |d| d.is_open());
+}
+
+#[test]
+fn a_new_door() {
+    let settings = Settings { auto_open: true, ..Settings::default() };
+    let mut d = Control::new(Sim::at(6000.0), Install::default(), settings, None);
+    d.board.bare = true;
+    for_s(&mut d, 5);
+    assert_eq!(d.board.x, 6000.0, "it doesn't move by itself");
+    assert_eq!(ask(&mut d, Command::SetUp).reason, "measure first");
+    assert_eq!(ask(&mut d, Command::On(true)).reason, "measure and set up first");
+    assert!(ask(&mut d, Command::Measure).ok);
+    until(&mut d, 200, "measured", |d| d.board.saved_travel.is_some());
+    let travel = d.board.saved_travel.unwrap();
+    assert!((travel - TRAVEL).abs() < 20, "{travel}");
+    assert!(!d.ready());
+
+    d.board.bare = false;
+    assert!(ask(&mut d, Command::SetUp).ok);
+    until(&mut d, 400, "on", |d| d.board.saved_on == Some(true));
+    let closed = d.board.saved_closed.unwrap();
+    assert!((closed - CLOSED as i32).abs() < 30, "{closed}");
+    assert!(d.board.saved_learned.is_some());
+    assert!(ask(&mut d, Command::Close).ok);
+    until(&mut d, 60, "closed", |d| d.is_closed());
+    assert_eq!(d.door.fault, None);
+
+    assert_eq!(ask(&mut d, Command::Measure).reason, "turn the door off first");
+    assert!(ask(&mut d, Command::On(false)).ok);
+    d.board.dog = true;
+    for_s(&mut d, 30);
+    assert!(d.is_closed(), "off: it stays");
+}
+
+#[test]
+fn a_new_door_not_measured() {
+    // Something in the way, the frame in the way, heat, and the button: nothing is saved, and it stays off.
+    let measure = |change: fn(&mut Sim), then: fn(&mut Sim)| {
+        let mut d = Control::new(Sim::at(300.0), Install::default(), Settings::default(), None);
+        d.board.bare = true;
+        change(&mut d.board);
+        let ok = ask(&mut d, Command::Measure).ok;
+        then(&mut d.board);
+        for_s(&mut d, 90);
+        assert_eq!((d.board.saved_travel, d.board.saved_on, d.board.awake), (None, None, false));
+        assert!(!d.known());
+        ok
+    };
+    assert!(measure(|b| b.block = Some(7000.0), |_| ()));
+    assert!(measure(|b| b.bare = false, |_| ()));
+    assert!(measure(|_| (), |b| b.pressed = true));
+    assert!(!measure(|b| b.heat = true, |_| ()));
+    assert!(!measure(|b| b.arm_up = true, |_| ()));
+    let stopped = |b: &mut Sim| b.ask_halfway = Some(Command::Stop);
+    assert!(measure(stopped, |_| ()));
 }
 
 #[test]

@@ -78,8 +78,7 @@ pub async fn sensors(
     if let Some((background, noise)) = keep::load_background() {
         doorway.restore(&background, &noise);
     }
-    let mut tilt = ArmTilt::default();
-    tilt.reference = reference;
+    let mut tilt = ArmTilt { reference, ..ArmTilt::default() };
     let mut recorder = syslog::ON.then(|| Recorder::new(starts));
     let mut set_up = false;
     let mut kept_at = now_ms();
@@ -105,6 +104,9 @@ pub async fn sensors(
             doorway.frame(frame, now_ms(), where_, still);
         }
 
+        if let Some(reference) = shared(|s| s.new_arm.take()) {
+            tilt = ArmTilt { reference, g: tilt.g, ..ArmTilt::default() };
+        }
         set_up = set_up || bus.set_up_accelerometer().await.is_some();
         let acceleration = if set_up { bus.acceleration().await } else { None };
         // Not answering: the arm stays as last seen.
@@ -120,9 +122,13 @@ pub async fn sensors(
             state,
             present: doorway.last.present && doorway.watching(now),
             at_ms: now,
-            arm_up: (set_up && reference.is_some()).then_some(tilt.up),
+            arm_up: (set_up && tilt.reference.is_some()).then_some(tilt.up),
         };
-        shared(|s| s.seen = Some(seen));
+        shared(|s| {
+            s.seen = Some(seen);
+            s.arm = tilt.clone();
+            s.accelerometer_ok = set_up;
+        });
         if let Some(recorder) = &mut recorder {
             let now = Now { ms: now, panel: shared(|s| s.panel), state, present: seen.present };
             if let Some(frame) = &frame {

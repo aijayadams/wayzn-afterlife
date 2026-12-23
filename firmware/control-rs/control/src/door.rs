@@ -34,7 +34,9 @@ struct Real {
     kept: Option<Option<Kept>>,
     /// To be stored once the panel stands still: a flash write stops the whole program.
     settings: Option<Settings>,
-    closed: Option<i32>,
+    on: Option<bool>,
+    travel: Option<i32>,
+    closed: Option<Option<i32>>,
     learned: Option<Learned>,
     /// After a factory reset.
     restart: Option<Instant>,
@@ -45,6 +47,12 @@ impl Real {
     fn store(&mut self) {
         if let Some(settings) = self.settings.take() {
             stored("settings", storage::save_settings(&settings));
+        }
+        if let Some(on) = self.on.take() {
+            stored("door on or off", storage::save_on(on));
+        }
+        if let Some(travel) = self.travel.take() {
+            stored("travel", storage::save_travel(travel));
         }
         if let Some(closed) = self.closed.take() {
             stored("closed door", storage::save_closed(closed));
@@ -167,7 +175,13 @@ impl Board for Real {
     fn save_settings(&mut self, settings: &Settings) {
         self.settings = Some(settings.clone());
     }
-    fn save_closed(&mut self, closed: i32) {
+    fn save_on(&mut self, on: bool) {
+        self.on = Some(on);
+    }
+    fn save_travel(&mut self, travel: i32) {
+        self.travel = Some(travel);
+    }
+    fn save_closed(&mut self, closed: Option<i32>) {
         self.closed = Some(closed);
     }
     fn save_learned(&mut self, learned: &Learned) {
@@ -239,7 +253,17 @@ pub async fn door(parts: Parts, button: GPIO26<'static>, install: Install, setti
     }
     let kept = keep::load();
     log(format!("      kept over the last restart: {kept:?}"));
-    let real = Real { motor, button, kept: None, settings: None, closed: None, learned: None, restart: None };
+    let real = Real {
+        motor,
+        button,
+        kept: None,
+        settings: None,
+        on: None,
+        travel: None,
+        closed: None,
+        learned: None,
+        restart: None,
+    };
     let mut control = Control::new(real, install, settings, kept);
     let mut last = Instant::now();
     let trial_ends = crate::trial_ends();

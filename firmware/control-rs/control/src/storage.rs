@@ -165,8 +165,23 @@ pub fn count_start() -> u32 {
     starts
 }
 
-pub fn save_closed(closed: i32) -> bool {
-    put::<i32, i32>(DOOR, "closed", closed)
+pub fn save_on(on: bool) -> bool {
+    put::<bool, bool>(DOOR, "door_on", on)
+}
+
+pub fn save_travel(travel: i32) -> bool {
+    put::<i32, i32>(DOOR, "travel", travel)
+}
+
+/// `None` = not found yet.
+pub fn save_closed(closed: Option<i32>) -> bool {
+    put::<i32, i32>(DOOR, "closed", closed.unwrap_or(0))
+}
+
+/// How the arm hangs with the panel on it, mg; zeros = not set.
+pub fn save_arm(reference: Option<[f32; 3]>) -> bool {
+    let bytes: Vec<u8> = reference.unwrap_or_default().iter().flat_map(|v| v.to_le_bytes()).collect();
+    put::<&[u8], Vec<u8>>(DOOR, "arm_ref", &bytes)
 }
 
 pub fn save_learned(learned: &Learned) -> bool {

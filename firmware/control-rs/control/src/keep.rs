@@ -19,7 +19,8 @@ static mut MEMORY: [u32; WORDS] = [0; WORDS];
 
 fn memory<T>(f: impl FnOnce(&mut [u32; WORDS]) -> T) -> T {
     // SAFETY: the only reference to it, and no interrupt comes in between.
-    critical_section::with(|_| f(unsafe { &mut *(&raw mut MEMORY) }))
+    let memory = &raw mut MEMORY;
+    critical_section::with(|_| f(unsafe { &mut *memory }))
 }
 
 fn sum(m: &[u32; WORDS]) -> u32 {

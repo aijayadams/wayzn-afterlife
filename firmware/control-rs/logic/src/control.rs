@@ -19,6 +19,7 @@ use crate::{
 const END_NEAR: i32 = 40;
 /// The longest arm travel there is.
 const TRAVEL_MAX: i32 = 16000;
+const TRAVEL_MIN: i32 = 10000;
 /// A full close stops this far short of the frame, then presses home slowly.
 const PRESS_FROM: i32 = 150;
 /// The last 15 mm of a close: the panel slows down and meets the seal, which takes more current.
@@ -94,6 +95,13 @@ impl LegPlan {
     }
 }
 
+/// For a new door, while it doesn't move by itself.
+#[derive(Clone, Copy)]
+enum Job {
+    Measure,
+    SetUp,
+}
+
 #[derive(Clone, Copy, Default)]
 struct Slot {
     sum: f32,
@@ -109,6 +117,7 @@ pub struct Control<B: Board> {
     open_count: Option<i32>,
     begun: bool,
     calibrating: bool,
+    job: Option<Job>,
     /// Retracting the loose arm.
     stowing: bool,
     moving: Option<Dir>,
@@ -150,6 +159,7 @@ impl<B: Board> Control<B> {
             open_count,
             begun: false,
             calibrating: false,
+            job: None,
             stowing: false,
             moving: None,
             current: 0,
@@ -453,39 +463,66 @@ impl<B: Board> Control<B> {
 
     // ------------------------------------------------------------ moves made of legs
 
-    /// Finds the open end: run to it, back off, touch it again slowly. Backing off also proves that the motor is
-    /// connected: a loose wire looks like an end.
+    /// Finds the open end.
     async fn home(&mut self) -> bool {
         self.open_count = None;
-        let mut r = self.leg(LegPlan::new("to the end", Dir::Open, TRAVEL_MAX + 500, 400.0)).await;
+        self.open_count = self.touch_end(Dir::Open).await;
+        self.known()
+    }
+
+    /// Finds an end of the drive, as the encoder counts: run to it, back off, touch it again slowly. Backing off also
+    /// proves that the motor is connected: a loose wire looks like an end.
+    async fn touch_end(&mut self, dir: Dir) -> Option<i32> {
+        let mut r = self.leg(LegPlan::new("to the end", dir, TRAVEL_MAX + 500, 400.0)).await;
         if !r.stopped && matches!(r.end, Leg::Blocked(_)) {
             // Arriving at an end can show a short current peak. Push again, slowly: at an end nothing moves and no
             // current flows; against anything else it does.
             self.board.wait_ms(300).await;
-            r = self.leg(LegPlan::new("end, or something in the way?", Dir::Open, 500, 250.0)).await;
+            r = self.leg(LegPlan::new("end, or something in the way?", dir, 500, 250.0)).await;
             if !r.stopped && r.end == Leg::End && r.moved > END_NEAR {
                 r.end = Leg::Blocked(Blocked::Stopped);
             }
         }
         if r.stopped || r.end != Leg::End {
-            return false;
+            return None;
         }
         let first = self.encoder();
-        r = self.leg(LegPlan { watch: false, ..LegPlan::new("back off", Dir::Close, 200, 300.0) }).await;
+        let away = if dir == Dir::Open { Dir::Close } else { Dir::Open };
+        r = self.leg(LegPlan { watch: false, ..LegPlan::new("back off", away, 200, 300.0) }).await;
         if r.stopped || r.end != Leg::Arrived {
             log!(self, "no movement away from the end: check the motor wire");
-            return false;
+            return None;
         }
-        r = self.leg(LegPlan::new("touch again", Dir::Open, 500, 250.0)).await;
+        r = self.leg(LegPlan::new("touch again", dir, 500, 250.0)).await;
         if r.stopped || r.end != Leg::End {
-            return false;
+            return None;
         }
         let end = self.encoder();
         log!(self, "end found twice: counts {first} and {end}");
-        if (end - first).abs() > END_NEAR {
+        ((end - first).abs() <= END_NEAR).then_some(end)
+    }
+
+    /// How far the arm goes, from end to end.
+    async fn measure(&mut self) -> bool {
+        if !self.home().await {
+            log!(self, "measure: no zero at the open end, nothing saved");
             return false;
         }
-        self.open_count = Some(end);
+        let end = self.touch_end(Dir::Close).await;
+        let travel = self.open_count.zip(end).map_or(0, |(open, end)| open - end);
+        if !(TRAVEL_MIN..=TRAVEL_MAX).contains(&travel) {
+            self.open_count = None;
+            log!(self, "measure: failed ({travel} counts; expected {TRAVEL_MIN} to {TRAVEL_MAX}), nothing saved");
+            return false;
+        }
+        let before = self.install.travel.replace(travel);
+        log!(self, "measure: travel {travel} counts (was {}), saved", before.unwrap_or(0));
+        if before.is_none_or(|b| (travel - b).abs() > END_NEAR) {
+            // A different drive or door: find it again.
+            self.install.closed = None;
+            self.board.save_closed(None);
+        }
+        self.board.save_travel(travel);
         true
     }
 
@@ -583,7 +620,7 @@ impl<B: Board> Control<B> {
             return false;
         }
         self.install.closed = Some(at[1]);
-        self.board.save_closed(at[1]);
+        self.board.save_closed(Some(at[1]));
         true
     }
 
@@ -767,6 +804,32 @@ impl<B: Board> Control<B> {
                     return Err("the Thread radio hasn't answered yet".into());
                 }
             }
+            Command::On(_) | Command::Measure | Command::SetUp if dir.is_some() => {
+                return Err("door is moving".into());
+            }
+            Command::On(on) => {
+                if *on && !self.ready() {
+                    return Err("measure and set up first".into());
+                }
+                self.install.on = *on;
+                self.board.save_on(*on);
+            }
+            Command::Measure | Command::SetUp => {
+                let view = self.board.view();
+                if self.install.on {
+                    return Err("turn the door off first".into());
+                } else if self.board.arm_up() == Some(true) {
+                    return Err("the arm is swung up, off the panel".into());
+                } else if !view.clear {
+                    return Err(view.state.text().into());
+                } else if matches!(command, Command::Measure) {
+                    self.job = Some(Job::Measure);
+                } else if self.install.travel.is_none() {
+                    return Err("measure first".into());
+                } else {
+                    self.job = Some(Job::SetUp);
+                }
+            }
         }
         Ok("")
     }
@@ -907,6 +970,9 @@ impl<B: Board> Control<B> {
             }
         } else {
             self.board.light(Light::None);
+            if let Some(job) = self.job.take() {
+                self.work(job).await;
+            }
         }
         match self.button.held_for(self.board.now_ms()) {
             button::RESET_MS.. => self.board.light(Light::HeldToReset),
@@ -916,6 +982,29 @@ impl<B: Board> Control<B> {
         self.requests(None);
         self.say_note();
         self.report(None);
+    }
+
+    async fn work(&mut self, job: Job) {
+        self.calibrating = true;
+        self.last_move = None;
+        let ok = match job {
+            Job::Measure => self.measure().await,
+            Job::SetUp => {
+                self.open_count = None;
+                let ok = self.find_closed().await && self.learn().await;
+                if ok {
+                    self.install.on = true;
+                    self.board.save_on(true);
+                }
+                ok
+            }
+        };
+        self.calibrating = false;
+        let (what, next) = match job {
+            Job::Measure => ("measure", "now with the panel on the arm: door set up"),
+            Job::SetUp => ("set up", "the door is on"),
+        };
+        log!(self, "{what}: {}", if ok { next } else { "NOT done" });
     }
 
     fn poll_button(&mut self) {
