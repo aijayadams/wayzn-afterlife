@@ -8,6 +8,7 @@ description = "The Board swap's firmware in Rust"
 
 # See ../pwm-check/Cargo.toml for why esp-hal comes from a fork.
 [dependencies]
+allocator-api2 = { version = "0.3", default-features = false, features = ["alloc"] }
 critical-section = "1"
 door-logic = { path = "../logic" }
 embassy-executor = "0.10.0"

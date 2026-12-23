@@ -290,7 +290,7 @@ async fn trial(stack: Option<Stack<'static>>, until_s: u64) -> u32 {
     check(got.abs_diff(ms / 100) <= 8, format_args!("accelerometer: {got} readings in {ms} ms"));
     say!("      Grid-EYE: {} frames", count::FRAMES.load(Relaxed) - frames);
     let (good, broken) = (count::REQUESTS.load(Relaxed), count::BROKEN.load(Relaxed));
-    let free = esp_alloc::HEAP.free();
+    let free = memory::free();
     check(broken == 0, format_args!("web: {good} requests answered, {broken} broken; {free} bytes free"));
     failed
 }
@@ -331,11 +331,13 @@ async fn main(spawner: Spawner) -> ! {
     // What is left of the memory is this thread's stack: `status` on the console says how much of it was never used.
     esp_alloc::heap_allocator!(size: 144 * 1024);
     memory::paint_stack();
+    let psram = memory::start_psram(p.PSRAM);
     match TRIAL_S {
         Some(_) => report::begin(p.FLASH),
         None => report::open(p.FLASH),
     }
     say!("control {}, the motor {}", web::VERSION, if cfg!(feature = "motor") { "can run" } else { "can't run" });
+    say!("      PSRAM: {psram} bytes");
     esp_rtos::start(TimerGroup::new(p.TIMG0).timer0);
 
     if TRIAL_S.is_some() && !storage::rehearse() {
