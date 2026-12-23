@@ -62,6 +62,20 @@ fn status() -> String {
     )
 }
 
+/// The doorway as the sensor sees it, C.
+fn picture() -> String {
+    let (frame, seen) = shared(|s| (s.frame, s.seen));
+    let Some(frame) = frame else { return "ge: the sensor doesn't answer\n".into() };
+    let mut text = format!("ge: {}\n", seen.map_or("", |s| s.state.text()));
+    for row in frame.chunks(8) {
+        for c in row {
+            text += &format!(" {c:5.2}");
+        }
+        text.push('\n');
+    }
+    text
+}
+
 /// new: set the arm's normal place to how it hangs now (true), or to none.
 fn arm(new: Option<bool>) -> String {
     let (tilt, ok, moving) =
@@ -108,7 +122,7 @@ async fn command(line: &str) -> String {
         "?" | "help" => {
             return "status | door open|close|stop | door clear | door auto on|off | door on|off | calibrate | relearn\n\
                     a new door: door measure (the arm off the panel), then door set up (the panel on it; both move it)\n\
-                    arm | arm ref | arm ref clear (how the arm hangs with the panel on it)\n\
+                    ge (what the doorway's sensor sees) | arm | arm ref | arm ref clear (how the arm hangs with the panel on it)\n\
                     go back (to the firmware before this one) | reboot\n\
                     wifi drop (for 40 s) | setup hold <ms> (as the button: 5000 claim, 15000 factory reset) | web (the last connections)\n"
                 .into();
@@ -127,6 +141,7 @@ async fn command(line: &str) -> String {
             }
             report::restart()
         }
+        "ge" => return picture(),
         "arm" => return arm(None),
         "arm ref" => return arm(Some(true)),
         "arm ref clear" => return arm(Some(false)),

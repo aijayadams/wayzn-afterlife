@@ -9,6 +9,7 @@ use core::{
 
 use critical_section::Mutex;
 use door_logic::{
+    Pixels,
     board::{Command, Light, PanelNow, Reply},
     detector::OCC_PEAK_MAX,
     doorway::State,
@@ -33,6 +34,8 @@ pub struct Seen {
 pub struct Shared {
     pub seen: Option<Seen>,
     pub panel: Option<PanelNow>,
+    /// What the doorway's sensor saw last.
+    pub frame: Option<Pixels>,
     pub arm: ArmTilt,
     pub accelerometer_ok: bool,
     /// Set another normal place for the arm, or none.
@@ -51,6 +54,7 @@ pub struct Shared {
 static SHARED: Mutex<RefCell<Shared>> = Mutex::new(RefCell::new(Shared {
     seen: None,
     panel: None,
+    frame: None,
     arm: ArmTilt { reference: None, g: None, angle: 0.0, up: false, since: 0 },
     accelerometer_ok: false,
     new_arm: None,

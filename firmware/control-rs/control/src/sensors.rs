@@ -44,6 +44,11 @@ impl Bus {
 
     async fn frame(&mut self) -> Option<Pixels> {
         let mut d = [0; 128];
+        if crate::PRETEND {
+            // As long an answer as the sensor's, from the chip that is there.
+            self.read(ACCELEROMETER, 0x28 | 0x80, &mut d).await?;
+            return Some(pretend(now_ms()));
+        }
         self.read(GRID_EYE, 0x80, &mut d).await?;
         Some(core::array::from_fn(|i| pixel_c(d[2 * i], d[2 * i + 1])))
     }
@@ -60,6 +65,16 @@ impl Bus {
         self.read(ACCELEROMETER, 0x28 | 0x80, &mut d).await?;
         Some([0, 2, 4].map(|i| (i16::from_le_bytes([d[i], d[i + 1]]) >> 4) as f32))
     }
+}
+
+/// An empty doorway with a little noise, and somebody in it every 20 s.
+fn pretend(now: u32) -> Pixels {
+    let dog = now % 20_000 > 15_000;
+    core::array::from_fn(|i| {
+        let noise = (now / 100).wrapping_mul(2_654_435_761).wrapping_add(i as u32 * 7919) >> 7 & 3;
+        let warm = if dog && (1..5).contains(&(i / 8)) && i % 8 < 4 { 5.0 } else { 0.0 };
+        17.0 + noise as f32 * 0.25 + warm
+    })
 }
 
 /// reference: how the board hangs in normal use, if that is set. starts: how often it has started.
@@ -126,6 +141,7 @@ pub async fn sensors(
         };
         shared(|s| {
             s.seen = Some(seen);
+            s.frame = frame;
             s.arm = tilt.clone();
             s.accelerometer_ok = set_up;
         });

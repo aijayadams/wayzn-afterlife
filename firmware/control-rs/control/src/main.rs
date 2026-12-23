@@ -45,7 +45,7 @@ use door_logic::{
     setup::ADDRESS,
 };
 use embassy_executor::Spawner;
-use embassy_net::{ConfigV6, DhcpConfig, Ipv4Cidr, Runner, Stack, StackResources, StaticConfigV4};
+use embassy_net::{ConfigV4, ConfigV6, DhcpConfig, Ipv4Cidr, Runner, Stack, StackResources, StaticConfigV4};
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use esp_hal::{
     clock::CpuClock, gpio::Level, gpio::Output, gpio::OutputConfig, ram, rng::Rng, rtc_cntl::Rtc,
@@ -145,6 +145,23 @@ fn stored() -> (Install, Settings, Option<[f32; 3]>) {
     (install, settings, arm.filter(|a| *a != [0.0; 3]))
 }
 
+/// A trial on a bare board can pretend to be a door that is set up, with a doorway to look at.
+pub const PRETEND: bool = TRIAL_S.is_some() && option_env!("PRETEND").is_some();
+
+/// A trial can ask for its IPv4 address only once the IPv6 routers have been heard.
+const LATE_IPV4: bool = TRIAL_S.is_some() && option_env!("LATE_IPV4").is_some();
+
+fn pretend() -> (Install, Settings, Option<[f32; 3]>) {
+    let install = Install {
+        on: true,
+        travel: Some(13_600),
+        closed: Some(13_424),
+        learned: Some(Learned([[[350; 32]; 2]; 2])),
+        ..Install::default()
+    };
+    (install, Settings { auto_open: true, ..Settings::default() }, Some([0.0, 0.0, 1000.0]))
+}
+
 fn seconds() -> u32 {
     Instant::now().as_secs() as u32
 }
@@ -171,6 +188,9 @@ fn start_network(spawner: Spawner, wifi: esp_hal::peripherals::WIFI<'static>) ->
     let mut config = embassy_net::Config::dhcpv4(dhcp);
     // From the router's prefix and the MAC, so it stays the same as long as the prefix does.
     config.ipv6 = ConfigV6::Slaac;
+    if LATE_IPV4 {
+        config.ipv4 = ConfigV4::None;
+    }
     let (stack, runner) = embassy_net::new(home, config, HOME.init(StackResources::new()), seed());
     spawner.spawn(network_task(runner).map_err(|_| "no room for the network task")?);
     let mut radio = setup::Radio::new(controller, stack, network, mac);
@@ -215,6 +235,14 @@ async fn trial(stack: Option<Stack<'static>>, until_s: u64) -> u32 {
         say!("{}  {what}", if ok { "ok  " } else { "FAIL" });
         failed += !ok as u32;
     };
+    if let (true, Some(stack)) = (LATE_IPV4, stack) {
+        while stack.config_v6().is_none() && seconds() < 15 {
+            Timer::after_millis(100).await;
+        }
+        Timer::after_secs(5).await;
+        say!("      IPv6 {}, now IPv4", stack.config_v6().is_some());
+        stack.set_config_v4(ConfigV4::Dhcp(DhcpConfig::default()));
+    }
     let _ = with_timeout(Duration::from_secs(25), async {
         while !net::UP.load(Relaxed) {
             Timer::after_millis(100).await;
@@ -305,7 +333,7 @@ async fn main(spawner: Spawner) -> ! {
     }
     let starts = storage::count_start();
     claim::load();
-    let (install, door_settings, arm) = stored();
+    let (install, door_settings, arm) = if PRETEND { pretend() } else { stored() };
     let (travel, closed, learned) = (install.travel, install.closed, install.learned.is_some());
     say!("      on {}, travel {travel:?}, closed {closed:?}, learned {learned}, arm {}", install.on, arm.is_some());
 
