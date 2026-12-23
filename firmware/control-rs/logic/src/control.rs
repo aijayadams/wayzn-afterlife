@@ -437,9 +437,10 @@ impl<B: Board> Control<B> {
         if dir == Dir::Open { up } else { -up }
     }
 
-    /// Heat doesn't forbid closing here: the doorway is clear, or it is one of the door's own closes in its last 5 cm.
+    /// Heat doesn't forbid closing here: the doorway is clear, or it is one of the door's own closes, in its last
+    /// 5 cm or the first since a cold start.
     fn heat_allows(&mut self, own: bool) -> bool {
-        own && nearly_shut(self.pos(), self.install.closed) || self.doorway_ok()
+        own && (nearly_shut(self.pos(), self.install.closed) || self.board.view().first_close) || self.doorway_ok()
     }
 
     /// What this stretch usually takes; 0 mA where nothing was learned.

@@ -75,6 +75,8 @@ pub struct Doorway {
     pub relearns: u32,
     pub restored: Option<RestoreCheck>,
     start: Start,
+    /// Not closed since a cold start.
+    first: bool,
     door_open: bool,
     drift: DriftWatch,
     prev: Option<Pixels>,
@@ -90,6 +92,7 @@ impl Default for Doorway {
             relearns: 0,
             restored: None,
             start: Start::Cold(None),
+            first: false,
             door_open: false,
             drift: DriftWatch::default(),
             prev: None,
@@ -124,6 +127,7 @@ impl Doorway {
                     return;
                 }
                 self.start = Start::Done;
+                self.first = true;
                 self.relearn();
             }
             Start::Restored => {
@@ -133,6 +137,8 @@ impl Doorway {
             Start::Done => {}
         }
         self.door_open = matches!(panel, Panel::Known { closed: false, .. });
+        self.first &= !matches!(panel, Panel::Known { closed: true, .. });
+        self.det.follow = self.first && self.door_open && !still;
         self.last = self.det.update(t, panel);
         // Relearn on drift only while closed or lost: when open, a stuck "occupied" just keeps it open.
         if self.drift.update(t, self.last.occupied, now) && still && !self.door_open {
@@ -184,6 +190,12 @@ impl Doorway {
     /// Warm, and with fresh frames: what it says about dogs counts.
     pub fn watching(&self, now: u32) -> bool {
         !matches!(self.state(now), State::NotReading | State::WarmingUp)
+    }
+
+    /// The door hasn't been closed since a cold start: the sensor has never seen the panel arrive, so in the door's own
+    /// close only the motor current stops it. A dog still there when it is shut gets a full open.
+    pub fn first_close(&self, now: u32) -> bool {
+        self.first && matches!(self.state(now), State::Clear | State::Occupied)
     }
 
     pub fn clear(&self, now: u32) -> bool {

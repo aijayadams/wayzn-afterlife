@@ -25,6 +25,8 @@ pub struct View {
     pub clear: bool,
     /// A dog wants out.
     pub present: bool,
+    /// The next close is the first since a cold start: heat doesn't stop it.
+    pub first_close: bool,
 }
 
 impl View {

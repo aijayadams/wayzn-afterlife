@@ -100,6 +100,7 @@ unsafe extern "C" {
     );
     fn dw_state(p: Ptr, now: u32, relearns: *mut u32, shift: *mut f32) -> *const c_char;
     fn dw_relearn(p: Ptr);
+    fn dw_first_close(p: Ptr, now: u32) -> bool;
     fn cpp_nearly_shut(pos: i32, closed: i32, homed: bool) -> bool;
     fn cpp_pixel_c(lo: u8, hi: u8) -> f32;
     fn door_new(auto_open: bool, auto_close: bool, hold_s: u32) -> Ptr;
@@ -405,6 +406,53 @@ fn cold_morning() {
     unsafe { dw_free(cpp) };
     println!("{frames} frames, occupied {occupied}");
     assert!(frames > 13_000 && occupied > 1000);
+}
+
+/// First closes after a cold start (`firmware/control/test/door_test.cpp`, `cold_start`), empty and with a dog.
+#[test]
+fn cold_start() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../control/test/data/cold-start.txt.gz");
+    for dog in [0.0, 1.5] {
+        let (mut cpp, mut rs) = (unsafe { dw_new() }, Doorway::default());
+        let (mut firsts, mut present) = (0, 0);
+        for line in BufReader::new(flate2::read::GzDecoder::new(File::open(&path).unwrap())).lines() {
+            let line = line.unwrap();
+            if line.starts_with('#') {
+                unsafe { dw_free(cpp) };
+                (cpp, rs) = (unsafe { dw_new() }, Doorway::default());
+                continue;
+            }
+            let mut n = line.split_whitespace();
+            let (ms, phase) = (100_000 + n.next().unwrap().parse::<u32>().unwrap(), n.next().unwrap());
+            let p: f32 = n.next().unwrap().parse().unwrap();
+            let t: Vec<f32> = n.map(|v| v.parse::<f32>().unwrap() / 4.0 - 16.0).collect();
+            let mut t = Pixels::try_from(t).unwrap();
+            if phase != "O" && p > -7000.0 {
+                [33, 34, 41, 42].iter().for_each(|i| t[*i] += dog);
+            }
+            let (closed, still) = (phase == "C", phase != "c");
+            let frac = (p / -5366.0).clamp(0.0, 1.0);
+            // The first frame starts the warm-up, 95 s before.
+            for ms in rs.warming().then_some(ms - 95_000).into_iter().chain([ms]) {
+                let (mut o, mut bg, mut var) = (ReadingOut::default(), [0.0; 64], [0.0; 64]);
+                unsafe {
+                    dw_frame(cpp, t.as_ptr(), ms, closed, true, still, frac, &mut o, bg.as_mut_ptr(), var.as_mut_ptr())
+                };
+                rs.frame(&t, ms, Panel::Known { closed, open_frac: Some(frac) }, still);
+                let what = format!("dog {dog}, at {ms} ms");
+                same_reading(&rs.last, &o, &what);
+                if rs.det.ready() {
+                    same_bits(&rs.det.background(), &bg, &what);
+                }
+                assert_eq!(rs.first_close(ms), unsafe { dw_first_close(cpp, ms) }, "{what}");
+                firsts += rs.first_close(ms) as u32;
+                present += rs.last.present as u32;
+            }
+        }
+        unsafe { dw_free(cpp) };
+        println!("dog {dog}: first close in {firsts} frames, present in {present}");
+        assert!(firsts > 600 && (present > 0) == (dog > 0.0));
+    }
 }
 
 #[test]

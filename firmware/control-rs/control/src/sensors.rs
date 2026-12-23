@@ -136,6 +136,7 @@ pub async fn sensors(
         let seen = Seen {
             state,
             present: doorway.last.present && doorway.watching(now),
+            first_close: doorway.first_close(now),
             at_ms: now,
             arm_up: (set_up && tilt.reference.is_some()).then_some(tilt.up),
         };

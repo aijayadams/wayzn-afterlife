@@ -60,6 +60,7 @@ const char *dw_state(void *p, uint32_t now, uint32_t *relearns, float *shift) {
   *relearns = d.relearns, *shift = d.restore_shift;
   return d.state(now);
 }
+bool dw_first_close(void *p, uint32_t now) { return ((Doorway *)p)->first_close(now); }
 void dw_relearn(void *p) { ((Doorway *)p)->relearn(); }
 bool cpp_nearly_shut(int pos, int closed, bool homed) { return nearly_shut(pos, closed, homed); }
 float cpp_pixel_c(uint8_t lo, uint8_t hi) { return ge2::pixelC(lo, hi); }

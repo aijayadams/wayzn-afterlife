@@ -26,6 +26,7 @@ use embassy_time::{Duration, Instant, Timer, with_timeout};
 pub struct Seen {
     pub state: State,
     pub present: bool,
+    pub first_close: bool,
     pub at_ms: u32,
     /// `None` = the arm's normal place isn't set, or the sensor doesn't answer.
     pub arm_up: Option<bool>,

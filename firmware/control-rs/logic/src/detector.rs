@@ -53,6 +53,12 @@ pub struct Params {
     pub near_closed: f32,
     /// The most it may cover per pixel in one close (C).
     pub near_cap: f32,
+    /// \[8\] The panel's first arrival after a cold start: warming followed by at most this per frame.
+    pub follow_rate: f32,
+    /// ... not on a pixel this far above the background: that is a dog.
+    pub follow_max: f32,
+    /// ... and at most this much per pixel in one close (C).
+    pub follow_cap: f32,
     /// Noise learning rate (frame-difference variance), while clear.
     pub var_rate: f32,
     // [6] residue release
@@ -99,6 +105,9 @@ impl Default for Params {
             noise_ref: 0.26,
             near_closed: 0.6,
             near_cap: 0.4,
+            follow_rate: 0.015,
+            follow_max: 0.5,
+            follow_cap: 1.3,
             var_rate: 0.0005,
             res_frames: 900,
             res_rewarm: 0.15,
@@ -219,6 +228,8 @@ enum CatchUp {
 #[derive(Clone, Debug)]
 pub struct Detector {
     pub p: Params,
+    /// \[8\] The panel moves in its first close since a cold start: it warms its pixels slowly, a dog at once.
+    pub follow: bool,
     px: [Pixel; 64],
     /// The background when the door last started to open.
     snapshot: Option<Pixels>,
@@ -247,6 +258,7 @@ impl Detector {
         let var = p.noise_ref * p.noise_ref;
         Self {
             p,
+            follow: false,
             px: [Pixel { var, ..Pixel::default() }; 64],
             snapshot: None,
             learned: 0,
@@ -366,6 +378,7 @@ impl Detector {
             {
                 snap
             }
+            _ if self.follow => return self.follow_new_panel(),
             _ => {
                 self.px.iter_mut().for_each(|px| px.cover = 0.0);
                 return;
@@ -376,6 +389,17 @@ impl Detector {
             let now = px.bg + px.s + self.p.a_s * (t[i] - px.bg - px.s); // where the pixel is, smoothed, with this frame
             let target = (snap[i] - cooling).min(now); // never above that: it only covers warmth
             let step = (target - px.bg).min(self.p.near_cap - px.cover);
+            if step > 0.0 {
+                px.cover += step;
+                px.shift_bg(step);
+            }
+        }
+    }
+
+    fn follow_new_panel(&mut self) {
+        let p = &self.p;
+        for px in self.px.iter_mut().filter(|px| px.s < p.follow_max) {
+            let step = px.s.min(p.follow_rate).min(p.follow_cap - px.cover);
             if step > 0.0 {
                 px.cover += step;
                 px.shift_bg(step);

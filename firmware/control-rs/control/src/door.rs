@@ -110,7 +110,12 @@ impl Board for Real {
         // Nothing from the sensor task for a second: it has stopped.
         let fresh = shared(|s| s.seen).filter(|seen| since(now, seen.at_ms) <= 1000);
         let state = fresh.map_or(State::NotReading, |seen| seen.state);
-        View { state, clear: state == State::Clear, present: fresh.is_some_and(|seen| seen.present) }
+        View {
+            state,
+            clear: state == State::Clear,
+            present: fresh.is_some_and(|seen| seen.present),
+            first_close: fresh.is_some_and(|seen| seen.first_close),
+        }
     }
     fn arm_up(&mut self) -> Option<bool> {
         shared(|s| s.seen).and_then(|seen| seen.arm_up)

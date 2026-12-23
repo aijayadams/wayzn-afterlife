@@ -47,6 +47,8 @@ struct Sim {
     dog: bool,
     heat_from: f32,
     reading: bool,
+    /// Not closed since a cold start.
+    first_close: bool,
     arm_up: bool,
     pressed: bool,
     supply: u32,
@@ -92,6 +94,7 @@ impl Sim {
             dog: false,
             heat_from: f32::MIN,
             reading: true,
+            first_close: false,
             arm_up: false,
             pressed: false,
             supply: 12_000,
@@ -213,12 +216,19 @@ impl Board for Sim {
             (_, true) => State::Occupied,
             _ => State::Clear,
         };
-        View { state, clear: state == State::Clear, present: self.reading && self.dog && near }
+        View {
+            state,
+            clear: state == State::Clear,
+            present: self.reading && self.dog && near,
+            first_close: self.reading && self.first_close,
+        }
     }
     fn arm_up(&mut self) -> Option<bool> {
         Some(self.arm_up)
     }
-    fn panel(&mut self, _: PanelNow) {}
+    fn panel(&mut self, now: PanelNow) {
+        self.first_close &= !now.closed;
+    }
     fn relearn(&mut self) {}
     fn levels(&mut self, _: f32, _: f32) {}
     fn updating(&mut self) -> bool {
@@ -405,6 +415,42 @@ fn heat_in_the_last_5_cm_doesnt_stop_a_close() {
     assert!(ask(&mut d, Command::Close).ok);
     until(&mut d, 30, "closed", |d| d.is_closed());
     assert_eq!(log_has(&d, "opening again"), 0);
+}
+
+#[test]
+fn heat_doesnt_stop_the_first_close_after_a_power_cut() {
+    let mut d = door(3000.0, false);
+    (d.settings.auto_open, d.door.auto_open) = (false, false);
+    d.board.first_close = true;
+    until(&mut d, 60, "open end found", |d| d.known() && d.is_open());
+    (d.board.heat, d.board.heat_from) = (true, 4000.0);
+    assert!(ask(&mut d, Command::Close).ok);
+    until(&mut d, 40, "closed", |d| d.is_closed());
+    assert_eq!(log_has(&d, "opening again"), 0);
+    // The next one stops for it again.
+    d.board.heat = false;
+    assert!(ask(&mut d, Command::Open).ok);
+    until(&mut d, 30, "open", |d| d.is_open());
+    (d.board.heat, d.board.heat_from) = (true, 7000.0);
+    assert!(ask(&mut d, Command::Close).ok);
+    until(&mut d, 30, "reversed", |d| log_has(d, "opening again") > 0);
+}
+
+#[test]
+fn the_first_close_after_a_power_cut_waits_and_can_be_stopped() {
+    let mut d = door(3000.0, false);
+    d.board.first_close = true;
+    until(&mut d, 60, "open end found", |d| d.known() && d.is_open());
+    (d.settings.auto_open, d.door.auto_open) = (false, false);
+    d.board.heat = true; // from the start: it waits
+    let x = d.board.x;
+    assert!(ask(&mut d, Command::Close).ok);
+    for_s(&mut d, 20);
+    assert!((d.board.x - x).abs() < 50.0, "moved to {}", d.board.x);
+    d.board.heat = false;
+    d.board.block = Some(7000.0); // solid: the current stops it
+    until(&mut d, 40, "stopped by the current", |d| log_has(d, "something in the way") > 0);
+    assert!(d.board.push < 330.0 + 330.0, "pushed with {} mA", d.board.push);
 }
 
 #[test]
