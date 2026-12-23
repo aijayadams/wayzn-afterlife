@@ -27,6 +27,8 @@
 #include <Wire.h>
 #include <driver/pulse_cnt.h>
 #include <hal/usb_serial_jtag_ll.h>
+#include <esp_partition.h>
+#include <esp_rom_sys.h>
 #include <esp_timer.h>
 #include <lwip/sockets.h>
 #include <sys/time.h>
@@ -1702,6 +1704,18 @@ struct InCommand {
   InCommand() { in_command = true; }
   ~InCommand() { in_command = false; }
 };
+// What the last Rust test image (../control-rs) found: text at the start of the unused spiffs partition.
+static void rust_log() {
+  const esp_partition_t *p = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, nullptr);
+  char l[201];
+  size_t n = 0;
+  uint8_t c = 0xff;
+  for (size_t i = 0; p && i < 8192 && esp_partition_read(p, i, &c, 1) == ESP_OK && c != 0xff; i++) {
+    if (c != '\n' && n < sizeof l - 1) l[n++] = c;
+    if (c == '\n') l[n] = 0, say("rust: %s\n", l), n = 0;
+  }
+  say("rust: end (last restart: reason %d, chip %d)\n", (int)esp_reset_reason(), (int)esp_rom_get_reset_reason(0));
+}
 static void command(String line) {
   line.trim();
   if (line.isEmpty()) return;
@@ -1927,6 +1941,12 @@ static void command(String line) {
     }
   } else if (line == "status") {
     status();
+  } else if (line == "wifi drop") {  // for tests: a disconnect that Arduino never retries (reason 8)
+    say("wifi: leaving the network\n");
+    delay(100);
+    WiFi.disconnect();
+  } else if (line == "rust log") {
+    rust_log();
   } else if (line == "reboot") {
     say("rebooting\n");
     delay(100);

@@ -1,0 +1,18 @@
+[package]
+name = "door-logic"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "The Board swap's door logic without any hardware: detector, motion, decisions, arm tilt"
+
+[dependencies]
+hmac = { version = "0.12", default-features = false }
+libm = "0.2"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+serde = { version = "1", default-features = false, features = ["alloc"] }
+serde_json = { version = "1", default-features = false, features = ["alloc"] }
+sha2 = { version = "0.10", default-features = false }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }

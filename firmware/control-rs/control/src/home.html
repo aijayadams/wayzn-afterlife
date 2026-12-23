@@ -1,0 +1,8 @@
+<!DOCTYPE html><html><head><meta name=viewport content='width=device-width,initial-scale=1'>
+<title>Dog door</title><style>body{font-family:sans-serif;max-width:28em;margin:2em auto;padding:0 1em}
+button{font-size:1.1em;width:100%;padding:.4em}code{word-break:break-all;font-size:1.1em}</style></head><body>
+<h1>Dog door</h1><p>Add it in Home Assistant (Settings, Devices &amp; services), or claim it here to get its key.</p>
+<button onclick=claim()>Claim this door</button><p id=out></p>
+<script>async function claim(){const r=await fetch('/api/claim',{method:'POST'});const j=await r.json();
+document.getElementById('out').innerHTML=j.ok?'Your key (shown once, copy it now):<br><code>'+j.token+'</code>'
+:'Not claimed: '+j.reason;}</script></body></html>

@@ -1,4 +1,4 @@
-# Tests, and a build of all three firmwares. Runs on every push and pull request; release.yml runs it too, with a version.
+# Tests, and a build of every firmware. Runs on every push and pull request; release.yml runs it too, with a version.
 name: CI
 
 on:
@@ -17,6 +17,9 @@ permissions:
 
 env:
   WAYZN_VERSION: ${{ inputs.version }}
+  RUST: 1.100.1
+  ESPFLASH: 4.7.0
+  KANI: 0.69.0
 
 jobs:
   test:
@@ -79,6 +82,85 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: firmware-${{ matrix.file }}
+          path: dist
+          if-no-files-found: error
+
+  rust-test:
+    name: Rust tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: firmware/control-rs
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            firmware/control-rs/target
+          key: rust-test-${{ hashFiles('firmware/control-rs/Cargo.lock') }}
+      - name: Install Rust
+        run: rustup toolchain install $RUST --profile minimal && rustup default $RUST
+      - name: The same as the C++ firmware on the same inputs
+        run: cargo test --locked -p against-cpp
+      - name: Its own tests, and random days with a simulated door
+        run: cargo test --locked -p door-logic
+
+  rust-proofs:
+    name: Rust proofs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.kani
+            ~/.cargo/bin/cargo-kani
+            ~/.cargo/bin/kani
+          key: kani-${{ env.KANI }}
+      - name: Install Kani
+        run: |
+          command -v cargo-kani || cargo install --locked kani-verifier --version $KANI
+          cargo kani setup
+      - name: Check every proof
+        working-directory: firmware/control-rs
+        run: cargo kani -p door-logic -j 4 --output-format terse
+
+  rust-build:
+    name: Build Board swap C5 in Rust
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: firmware/control-rs/control
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin/espflash
+          key: rust-build-${{ hashFiles('firmware/control-rs/control/Cargo.lock') }}
+      - name: Install Rust and espflash
+        run: |
+          rustup toolchain install $RUST --profile minimal --target riscv32imac-unknown-none-elf
+          rustup default $RUST
+          command -v espflash || cargo install --locked espflash --version $ESPFLASH
+      - name: Build
+        run: cargo build --locked --release --features motor
+      - name: Collect
+        run: |
+          mkdir "$GITHUB_WORKSPACE/dist"
+          espflash save-image --chip esp32c5 --flash-size 8mb --flash-mode dio \
+            target/riscv32imac-unknown-none-elf/release/control \
+            "$GITHUB_WORKSPACE/dist/wayzn-board-swap-c5-rust-${WAYZN_VERSION:-dev}-update.bin"
+          ls -l "$GITHUB_WORKSPACE/dist"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: firmware-board-swap-c5-rust
           path: dist
           if-no-files-found: error
 

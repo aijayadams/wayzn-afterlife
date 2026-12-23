@@ -1,0 +1,14 @@
+[package]
+name = "against-cpp"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Runs the C++ and the Rust door logic side by side on the same inputs"
+
+[build-dependencies]
+cc = "1"
+
+[dev-dependencies]
+door-logic = { path = "../logic" }
+flate2 = "1"

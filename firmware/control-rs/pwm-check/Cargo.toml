@@ -1,0 +1,44 @@
+[package]
+name = "pwm-check"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Checks a Board swap board from Rust, with the motor driver asleep"
+
+# The PWM for the motor.
+[[bin]]
+name = "pwm-check"
+path = "src/main.rs"
+
+# All of the PWM peripheral, on a board without encoder.
+[[bin]]
+name = "ledc-check"
+path = "src/ledc.rs"
+
+# Everything else that needs no motor.
+[[bin]]
+name = "board-check"
+path = "src/board.rs"
+
+# esp-hal has no released PWM for the ESP32-C5 yet: it comes from a fork that has it.
+[dependencies]
+critical-section = "1"
+esp-bootloader-esp-idf = { git = "https://github.com/aijayadams/esp-hal", rev = "a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7", features = ["esp32c5", "unstable-hal"] }
+esp-hal = { git = "https://github.com/aijayadams/esp-hal", rev = "a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7", features = ["esp32c5", "log-04", "unstable"] }
+esp-log = { git = "https://github.com/aijayadams/esp-hal", rev = "a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7", features = ["esp32c5", "log-04"] }
+log = "0.4"
+nb = "1"
+
+[features]
+# Also drive a resistor in place of the motor.
+load = []
+# ledc-check with the fastest CPU clock.
+fast = []
+# Only hang, to check the way back.
+hang = []
+
+[profile.release]
+debug = true
+lto = "fat"
+codegen-units = 1

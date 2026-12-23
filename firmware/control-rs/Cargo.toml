@@ -1,0 +1,7 @@
+[workspace]
+resolver = "3"
+members = ["against-cpp", "logic"]
+exclude = ["control", "net-check", "pwm-check"] # built for the ESP32-C5
+
+[profile.test]
+opt-level = 2
