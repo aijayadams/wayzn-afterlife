@@ -26,7 +26,7 @@ use md5::{Digest, Md5};
 use crate::{
     report,
     shared::{self, net, shared},
-    storage,
+    storage::{self, PART},
 };
 
 const PORT: u16 = 3232;
@@ -146,26 +146,30 @@ async fn hold_still() -> bool {
     false
 }
 
-fn write_sector(at: u32, bytes: &[u8], words: &mut [u32]) -> bool {
-    words.fill(u32::MAX);
-    for (word, b) in words.iter_mut().zip(bytes.chunks(4)) {
-        let mut whole = [0xFF; 4];
-        whole[..b.len()].copy_from_slice(b);
-        *word = u32::from_le_bytes(whole);
-    }
-    report::with_flash(|flash| {
-        // SAFETY: inside the program slot that isn't running (see `spare`).
-        unsafe { flash.erase(at, at + SECTOR as u32).and_then(|()| flash.write(at, words)) }.is_ok()
-    })
+fn write_sector(at: u32, bytes: &[u8]) -> bool {
+    // SAFETY: inside the program slot that isn't running (see `spare`).
+    let erased = report::with_flash(|flash| unsafe { flash.erase(at, at + SECTOR as u32) }.is_ok());
+    erased
+        && (at..).step_by(PART * 4).zip(bytes.chunks(PART * 4)).all(|(at, part)| {
+            let mut words = [u32::MAX; PART];
+            for (word, b) in words.iter_mut().zip(part.chunks(4)) {
+                let mut whole = [0xFF; 4];
+                whole[..b.len()].copy_from_slice(b);
+                *word = u32::from_le_bytes(whole);
+            }
+            // SAFETY: as above.
+            report::with_flash(|flash| unsafe { flash.write(at, &words[..part.len().div_ceil(4)]) }.is_ok())
+        })
 }
 
 /// The MD5 of what is in flash now.
-fn read_back(at: u32, size: usize, words: &mut [u32]) -> Option<String> {
+fn read_back(at: u32, size: usize) -> Option<String> {
     let mut md5 = Md5::new();
-    for from in (0..size).step_by(SECTOR) {
-        report::with_flash(|flash| flash.read(at + from as u32, words)).ok()?;
-        let bytes: vec::Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-        md5.update(&bytes[..SECTOR.min(size - from)]);
+    for from in (0..size).step_by(PART * 4) {
+        let mut words = [0u32; PART];
+        report::with_flash(|flash| flash.read(at + from as u32, &mut words)).ok()?;
+        let bytes: [[u8; 4]; PART] = words.map(u32::to_le_bytes);
+        md5.update(&bytes.as_flattened()[..(PART * 4).min(size - from)]);
     }
     Some(hex(&md5.finalize()))
 }
@@ -202,18 +206,25 @@ async fn receive(stack: Stack<'static>, password: &str) -> Result<usize, Failed>
         .map_err(|_| "the sender refuses")?;
 
     let start = Instant::now();
-    // Both for the whole update: a new one for each sector may not be there when the network is busy.
-    let (mut sector, mut words) = (vec![0; SECTOR], vec![0; SECTOR / 4]);
+    let mut sector = vec![0; SECTOR];
     let (mut done, mut filled) = (0, 0);
     while done + filled < invite.size {
         let most = SECTOR.min(invite.size - done);
-        let n = tcp.read(&mut sector[filled..most]).await.map_err(|_| "the connection broke")?;
+        let Ok(n) = tcp.read(&mut sector[filled..most]).await else {
+            let waiting = tcp.send_queue();
+            shared::log(format!(
+                "update: {} of {} bytes came; {waiting} of ours not confirmed",
+                done + filled,
+                invite.size
+            ));
+            return Err("the connection broke");
+        };
         if n == 0 {
             return Err("the sender stopped early");
         }
         filled += n;
         if filled == most {
-            if !write_sector(start_at + done as u32, &sector[..filled], &mut words) {
+            if !write_sector(start_at + done as u32, &sector[..filled]) {
                 return Err("flash can't be written");
             }
             (done, filled) = (done + filled, 0);
@@ -222,7 +233,7 @@ async fn receive(stack: Stack<'static>, password: &str) -> Result<usize, Failed>
         send(&mut tcp, format!("{n}").as_bytes()).await?;
     }
     let ms = start.elapsed().as_millis();
-    let good = read_back(start_at, invite.size, &mut words).is_some_and(|md5| md5 == invite.md5);
+    let good = read_back(start_at, invite.size).is_some_and(|md5| md5 == invite.md5);
     let good = good && switch();
     send(&mut tcp, if good { b"OK" } else { b"MD5 Check Failed" }).await?;
     tcp.close();

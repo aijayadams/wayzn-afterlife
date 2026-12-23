@@ -19,6 +19,9 @@ use esp_nvs::{
 
 use crate::{report, say};
 
+/// Words read or written at once, from the stack: flash can't be used with anything in PSRAM, where the heap may put it.
+pub const PART: usize = 64;
+
 #[derive(Debug)]
 pub struct Failed;
 
@@ -61,9 +64,12 @@ impl ReadNorFlash for Partition {
 
     fn read(&mut self, from: u32, bytes: &mut [u8]) -> Result<(), Failed> {
         let at = self.inside(from, bytes.len())?;
-        let mut words = vec![0u32; bytes.len().div_ceil(4)];
-        report::with_flash(|flash| flash.read(at, &mut words)).map_err(|_| Failed)?;
-        bytes.iter_mut().zip(words.iter().flat_map(|w| w.to_le_bytes())).for_each(|(to, b)| *to = b);
+        for (at, part) in (at..).step_by(PART * 4).zip(bytes.chunks_mut(PART * 4)) {
+            let mut words = [0u32; PART];
+            let words = &mut words[..part.len().div_ceil(4)];
+            report::with_flash(|flash| flash.read(at, words)).map_err(|_| Failed)?;
+            part.iter_mut().zip(words.iter().flat_map(|w| w.to_le_bytes())).for_each(|(to, b)| *to = b);
+        }
         Ok(())
     }
 
@@ -88,9 +94,13 @@ impl NorFlash for Partition {
         if !rest.is_empty() {
             return Err(Failed);
         }
-        let words: Vec<u32> = parts.iter().map(|b| u32::from_le_bytes(*b)).collect();
-        // SAFETY: as in `erase`.
-        report::with_flash(|flash| unsafe { flash.write(at, &words) }).map_err(|_| Failed)
+        for (at, part) in (at..).step_by(PART * 4).zip(parts.chunks(PART)) {
+            let mut words = [0u32; PART];
+            words.iter_mut().zip(part).for_each(|(word, b)| *word = u32::from_le_bytes(*b));
+            // SAFETY: as in `erase`.
+            report::with_flash(|flash| unsafe { flash.write(at, &words[..part.len()]) }).map_err(|_| Failed)?;
+        }
+        Ok(())
     }
 }
 

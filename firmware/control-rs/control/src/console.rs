@@ -55,11 +55,12 @@ fn status() -> String {
     let crash = shared(|s| s.crash.clone());
     let crash = if crash.is_empty() { crash } else { format!("CRASHED before this start, {crash}\n") };
     format!(
-        "fw {} (Rust, built {}), {confirmed}\n{crash}up {uptime_s} s, {} bytes free (at least {} so far), {} of the stack never used, network up {}\n{}\n",
+        "fw {} (Rust, built {}), {confirmed}\n{crash}up {uptime_s} s, {} bytes free (at least {} so far), {} of PSRAM, {} of the stack never used, network up {}\n{}\n",
         web::VERSION,
         env!("BUILT"),
-        esp_alloc::HEAP.free(),
+        memory::free(),
         memory::least(),
+        memory::free_psram(),
         memory::stack_never_used(),
         net::UP.load(Relaxed),
         door.as_deref().unwrap_or("the door's loop hasn't said anything yet"),
@@ -157,6 +158,10 @@ async fn command(line: &str) -> String {
             // For a test of what is kept of a crash.
             assert!(option_env!("CRASH").is_none(), "asked to");
             report::restart()
+        }
+        "memory test" => {
+            let (right, wrong) = memory::test_psram().await;
+            return format!("PSRAM: {right} bytes right, {wrong} wrong\n");
         }
         "ge" => return picture(),
         "arm" => return arm(None),

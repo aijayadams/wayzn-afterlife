@@ -91,7 +91,7 @@ fn beat() -> String {
             s.hold as u8,
             s.fault.map_or("none", |f| f.text()),
             if seen.and_then(|s| s.arm_up) == Some(true) { "up" } else { "down" },
-            esp_alloc::HEAP.free(),
+            crate::memory::free(),
         ),
     }
 }
