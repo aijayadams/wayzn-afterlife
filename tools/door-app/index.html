@@ -810,7 +810,7 @@ $("btnConnect").onclick = () => {
 };
 $("btnClaim").onclick = () => { if (cfg && cfg.host) claim(); else setup(); };
 $("btnCopyKey").onclick = async () => {
-  try { await navigator.clipboard.writeText(cfg.token); toast("Key copied"); }
+  try { await navigator.clipboard.writeText($("newKey").textContent); toast("Key copied"); }
   catch (e) { toast("Couldn't copy: select the key and copy it by hand."); }
 };
 $("btnShowKey").onclick = () => {
@@ -824,23 +824,34 @@ $("btnShowKey").onclick = () => {
 // Another key: the old one works until this one is first used, so it is kept here before that.
 $("btnNewKey").onclick = async () => {
   const b = $("btnNewKey");
+  if (b.disabled) return;
   if (!b.dataset.armed) {
     b.dataset.armed = "1"; b.textContent = "Press again: the old key stops working, also in Home Assistant";
     setTimeout(() => { delete b.dataset.armed; b.textContent = "Replace this key"; }, 6000);
     return;
   }
+  delete b.dataset.armed; b.textContent = "Replace this key"; b.disabled = true;
+  const old = cfg.token;
   try {
     const r = await call("/api/key", "POST");
     if (r.status !== 200 || !r.json || !r.json.token) { toast((r.json && r.json.reason) || "The door gave no new key."); return; }
-    const old = cfg.token;
     cfg.token = r.json.token; save();
     $("newKey").textContent = cfg.token;
-    talk = null;
-    const used = await call("/api/status");
+    let used;
+    for (let i = 0; !used; i++) {  // the network may be away for a moment
+      talk = null;
+      try { used = await call("/api/status"); } catch (e) { if (i === 5) throw e; await new Promise(r => setTimeout(r, 2000)); }
+    }
     if (used.status !== 200) { cfg.token = old; save(); $("newKey").textContent = old; talk = null; toast("The door kept its old key."); return; }
     $("claimedTitle").textContent = "This door's new key";
     toast("The door has a new key: copy it.");
-  } catch (e) { toast("Can't reach the door. If it doesn't take the key shown here, its old one still works."); }
+  } catch (e) {
+    toast("Can't reach the door.");
+    if (cfg.token !== old) {  // whether it took the new one isn't known: show both
+      $("claimedTitle").textContent = "Copy both keys: the door has one of them";
+      $("newKey").textContent = cfg.token + "  (new)   " + old + "  (old)";
+    }
+  } finally { b.disabled = false; }
 };
 $("btnClaimedDone").onclick = () => { $("newKey").textContent = ""; start(); };
 $("btnDemo").onclick = () => { cfg = { demo: true }; start(); };
