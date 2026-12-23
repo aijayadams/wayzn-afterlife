@@ -396,6 +396,7 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 [[package]]
 name = "esp-bootloader-esp-idf"
 version = "0.7.0"
+source = "git+https://github.com/aijayadams/esp-hal?rev=a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7#a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7"
 dependencies = [
  "document-features",
  "esp-config",
@@ -411,6 +412,7 @@ dependencies = [
 [[package]]
 name = "esp-config"
 version = "0.9.0"
+source = "git+https://github.com/aijayadams/esp-hal?rev=a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7#a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7"
 dependencies = [
  "document-features",
  "esp-metadata-generated",
@@ -422,6 +424,7 @@ dependencies = [
 [[package]]
 name = "esp-hal"
 version = "1.3.0"
+source = "git+https://github.com/aijayadams/esp-hal?rev=a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7#a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7"
 dependencies = [
  "bitfield",
  "bytemuck",
@@ -482,6 +485,7 @@ dependencies = [
 [[package]]
 name = "esp-hal-procmacros"
 version = "0.24.0"
+source = "git+https://github.com/aijayadams/esp-hal?rev=a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7#a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7"
 dependencies = [
  "document-features",
  "object",
@@ -495,6 +499,7 @@ dependencies = [
 [[package]]
 name = "esp-log"
 version = "0.1.0"
+source = "git+https://github.com/aijayadams/esp-hal?rev=a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7#a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7"
 dependencies = [
  "critical-section",
  "document-features",
@@ -505,6 +510,7 @@ dependencies = [
 [[package]]
 name = "esp-metadata-generated"
 version = "0.7.0"
+source = "git+https://github.com/aijayadams/esp-hal?rev=a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7#a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7"
 dependencies = [
  "somni-template",
 ]
@@ -512,6 +518,7 @@ dependencies = [
 [[package]]
 name = "esp-riscv-rt"
 version = "0.16.0"
+source = "git+https://github.com/aijayadams/esp-hal?rev=a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7#a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7"
 dependencies = [
  "document-features",
  "riscv",
@@ -521,6 +528,7 @@ dependencies = [
 [[package]]
 name = "esp-rom-sys"
 version = "0.1.6"
+source = "git+https://github.com/aijayadams/esp-hal?rev=a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7#a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7"
 dependencies = [
  "document-features",
  "esp-metadata-generated",
@@ -530,6 +538,7 @@ dependencies = [
 [[package]]
 name = "esp-sync"
 version = "0.4.0"
+source = "git+https://github.com/aijayadams/esp-hal?rev=a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7#a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7"
 dependencies = [
  "document-features",
  "embassy-sync 0.8.0",
@@ -1265,6 +1274,7 @@ dependencies = [
 [[package]]
 name = "xtensa-lx"
 version = "0.13.0"
+source = "git+https://github.com/aijayadams/esp-hal?rev=a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7#a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7"
 dependencies = [
  "critical-section",
 ]
@@ -1272,6 +1282,7 @@ dependencies = [
 [[package]]
 name = "xtensa-lx-rt"
 version = "0.24.0"
+source = "git+https://github.com/aijayadams/esp-hal?rev=a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7#a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7"
 dependencies = [
  "document-features",
  "xtensa-lx",
@@ -1281,6 +1292,7 @@ dependencies = [
 [[package]]
 name = "xtensa-lx-rt-proc-macros"
 version = "0.5.0"
+source = "git+https://github.com/aijayadams/esp-hal?rev=a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7#a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7"
 dependencies = [
  "proc-macro2",
  "quote",

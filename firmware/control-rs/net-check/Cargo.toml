@@ -6,7 +6,7 @@ license = "MIT"
 publish = false
 description = "Checks a Board swap board's stored settings, Wi-Fi and network from Rust, with the motor driver asleep"
 
-# See ../pwm-check/Cargo.toml for the checkout of esp-hal this needs.
+# See ../pwm-check/Cargo.toml for why esp-hal comes from a fork.
 [dependencies]
 critical-section = "1"
 embassy-executor = "0.10.0"
@@ -14,13 +14,13 @@ embassy-futures = "0.1"
 embassy-net = { version = "0.9.0", features = ["dhcpv4", "medium-ethernet", "tcp", "udp"] }
 embassy-time = "0.5.0"
 embedded-storage = "0.3.1"
-esp-alloc = { path = "../../../../esp-hal/esp-alloc", features = ["esp32c5"] }
-esp-bootloader-esp-idf = { path = "../../../../esp-hal/esp-bootloader-esp-idf", features = ["esp32c5", "unstable-hal"] }
-esp-hal = { path = "../../../../esp-hal/esp-hal", features = ["esp32c5", "log-04", "unstable"] }
-esp-log = { path = "../../../../esp-hal/esp-log", features = ["esp32c5", "log-04"] }
+esp-alloc = { git = "https://github.com/aijayadams/esp-hal", rev = "a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7", features = ["esp32c5"] }
+esp-bootloader-esp-idf = { git = "https://github.com/aijayadams/esp-hal", rev = "a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7", features = ["esp32c5", "unstable-hal"] }
+esp-hal = { git = "https://github.com/aijayadams/esp-hal", rev = "a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7", features = ["esp32c5", "log-04", "unstable"] }
+esp-log = { git = "https://github.com/aijayadams/esp-hal", rev = "a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7", features = ["esp32c5", "log-04"] }
 esp-nvs = "0.6.3"
-esp-radio = { path = "../../../../esp-hal/esp-radio", features = ["esp32c5", "log-04", "unstable", "wifi"] }
-esp-rtos = { path = "../../../../esp-hal/esp-rtos", features = ["esp32c5", "embassy", "esp-radio", "log-04"] }
+esp-radio = { git = "https://github.com/aijayadams/esp-hal", rev = "a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7", features = ["esp32c5", "log-04", "unstable", "wifi"] }
+esp-rtos = { git = "https://github.com/aijayadams/esp-hal", rev = "a958367c2c1d0e39a05cb8e520d5e3bf9e6598e7", features = ["esp32c5", "embassy", "esp-radio", "log-04"] }
 hmac = { version = "0.12", default-features = false }
 log = "0.4"
 md-5 = { version = "0.10", default-features = false }
