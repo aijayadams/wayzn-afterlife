@@ -243,6 +243,7 @@ fn try_with_resistor(motor: &mut Motor) {
 /// Runs in a thread of its own, above the network's.
 #[embassy_executor::task]
 pub async fn door(parts: Parts, button: GPIO26<'static>, install: Install, settings: Settings) {
+    shared::tell_first().await;
     keep::may_move();
     let button = Input::new(button, InputConfig::default().with_pull(Pull::Up));
     let Some(mut motor) = Motor::new(parts) else {

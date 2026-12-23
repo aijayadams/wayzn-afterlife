@@ -21,7 +21,9 @@ python3 espota.py -i wayzn-control.local -a <the door key> -f wayzn-board-swap-c
 ```
 
 It confirms itself once it has been on the network for 20 s; until then a restart brings back the firmware before it. `go back` on
-the [console](../../docs/API.md) does that later too. A new board first needs the C++ `factory` file.
+the [console](../../docs/API.md) does that later too. After a crash, `status` there says what happened.
+
+A new board takes the `rust` `factory` file, [over J1](../README.md#ready-made-firmware) like the C++ one.
 
 ## Build it
 

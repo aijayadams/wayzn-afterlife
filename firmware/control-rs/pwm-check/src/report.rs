@@ -4,7 +4,7 @@
 //! that was there before at the next restart, whatever the reason for it: the end of the run, a panic or the watchdog.
 
 use core::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     fmt::{self, Write},
     sync::atomic::{AtomicBool, AtomicU32, Ordering},
 };
@@ -178,9 +178,20 @@ fn driver_asleep() {
     let _ = Output::new(unsafe { GPIO8::steal() }, Level::Low, OutputConfig::default());
 }
 
+/// Where else a crash is noted down.
+static NOTE: Mutex<Cell<Option<fn(fmt::Arguments)>>> = Mutex::new(Cell::new(None));
+
+#[allow(dead_code, reason = "only the firmware keeps it")]
+pub fn note_crashes(with: fn(fmt::Arguments)) {
+    critical_section::with(|cs| NOTE.borrow(cs).set(Some(with)));
+}
+
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo) -> ! {
     driver_asleep();
+    if let Some(note) = critical_section::with(|cs| NOTE.borrow(cs).take()) {
+        note(format_args!("{} ms after its start: {info}", Instant::now().duration_since_epoch().as_millis()));
+    }
     crate::say!("PANIC {info}");
     restart()
 }

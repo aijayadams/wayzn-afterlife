@@ -4,7 +4,7 @@
 use alloc::string::String;
 use core::{
     cell::RefCell,
-    sync::atomic::{AtomicU32, Ordering::Relaxed},
+    sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
 };
 
 use critical_section::Mutex;
@@ -48,6 +48,8 @@ pub struct Shared {
     pub light: Light,
     /// The Thread chip's own pairing code. `None` = it hasn't said yet.
     pub matter: Option<Pairing>,
+    /// Why it restarted, if it crashed.
+    pub crash: String,
     /// SHA-256 of the door's key. `None` = not claimed.
     pub key: Option<[u8; 32]>,
 }
@@ -65,11 +67,27 @@ static SHARED: Mutex<RefCell<Shared>> = Mutex::new(RefCell::new(Shared {
     status: None,
     light: Light::None,
     matter: None,
+    crash: String::new(),
     key: None,
 }));
 
 pub fn shared<T>(f: impl FnOnce(&mut Shared) -> T) -> T {
     critical_section::with(|cs| f(&mut SHARED.borrow_ref_mut(cs)))
+}
+
+/// A new program that crashed at its last start, before it had confirmed itself, first gives the network this long to
+/// tell why: the motor and the sensors may crash it again.
+const TELL_FIRST_S: u64 = 25;
+pub static CRASHED_NEW: AtomicBool = AtomicBool::new(false);
+
+pub fn telling_first() -> bool {
+    CRASHED_NEW.load(Relaxed) && Instant::now().as_secs() < TELL_FIRST_S
+}
+
+pub async fn tell_first() {
+    if telling_first() {
+        Timer::at(Instant::from_secs(TELL_FIRST_S)).await;
+    }
 }
 
 pub fn now_ms() -> u32 {

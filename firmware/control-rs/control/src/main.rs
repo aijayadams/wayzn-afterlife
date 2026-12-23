@@ -82,7 +82,7 @@ async fn alive() {
     let mut seen = 0;
     loop {
         let passes = count::PASSES.load(Relaxed);
-        if passes != seen {
+        if passes != seen || shared::telling_first() {
             seen = passes;
             report::watchdog_ticks(10 * report::SLOW_CLOCK_HZ);
         }
@@ -331,8 +331,14 @@ async fn main(spawner: Spawner) -> ! {
     if !storage::open() {
         fail("the settings can't be read");
     }
+    report::note_crashes(keep::note_crash);
     syslog::start();
     let starts = storage::count_start();
+    if let Some(what) = keep::last_crash() {
+        shared::log(format!("CRASHED {what}"));
+        shared::shared(|s| s.crash = what);
+        shared::CRASHED_NEW.store(!update::confirmed(), Relaxed);
+    }
     claim::load();
     let (install, door_settings, arm) = if PRETEND { pretend() } else { stored() };
     let (travel, closed, learned) = (install.travel, install.closed, install.learned.is_some());

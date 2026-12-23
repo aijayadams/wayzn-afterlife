@@ -86,6 +86,7 @@ pub async fn sensors(
     reference: Option<[f32; 3]>,
     starts: u32,
 ) {
+    crate::shared::tell_first().await;
     let config = Config::default().with_frequency(Rate::from_khz(100));
     let Ok(i2c) = I2c::new(i2c, config) else { return };
     let mut bus = Bus(i2c.with_sda(sda).with_scl(scl).into_async());

@@ -275,7 +275,20 @@ pub fn rehearse() -> bool {
         before.len(),
         after.as_ref().map(Vec::len)
     );
-    after == Some(before) && hold == Ok(299)
+    after == Some(before) && hold == Ok(299) && rehearse_new(len)
+}
+
+/// On a new board there is nothing at all yet: erased flash.
+fn rehearse_new(len: usize) -> bool {
+    use crate::settings::Copy;
+    let (door, key) = (Key::from_str(DOOR), Key::from_str("boots"));
+    let Ok(mut nvs) = Nvs::new(0, len, Copy(vec![0xFF; len])) else { return false };
+    let empty = nvs.get::<u32>(&door, &key).is_err();
+    let written = nvs.set(&door, &key, 1u32).is_ok() && nvs.set(&door, &key, 2u32).is_ok();
+    let Ok(mut nvs) = Nvs::new(0, len, nvs.into_inner()) else { return false };
+    let found = nvs.get::<u32>(&door, &key);
+    say!("      a new store: empty {empty}, written {written}, then {found:?}");
+    empty && written && found == Ok(2)
 }
 
 /// 1 MB into the `spiffs` partition, which nothing uses.

@@ -130,6 +130,7 @@ jobs:
 
   rust-build:
     name: Build Board swap C5 in Rust
+    needs: esp32  # its bootloader and flash layout
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -157,7 +158,18 @@ jobs:
           espflash save-image --chip esp32c5 --flash-size 8mb --flash-mode dio \
             target/riscv32imac-unknown-none-elf/release/control \
             "$GITHUB_WORKSPACE/dist/wayzn-board-swap-c5-rust-${WAYZN_VERSION:-dev}-update.bin"
-          ls -l "$GITHUB_WORKSPACE/dist"
+      - uses: actions/download-artifact@v8
+        with:
+          name: firmware-board-swap-c5
+          path: cpp
+      - name: Make the factory file
+        working-directory: .
+        run: |
+          name=dist/wayzn-board-swap-c5-rust-${WAYZN_VERSION:-dev}
+          # Bootloader, flash layout and empty settings, then the program at 0x10000.
+          head -c 65536 cpp/*-factory.bin | cat - $name-update.bin > $name-factory.bin
+          cmp -n 65536 cpp/*-factory.bin $name-factory.bin
+          ls -l dist
       - uses: actions/upload-artifact@v7
         with:
           name: firmware-board-swap-c5-rust
