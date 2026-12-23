@@ -113,7 +113,8 @@ The Board swap's firmware in Rust takes the same requests encrypted (it announce
 ordinary `POST` requests, written in hexadecimal.
 
 1. **Start.** `POST /noise/key` with the first handshake message. The answer is 8 digits, the conversation's number, and then
-   the door's handshake message. Both messages carry no payload. `401` = another key, or the door has none yet.
+   the door's handshake message. Both messages carry no payload. `401` with `"noise":1` = another key,
+   or the door has none yet (`not claimed`).
 2. **Ask.** `POST /noise/talk` with the number and then the encrypted request: `POST /api/settings`, a line break, and the
    body. The answer, encrypted, is the code, a line break, and the body, as in the tables above.
 3. One request at a time: each message counts. `410` = the door doesn't know the conversation any more (it restarted, or a

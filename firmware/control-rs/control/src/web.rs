@@ -143,7 +143,7 @@ async fn encrypted(asker: usize, request: &Request<'_>, body: &str) -> Response 
         "/noise/claim" => Kind::Claim,
         "/noise/key" => match claim::secret() {
             Some(key) => Kind::Key(key),
-            None => return Response::refused(401, "not claimed"),
+            None => return not_in("not claimed"),
         },
         "/noise/talk" => {
             // Whoever sent it starts anew.
@@ -166,8 +166,13 @@ async fn encrypted(asker: usize, request: &Request<'_>, body: &str) -> Response 
     };
     match talks::hello(kind, body) {
         Some(answer) => text(200, &answer),
-        None => Response::refused(401, "unauthorized"),
+        None => not_in("unauthorized"),
     }
+}
+
+/// `noise`: this comes from a door that speaks encrypted, not from old firmware that doesn't know the path.
+fn not_in(reason: &str) -> Response {
+    Response::json(401, format!("{{\"ok\":false,\"reason\":\"{reason}\",\"noise\":1}}"))
 }
 
 async fn respond(asker: usize, request: &Request<'_>, body: &str) -> Response {
