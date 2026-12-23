@@ -169,7 +169,7 @@ pub fn networks(mut found: Vec<(String, i8)>) -> Vec<String> {
 const HEAD: &str = "<!DOCTYPE html><html><head><meta charset=utf-8>\
     <meta name=viewport content='width=device-width,initial-scale=1'><title>Dog door setup</title>\
     <style>body{font-family:sans-serif;max-width:28em;margin:2em auto;padding:0 1em}\
-    input,select,button{font-size:1.1em;width:100%;margin:.4em 0;padding:.4em}</style>";
+    input,select,button{box-sizing:border-box;font-size:1.1em;width:100%;margin:.4em 0;padding:.4em}</style>";
 
 /// Up to where the module goes (base64), which [`PAGE_END`] follows.
 /// failed: the network that was tried last and didn't work.

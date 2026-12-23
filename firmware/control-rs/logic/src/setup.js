@@ -49,7 +49,7 @@ async function begin() {
     post('/setup/says', 'ready in ' + (Date.now() - start) + ' ms; ' + navigator.userAgent).catch(() => {});
   } catch (e) {
     $('state').innerHTML = "<b>One more step.</b> This window can't encrypt your Wi-Fi password, so finish in your " +
-      'normal browser:<ol><li>Close this window. On an iPhone, tap <b>Cancel</b>, then the red button to continue ' +
+      'normal browser:<ol><li>Close this window. On an iPhone, tap the <b>X</b> (or <b>Cancel</b>), then the red button to continue ' +
       '<b>without internet</b>. That keeps you on the door\u2019s Wi-Fi.</li>' +
       '<li>Open Safari or Chrome.</li><li>Go to <b>http://192.168.4.1</b></li></ol>';
     post('/setup/says', "can't encrypt: " + e + '; ' + typeof WebAssembly + '; ' + navigator.userAgent).catch(() => {});
@@ -66,7 +66,8 @@ $('form').onsubmit = async event => {
     if (said !== 'ok') throw new Error(said);
     $('ask').hidden = true;
     $('state').textContent = '🔒 Sent encrypted. The door is joining ' + name +
-      ' now, and this network goes away. If the password was wrong, it comes back within about a minute.';
+      ' now, and this network goes away. If the password was wrong, it comes back within about a minute.' +
+      ' Next, on your home Wi-Fi: add the door in Home Assistant.';
   } catch (e) {
     $('go').disabled = false;
     $('state').textContent = e.message;
