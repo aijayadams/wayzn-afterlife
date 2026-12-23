@@ -15,13 +15,14 @@ use door_logic::{
 };
 use embassy_time::{Duration, Instant, Timer};
 use esp_hal::{
+    delay::Delay,
     gpio::{Input, InputConfig, Pull},
     peripherals::GPIO26,
 };
 
 use crate::{
     claim, keep,
-    motor::{Motor, Parts},
+    motor::{FAILSAFE_MS, Motor, Parts},
     report, setup,
     shared::{self, Ticket, count, log, net, now_ms, shared},
     storage,
@@ -178,6 +179,48 @@ fn stored(what: &str, ok: bool) {
     log(format!("{what}: {}", if ok { "stored" } else { "NOT stored, lost at the next restart" }));
 }
 
+/// Only for a board with a resistor in place of the motor, in a build with `RESISTOR` set: short pulses both ways, and
+/// whether the failsafe timer ends one that nothing else ends. Stops at the first fault, or over 300 mA.
+fn try_with_resistor(motor: &mut Motor) {
+    let delay = Delay::new();
+    let zero = motor.current_mv(64);
+    log(format!("pulses: {} mV supply, zero {zero} mV, fault {}", motor.supply_mv(), motor.fault()));
+    for (dir, percent) in [Dir::Open, Dir::Close].into_iter().flat_map(|d| [25.0, 50.0, 100.0].map(|p| (d, p))) {
+        let awake = motor.wake(dir);
+        delay.delay_millis(2);
+        let (mut sum, mut most, mut n) = (0, 0, 0);
+        let mut fault = motor.fault();
+        let start = Instant::now();
+        while awake && !fault && most <= 900 && start.elapsed().as_millis() < 60 && motor.duty(percent) {
+            // Many at once: the pulses of the PWM are shorter than a reading.
+            let mv = motor.current_mv(32) - zero;
+            (sum, most, n) = (sum + mv, most.max(mv), n + 1);
+            fault = motor.fault();
+        }
+        let ms = start.elapsed().as_millis();
+        motor.sleep();
+        let ok = awake && !fault && most <= 900 && ms >= 60;
+        let (average, most) = (sum as f32 / 3.0 / n.max(1) as f32, most as f32 / 3.0);
+        let word = if ok { "ok  " } else { "FAIL" };
+        log(format!("{word}  {dir:?} {percent} %: {ms} ms, {average:.1} mA, most {most:.1}, fault {fault}"));
+        if !ok {
+            return;
+        }
+        delay.delay_millis(20);
+    }
+    let on = motor.wake(Dir::Open) && motor.duty(100.0);
+    delay.delay_millis(FAILSAFE_MS as u32 - 50);
+    let before = motor.current_mv(64) - zero;
+    delay.delay_millis(100);
+    let after = motor.current_mv(64) - zero;
+    let refused = !motor.duty(100.0);
+    motor.sleep();
+    let word = if on && before > 10 && after < before / 4 && refused { "ok  " } else { "FAIL" };
+    log(format!(
+        "{word}  the failsafe timer ends a pulse: {before} mV before, {after} mV after, then refused {refused}"
+    ));
+}
+
 /// Runs in a thread of its own, above the network's.
 #[embassy_executor::task]
 pub async fn door(parts: Parts, button: GPIO26<'static>, install: Install, settings: Settings) {
@@ -190,6 +233,9 @@ pub async fn door(parts: Parts, button: GPIO26<'static>, install: Install, setti
     log(format!("{}  the failsafe timer puts the driver to sleep", if works { "ok  " } else { "FAIL" }));
     if !works {
         return; // never a move without it
+    }
+    if cfg!(feature = "motor") && option_env!("RESISTOR").is_some() {
+        try_with_resistor(&mut motor);
     }
     let kept = keep::load();
     log(format!("      kept over the last restart: {kept:?}"));

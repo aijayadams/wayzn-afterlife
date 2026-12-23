@@ -32,7 +32,7 @@ use esp_hal::{
 };
 use static_cell::StaticCell;
 
-const FAILSAFE_MS: u64 = 400;
+pub const FAILSAFE_MS: u64 = 400;
 const BITS: u8 = 10;
 
 static FAILSAFE: Mutex<RefCell<Option<OneShotTimer<'static, Blocking>>>> = Mutex::new(RefCell::new(None));
