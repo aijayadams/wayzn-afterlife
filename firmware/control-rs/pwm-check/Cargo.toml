@@ -11,6 +11,11 @@ description = "Checks a Board swap board from Rust, with the motor driver asleep
 name = "pwm-check"
 path = "src/main.rs"
 
+# All of the PWM peripheral, on a board without encoder.
+[[bin]]
+name = "ledc-check"
+path = "src/ledc.rs"
+
 # Everything else that needs no motor.
 [[bin]]
 name = "board-check"
@@ -28,6 +33,8 @@ nb = "1"
 [features]
 # Also drive a resistor in place of the motor.
 load = []
+# ledc-check with the fastest CPU clock.
+fast = []
 # Only hang, to check the way back.
 hang = []
 
