@@ -1,4 +1,5 @@
-//! Receives an update as the C++ firmware does (ArduinoOTA's protocol, sent by `espota.py`).
+//! Receives an update: encrypted, over the console's connection (`tools/door.py update`), or, on a door whose key still
+//! works in plain, as the C++ firmware does (ArduinoOTA's protocol, sent by `espota.py`).
 //!
 //! It goes into the program slot that isn't running, and overwrites what was there. So only a program that has confirmed
 //! itself may receive one: otherwise a broken update could leave nothing to start. The new program has to confirm
@@ -24,7 +25,7 @@ use esp_hal::{flash::Flash, rng::Rng};
 use md5::{Digest, Md5};
 
 use crate::{
-    report,
+    claim, report,
     shared::{self, net, shared},
     storage::{self, PART},
 };
@@ -174,6 +175,77 @@ fn read_back(at: u32, size: usize) -> Option<String> {
     Some(hex(&md5.finalize()))
 }
 
+/// A program on its way into the spare slot. Nothing moves until this is gone, or the board restarts.
+pub struct Incoming {
+    at: u32,
+    size: usize,
+    done: usize,
+    sector: vec::Vec<u8>,
+    start: Instant,
+}
+
+impl Drop for Incoming {
+    fn drop(&mut self) {
+        net::UPDATING.store(false, Relaxed);
+    }
+}
+
+impl Incoming {
+    pub async fn begin(size: usize) -> Result<Self, Failed> {
+        if !confirmed() {
+            return Err("the running firmware is still on trial");
+        }
+        if net::UPDATING.load(Relaxed) {
+            return Err("another update is coming in");
+        }
+        let (at, room) = report::with_flash(spare).ok_or("no spare flash")?;
+        if size == 0 || size > room {
+            return Err("too big");
+        }
+        if !hold_still().await {
+            return Err("the door is moving");
+        }
+        Ok(Self { at, size, done: 0, sector: vec::Vec::with_capacity(SECTOR), start: Instant::now() })
+    }
+
+    /// How much is still to come.
+    pub fn left(&self) -> usize {
+        self.size - self.done - self.sector.len()
+    }
+
+    pub fn take(&mut self, mut bytes: &[u8]) -> Result<(), Failed> {
+        if bytes.len() > self.left() {
+            return Err("more came than was said");
+        }
+        while !bytes.is_empty() {
+            let (now, later) = bytes.split_at(bytes.len().min(SECTOR - self.sector.len()));
+            self.sector.extend_from_slice(now);
+            bytes = later;
+            if self.sector.len() == SECTOR || self.left() == 0 {
+                if !write_sector(self.at + self.done as u32, &self.sector) {
+                    return Err("flash can't be written");
+                }
+                self.done += self.sector.len();
+                self.sector.clear();
+            }
+        }
+        Ok(())
+    }
+
+    /// The next start is with the new program, if flash holds what was sent.
+    pub fn finish(&self, md5: &str) -> Result<(), Failed> {
+        let ms = self.start.elapsed().as_millis();
+        if self.left() > 0 || !read_back(self.at, self.size).is_some_and(|is| is == md5) {
+            return Err("what is in flash is not what was sent");
+        }
+        if !switch() {
+            return Err("the other slot can't be selected");
+        }
+        shared::log(format!("update: {} bytes in {ms} ms, {} kB/s", self.size, self.size as u64 / ms.max(1)));
+        Ok(())
+    }
+}
+
 async fn send(socket: &mut TcpSocket<'_>, mut bytes: &[u8]) -> Result<(), Failed> {
     while !bytes.is_empty() {
         bytes = &bytes[socket.write(bytes).await.map_err(|_| "the connection broke")?..];
@@ -189,13 +261,7 @@ async fn receive(stack: Stack<'static>, password: &str) -> Result<usize, Failed>
     udp.bind(PORT).map_err(|_| "the port is taken")?;
     let invite = invited(&udp, password).await?;
 
-    let (start_at, room) = report::with_flash(spare).ok_or("no spare flash")?;
-    if invite.size == 0 || invite.size > room {
-        return Err("too big");
-    }
-    if !hold_still().await {
-        return Err("the door is moving");
-    }
+    let mut incoming = Incoming::begin(invite.size).await?;
     let (mut rx, mut tx) = (vec![0; 4 * 1460], [0; 256]);
     let mut tcp = TcpSocket::new(stack, &mut rx, &mut tx);
     tcp.set_timeout(Some(Duration::from_secs(15)));
@@ -205,48 +271,33 @@ async fn receive(stack: Stack<'static>, password: &str) -> Result<usize, Failed>
         .map_err(|_| "the sender doesn't answer")?
         .map_err(|_| "the sender refuses")?;
 
-    let start = Instant::now();
-    let mut sector = vec![0; SECTOR];
-    let (mut done, mut filled) = (0, 0);
-    while done + filled < invite.size {
-        let most = SECTOR.min(invite.size - done);
-        let Ok(n) = tcp.read(&mut sector[filled..most]).await else {
-            let waiting = tcp.send_queue();
-            shared::log(format!(
-                "update: {} of {} bytes came; {waiting} of ours not confirmed",
-                done + filled,
-                invite.size
-            ));
+    let mut part = vec![0; 1024];
+    while incoming.left() > 0 {
+        let Ok(n) = tcp.read(&mut part).await else {
+            let (came, waiting) = (invite.size - incoming.left(), tcp.send_queue());
+            shared::log(format!("update: {came} of {} bytes came; {waiting} of ours not confirmed", invite.size));
             return Err("the connection broke");
         };
         if n == 0 {
             return Err("the sender stopped early");
         }
-        filled += n;
-        if filled == most {
-            if !write_sector(start_at + done as u32, &sector[..filled]) {
-                return Err("flash can't be written");
-            }
-            (done, filled) = (done + filled, 0);
-        }
+        incoming.take(&part[..n])?;
         // The sender waits for an answer after every 1024 bytes.
         send(&mut tcp, format!("{n}").as_bytes()).await?;
     }
-    let ms = start.elapsed().as_millis();
-    let good = read_back(start_at, invite.size).is_some_and(|md5| md5 == invite.md5);
-    let good = good && switch();
-    send(&mut tcp, if good { b"OK" } else { b"MD5 Check Failed" }).await?;
+    let result = incoming.finish(&invite.md5);
+    send(&mut tcp, if result.is_ok() { b"OK" } else { b"MD5 Check Failed" }).await?;
     tcp.close();
     let _ = with_timeout(Duration::from_secs(1), tcp.flush()).await;
-    shared::log(format!("update: {} bytes in {ms} ms, {} kB/s", invite.size, invite.size as u64 / ms.max(1)));
-    if good { Ok(invite.size) } else { Err("what is in flash is not what was sent") }
+    result.map(|()| invite.size)
 }
 
-/// No updates until the door is claimed: never one without a password.
+/// The way in plain. No updates until the door is claimed: never one without a password.
 #[embassy_executor::task]
 pub async fn updates(stack: Stack<'static>) {
     loop {
-        let Some(password) = storage::get::<String>("setup", "tmd5").filter(|_| net::CLAIMED.load(Relaxed)) else {
+        let plain = net::CLAIMED.load(Relaxed) && !claim::only_encrypted();
+        let Some(password) = storage::get::<String>("setup", "tmd5").filter(|_| plain) else {
             shared::NEW_KEY.wait().await;
             continue;
         };
@@ -259,7 +310,6 @@ pub async fn updates(stack: Stack<'static>) {
             Either::First(Err(why)) => shared::log(format!("update: {why}")),
             Either::Second(()) => {}
         }
-        net::UPDATING.store(false, Relaxed);
         Timer::after_millis(200).await;
     }
 }

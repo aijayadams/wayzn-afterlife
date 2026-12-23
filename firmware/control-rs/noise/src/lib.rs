@@ -25,15 +25,17 @@ pub enum Kind {
     Setup,
     /// The door gives out its key.
     Claim,
-    /// Everything else. The SHA-256 of the door's key, which is all the door has of it.
+    /// Requests to the door. The SHA-256 of the door's key, which is all the door has of it.
     Key([u8; 32]),
+    /// One long connection: the console, the log, updates.
+    Line([u8; 32]),
 }
 
 impl Kind {
     const fn pattern(self) -> &'static str {
         match self {
             Kind::Setup | Kind::Claim => "Noise_NN_25519_ChaChaPoly_SHA256",
-            Kind::Key(_) => "Noise_NNpsk0_25519_ChaChaPoly_SHA256",
+            Kind::Key(_) | Kind::Line(_) => "Noise_NNpsk0_25519_ChaChaPoly_SHA256",
         }
     }
 
@@ -43,6 +45,7 @@ impl Kind {
             Kind::Setup => b"wayzn door setup 1",
             Kind::Claim => b"wayzn door claim 1",
             Kind::Key(_) => b"wayzn door key 1",
+            Kind::Line(_) => b"wayzn door line 1",
         }
     }
 }
@@ -88,7 +91,7 @@ fn builder(seed: Seed, kind: &Kind) -> Option<Builder<'_>> {
     let to = Builder::with_resolver(kind.pattern().parse().ok()?, Box::new(Resolver(seed)));
     let to = to.prologue(kind.prologue()).ok()?;
     match kind {
-        Kind::Key(key) => to.psk(0, key).ok(),
+        Kind::Key(key) | Kind::Line(key) => to.psk(0, key).ok(),
         _ => Some(to),
     }
 }

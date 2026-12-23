@@ -55,6 +55,12 @@ pub fn hello(kind: Kind, body: &str) -> Option<String> {
     Some(format!("{id:08x}{}", key::hex(&answer)))
 }
 
+/// For a connection of its own: what it is encrypted with, and the door's answer.
+pub fn line(key: [u8; 32], hello: &str) -> Option<(Talk, String)> {
+    let (talk, answer) = door_noise::answer(random()?, Kind::Line(key), &unhex(hello)?)?;
+    Some((talk, key::hex(&answer)))
+}
+
 /// What came in one, and the conversation to answer in: nothing else can use it meanwhile. What can't be
 /// opened changes nothing: anybody could have sent it.
 pub fn open(body: &str) -> Option<(Conversation, Vec<u8>)> {

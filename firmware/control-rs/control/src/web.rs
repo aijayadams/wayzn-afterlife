@@ -116,8 +116,8 @@ fn from_the_page(request: &Request<'_>, body: &str) -> Response {
 }
 
 /// A new network with the door's key, from the home network.
-fn with_the_key(request: &Request<'_>, body: &str) -> Response {
-    if request.path != "/setup/wifi" || !claim::right(request.key) {
+fn with_the_key(request: &Request<'_>, body: &str, right: bool) -> Response {
+    if request.path != "/setup/wifi" || !right {
         return text(403, "only on the setup network");
     }
     let Some((name, password)) = chosen(body) else { return text(400, "network name or password not valid") };
@@ -129,8 +129,8 @@ fn with_the_key(request: &Request<'_>, body: &str) -> Response {
     page
 }
 
-fn give_key() -> Response {
-    match claim::claim() {
+fn give_key(key: Result<String, &str>) -> Response {
+    match key {
         Ok(key) => Response::json(200, format!("{{\"ok\":true,\"token\":\"{key}\"}}")),
         Err(why) => Response::refused(403, why),
     }
@@ -141,23 +141,31 @@ fn give_key() -> Response {
 async fn encrypted(asker: usize, request: &Request<'_>, body: &str) -> Response {
     let kind = match request.path {
         "/noise/claim" => Kind::Claim,
-        "/noise/key" => match claim::secret() {
-            Some(key) => Kind::Key(key),
-            None => return not_in("not claimed"),
-        },
+        "/noise/key" => {
+            let Some(key) = claim::secret() else { return not_in("not claimed") };
+            // Or with the key that is to replace it.
+            let keys = [Some(key), claim::next()];
+            let answer = keys.into_iter().flatten().find_map(|key| talks::hello(Kind::Key(key), body));
+            return answer.map_or_else(|| not_in("unauthorized"), |a| text(200, &a));
+        }
         "/noise/talk" => {
             // Whoever sent it starts anew.
             let Some((mut c, sent)) = talks::open(body) else { return Response::refused(410, "start again") };
             let sent = String::from_utf8_lossy(&sent);
             let r = match (c.kind, inner(&sent)) {
                 (_, None) => Response::refused(400, "not a request"),
-                (Kind::Claim, Some((r, _))) if (r.method, r.path) == ("POST", "/api/claim") => give_key(),
-                (Kind::Key(_), Some((r, body))) => api(asker, &r, body, true).await,
+                (Kind::Claim, Some((r, _))) if (r.method, r.path) == ("POST", "/api/claim") => give_key(claim::claim()),
+                (Kind::Key(key), Some((r, body))) => match claim::used(&key) {
+                    Err(why) => Response::refused(409, why),
+                    Ok(()) if (r.method, r.path) == ("POST", "/api/key") => give_key(claim::replace()),
+                    Ok(()) if r.path == "/setup/wifi" => with_the_key(&r, body, true),
+                    Ok(()) => api(asker, &r, body, true).await,
+                },
                 _ => Response::refused(401, "not in this conversation"),
             };
             let reply = c.seal(format!("{}\n{}", r.code, r.body).as_bytes());
             // A key given out meanwhile has ended the others, and ends this one.
-            if matches!(c.kind, Kind::Key(key) if claim::secret() == Some(key)) {
+            if matches!(c.kind, Kind::Key(key) if [claim::secret(), claim::next()].contains(&Some(key))) {
                 c.go_on();
             }
             return text(200, &reply);
@@ -188,14 +196,20 @@ async fn respond(asker: usize, request: &Request<'_>, body: &str) -> Response {
         ("POST", path) if on_the_setup_network(asker) && path.starts_with("/setup/") => {
             return from_the_page(request, body);
         }
-        ("POST", "/setup/scan" | "/setup/wifi") => return with_the_key(request, body),
+        ("POST", "/setup/scan" | "/setup/wifi") => return with_the_key(request, body, claim::right(request.key)),
         (_, path) if on_the_setup_network(asker) && !path.starts_with("/api/") => {
             // Every address leads to the setup page: that is how phones find it.
             let location = Some(format!("http://{}/", Ipv4Address::from(ADDRESS)));
             return Response { code: 302, location, ..Response::page("") };
         }
-        ("POST", "/api/claim") => return give_key(),
+        ("POST", "/api/claim") => {
+            shared::log("setup: somebody asked for the key without encryption: refused".into());
+            return Response::refused(403, "only encrypted: update what you claim the door with");
+        }
         ("POST", path) if path.starts_with("/noise/") => return encrypted(asker, request, body).await,
+        (_, path) if path.starts_with("/api/") && claim::only_encrypted() && net::CLAIMED.load(Relaxed) => {
+            return not_in("this door only takes encrypted requests");
+        }
         _ => {}
     }
     api(asker, request, body, claim::right(request.key)).await

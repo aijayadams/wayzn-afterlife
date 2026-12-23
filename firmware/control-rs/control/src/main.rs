@@ -224,7 +224,9 @@ fn start_network(spawner: Spawner, wifi: esp_hal::peripherals::WIFI<'static>) ->
         let on = if asker < shared::HOME_ASKERS { stack } else { own };
         spawner.spawn(web::web(on, asker).map_err(|_| "no room for a web task")?);
     }
-    spawner.spawn(console::console(stack).map_err(|_| "no room for the console")?);
+    for n in 0..shared::CONSOLES {
+        spawner.spawn(console::console(stack, n).map_err(|_| "no room for the console")?);
+    }
     spawner.spawn(mdns::mdns(stack).map_err(|_| "no room for mDNS")?);
     spawner.spawn(clock::clock(stack).map_err(|_| "no room for the clock")?);
     spawner.spawn(syslog::syslog(stack).map_err(|_| "no room for the log")?);

@@ -198,9 +198,13 @@ pub fn save_learned(learned: &Learned) -> bool {
     put::<&[u8], Vec<u8>>(DOOR, "learned", &learned.to_bytes())
 }
 
+///
+/// `enc` = the key was given out encrypted, so it is never taken in plain. Before the key: the old one then only works
+/// encrypted should the power go in between.
 pub fn save_key(sha: &[u8; 32], md5: &str) -> bool {
+    let encrypted = put::<bool, bool>("setup", "enc", true);
     // The update password first: a key that opens the API but not updates would be worse than the old one.
-    put::<&str, String>("setup", "tmd5", md5) && put::<&[u8], Vec<u8>>("setup", "tsha", sha)
+    encrypted && put::<&str, String>("setup", "tmd5", md5) && put::<&[u8], Vec<u8>>("setup", "tsha", sha)
 }
 
 /// A new network: not known to work yet.
@@ -228,7 +232,7 @@ pub fn forget_setup() -> bool {
         }) == Some(true)
     };
     // All of them, even if one fails.
-    ["ssid", "psk", "wok", "tsha", "tmd5", "log"].map(gone) == [true; 6]
+    ["ssid", "psk", "wok", "tsha", "tmd5", "enc", "log"].map(gone) == [true; 7]
 }
 
 /// Every value there is, as text, except the ones named.
