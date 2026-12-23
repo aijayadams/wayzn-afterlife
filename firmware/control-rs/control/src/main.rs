@@ -34,6 +34,7 @@ mod setup;
 mod shared;
 mod storage;
 mod syslog;
+mod talks;
 mod update;
 mod web;
 

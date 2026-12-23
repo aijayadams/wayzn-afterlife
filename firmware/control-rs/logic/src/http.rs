@@ -30,6 +30,13 @@ pub fn parse(head: &str) -> Option<(Request<'_>, usize)> {
     Some((request, length))
 }
 
+/// A request that came encrypted: `POST /api/open`, and what belongs to it after a line break.
+pub fn inner(text: &str) -> Option<(Request<'_>, &str)> {
+    let (first, body) = text.split_once('\n').unwrap_or((text, ""));
+    let (method, path) = first.split_once(' ')?;
+    Some((Request { method, path, key: None }, body))
+}
+
 /// For inside a JSON string.
 pub fn escaped(s: &str) -> String {
     let mut o = String::new();
@@ -102,6 +109,14 @@ mod tests {
         for bad in ["", "GET", "GET / HTTP/1.1\r\nContent-Length: -1", "GET / HTTP/1.1\r\nContent-Length: 1e3"] {
             assert_eq!(parse(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn an_encrypted_request() {
+        let request = |method, path| Request { method, path, key: None };
+        assert_eq!(inner("GET /api/status"), Some((request("GET", "/api/status"), "")));
+        assert_eq!(inner("POST /api/auto\n{\n}"), Some((request("POST", "/api/auto"), "{\n}")));
+        assert_eq!((inner(""), inner("GET\n/ x")), (None, None));
     }
 
     /// Each of docs/API.md's requests, and that none works without the key.

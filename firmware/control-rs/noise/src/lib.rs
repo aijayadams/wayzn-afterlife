@@ -1,7 +1,9 @@
-//! Encryption for a door that has no key yet: Noise's NN pattern. Both sides make a secret for this one conversation, so
-//! somebody who only listens learns nothing. Neither knows who the other is: somebody in between isn't noticed.
+//! What goes between a door and a phone, a browser or Home Assistant, encrypted with [Noise](https://noiseprotocol.org).
+//! Both sides make a secret for one conversation, so somebody who only listens learns nothing, not even with the door's
+//! key later on. With the key ([`Kind::Key`]) both also prove that they have it, without sending it. A door without a
+//! key knows nobody yet: somebody in between isn't noticed then.
 //!
-//! The door's firmware and the module in its setup page (`setup-page`) are both built from this.
+//! The door's firmware and the module for browsers (`setup-page`) are both built from this.
 
 #![no_std]
 
@@ -16,13 +18,38 @@ use snow::{
     types::{Cipher, Dh, Hash, Random},
 };
 
-const PATTERN: &str = "Noise_NN_25519_ChaChaPoly_SHA256";
-/// Both sides have to mean the same thing.
-const PROLOGUE: &[u8] = b"wayzn door setup 1";
+/// What a conversation is for. A message of one kind means nothing in another.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    /// The home network's password, on the door's own network.
+    Setup,
+    /// The door gives out its key.
+    Claim,
+    /// Everything else. The SHA-256 of the door's key, which is all the door has of it.
+    Key([u8; 32]),
+}
 
-/// The phone's first message, and the door's answer.
-pub const HELLO: usize = 32;
-pub const ANSWER: usize = 48;
+impl Kind {
+    const fn pattern(self) -> &'static str {
+        match self {
+            Kind::Setup | Kind::Claim => "Noise_NN_25519_ChaChaPoly_SHA256",
+            Kind::Key(_) => "Noise_NNpsk0_25519_ChaChaPoly_SHA256",
+        }
+    }
+
+    /// Both sides have to mean the same thing.
+    const fn prologue(self) -> &'static [u8] {
+        match self {
+            Kind::Setup => b"wayzn door setup 1",
+            Kind::Claim => b"wayzn door claim 1",
+            Kind::Key(_) => b"wayzn door key 1",
+        }
+    }
+}
+
+/// The longest first message, and the door's answer.
+const HELLO_MAX: usize = 48;
+const ANSWER: usize = 48;
 /// How much longer a message gets.
 pub const SEAL: usize = 16;
 
@@ -57,18 +84,25 @@ impl CryptoResolver for Resolver {
     }
 }
 
-fn builder(seed: Seed) -> Option<Builder<'static>> {
-    Builder::with_resolver(PATTERN.parse().ok()?, Box::new(Resolver(seed))).prologue(PROLOGUE).ok()
+fn builder(seed: Seed, kind: &Kind) -> Option<Builder<'_>> {
+    let to = Builder::with_resolver(kind.pattern().parse().ok()?, Box::new(Resolver(seed)));
+    let to = to.prologue(kind.prologue()).ok()?;
+    match kind {
+        Kind::Key(key) => to.psk(0, key).ok(),
+        _ => Some(to),
+    }
 }
 
-/// The phone, waiting for the door's answer.
+/// The one who calls, waiting for the door's answer.
 pub struct Phone(HandshakeState);
 
 impl Phone {
-    pub fn start(seed: Seed) -> Option<(Self, [u8; HELLO])> {
-        let mut state = builder(seed)?.build_initiator().ok()?;
-        let mut hello = [0; HELLO];
-        (state.write_message(&[], &mut hello).ok()? == HELLO).then_some((Self(state), hello))
+    pub fn start(seed: Seed, kind: Kind) -> Option<(Self, Vec<u8>)> {
+        let mut state = builder(seed, &kind)?.build_initiator().ok()?;
+        let mut hello = vec![0; HELLO_MAX];
+        let n = state.write_message(&[], &mut hello).ok()?;
+        hello.truncate(n);
+        Some((Self(state), hello))
     }
 
     pub fn finish(mut self, answer: &[u8]) -> Option<Talk> {
@@ -77,14 +111,14 @@ impl Phone {
     }
 }
 
-/// The door's answer to a phone's first message.
-pub fn answer(seed: Seed, hello: &[u8]) -> Option<(Talk, [u8; ANSWER])> {
-    let mut state = builder(seed)?.build_responder().ok()?;
+/// The door's answer to a first message. `None` = broken, of another kind, or from somebody with another key.
+pub fn answer(seed: Seed, kind: Kind, hello: &[u8]) -> Option<(Talk, Vec<u8>)> {
+    let mut state = builder(seed, &kind)?.build_responder().ok()?;
     state.read_message(hello, &mut []).ok()?;
-    let mut answer = [0; ANSWER];
+    let mut answer = vec![0; ANSWER];
     let n = state.write_message(&[], &mut answer).ok()?;
-    let talk = state.into_transport_mode().ok()?;
-    (n == ANSWER).then_some((Talk(talk), answer))
+    answer.truncate(n);
+    Some((Talk(state.into_transport_mode().ok()?), answer))
 }
 
 /// Both sides have the same secret now. Each message can be opened once, and only in order.
@@ -110,26 +144,30 @@ impl Talk {
 mod tests {
     use super::*;
 
-    fn pair() -> (Talk, Talk) {
-        let (phone, hello) = Phone::start([1; 32]).unwrap();
-        let (door, answer) = answer([2; 32], &hello).unwrap();
+    const KINDS: [Kind; 3] = [Kind::Setup, Kind::Claim, Kind::Key([9; 32])];
+
+    fn pair(kind: Kind) -> (Talk, Talk) {
+        let (phone, hello) = Phone::start([1; 32], kind).unwrap();
+        let (door, answer) = answer([2; 32], kind, &hello).unwrap();
         (phone.finish(&answer).unwrap(), door)
     }
 
     #[test]
     fn both_ways() {
-        let (mut phone, mut door) = pair();
-        let sealed = phone.seal(b"a name\0a password").unwrap();
-        assert!(!sealed.windows(4).any(|w| w == b"pass"));
-        assert_eq!(door.open(&sealed).unwrap(), b"a name\0a password");
-        let back = door.seal(b"ok").unwrap();
-        assert_eq!(phone.open(&back).unwrap(), b"ok");
-        assert_eq!(door.open(&phone.seal(b"").unwrap()).unwrap(), b"");
+        for kind in KINDS {
+            let (mut phone, mut door) = pair(kind);
+            let sealed = phone.seal(b"a name\0a password").unwrap();
+            assert!(!sealed.windows(4).any(|w| w == b"pass"));
+            assert_eq!(door.open(&sealed).unwrap(), b"a name\0a password");
+            let back = door.seal(b"ok").unwrap();
+            assert_eq!(phone.open(&back).unwrap(), b"ok");
+            assert_eq!(door.open(&phone.seal(b"").unwrap()).unwrap(), b"");
+        }
     }
 
     #[test]
     fn changed_repeated_or_somebody_elses() {
-        let (mut phone, mut door) = pair();
+        let (mut phone, mut door) = pair(Kind::Setup);
         let sealed = phone.seal(b"text").unwrap();
         for i in 0..sealed.len() {
             let mut other = sealed.clone();
@@ -139,26 +177,51 @@ mod tests {
         assert!(door.open(&sealed[..sealed.len() - 1]).is_none() && door.open(&[]).is_none());
         assert!(door.open(&sealed).is_some());
         assert!(door.open(&sealed).is_none(), "the same again");
-        let (_, hello) = Phone::start([3; 32]).unwrap();
-        let (mut other, _) = answer([4; 32], &hello).unwrap();
+        let (_, hello) = Phone::start([3; 32], Kind::Setup).unwrap();
+        let (mut other, _) = answer([4; 32], Kind::Setup, &hello).unwrap();
         assert!(other.open(&sealed).is_none());
     }
 
     #[test]
     fn broken_beginnings() {
-        assert!(answer([2; 32], &[]).is_none() && answer([2; 32], &[7; 31]).is_none());
-        let (phone, hello) = Phone::start([1; 32]).unwrap();
-        let (_, mut a) = answer([2; 32], &hello).unwrap();
-        a[40] ^= 1;
-        assert!(phone.finish(&a).is_none());
-        let (phone, _) = Phone::start([1; 32]).unwrap();
-        assert!(phone.finish(&a[..20]).is_none());
+        for kind in KINDS {
+            assert!(answer([2; 32], kind, &[]).is_none() && answer([2; 32], kind, &[7; 31]).is_none());
+            let (phone, hello) = Phone::start([1; 32], kind).unwrap();
+            let (_, mut a) = answer([2; 32], kind, &hello).unwrap();
+            a[40] ^= 1;
+            assert!(phone.finish(&a).is_none());
+            let (phone, _) = Phone::start([1; 32], kind).unwrap();
+            assert!(phone.finish(&a[..20]).is_none());
+        }
+    }
+
+    /// The door hears it in the first message already.
+    #[test]
+    fn another_key() {
+        let hello = Phone::start([1; 32], Kind::Key([8; 32])).unwrap().1;
+        assert!(answer([2; 32], Kind::Key([9; 32]), &hello).is_none());
+        // And the other way round: a door that hasn't the key can't answer.
+        let (phone, _) = Phone::start([1; 32], Kind::Key([8; 32])).unwrap();
+        let hello = Phone::start([1; 32], Kind::Key([9; 32])).unwrap().1;
+        assert!(phone.finish(&answer([2; 32], Kind::Key([9; 32]), &hello).unwrap().1).is_none());
+    }
+
+    #[test]
+    fn one_kind_for_another() {
+        for (i, a) in KINDS.into_iter().enumerate() {
+            for (j, b) in KINDS.into_iter().enumerate().filter(|(j, _)| *j != i) {
+                let (phone, hello) = Phone::start([1; 32], a).unwrap();
+                let through = answer([2; 32], b, &hello).and_then(|(_, answer)| phone.finish(&answer));
+                assert!(through.is_none(), "{i} as {j}");
+            }
+        }
     }
 
     /// Its public key as Node's `crypto` (OpenSSL) works it out.
     #[test]
     fn the_first_message_is_the_public_key() {
-        let hello = Phone::start(core::array::from_fn(|i| i as u8 + 1)).unwrap().1;
+        let hello = Phone::start(core::array::from_fn(|i| i as u8 + 1), Kind::Setup).unwrap().1;
+        assert_eq!(hello.len(), 32);
         assert_eq!(hello[..8], [0x07, 0xa3, 0x7c, 0xbc, 0x14, 0x20, 0x93, 0xc8]);
         assert_eq!(hello[24..], [0x0b, 0xdf, 0xc0, 0xb2, 0xb8, 0x6d, 0x1c, 0x7c]);
     }

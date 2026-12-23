@@ -26,7 +26,7 @@ fn host(name: &str, address: [u8; 4]) -> Host {
         name: name.into(),
         address,
         services: vec![
-            service("_wayzn._tcp", 80, vec!["model=boardswap".into(), claimed]),
+            service("_wayzn._tcp", 80, vec!["model=boardswap".into(), claimed, "noise=1".into()]),
             service("_wayzn-brain._tcp", 80, vec![]),
             service("_telnet._tcp", 23, vec![]),
         ],

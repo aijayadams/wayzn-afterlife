@@ -9,11 +9,7 @@ use core::{
 };
 
 use critical_section::Mutex;
-use door_logic::{
-    key,
-    setup::{self, ADDRESS, Leases},
-};
-use door_noise::Talk;
+use door_logic::setup::{self, ADDRESS, Leases};
 use embassy_futures::select::{Either, select};
 use embassy_net::{
     IpEndpoint, Ipv4Address, Stack,
@@ -21,7 +17,6 @@ use embassy_net::{
 };
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::{Duration, Instant, Timer, with_timeout};
-use esp_hal::rng::Trng;
 use esp_radio::wifi::{
     AuthenticationMethodConfig, Config, ConnectionError, WifiController,
     ap::AccessPointConfig,
@@ -68,45 +63,6 @@ pub fn used() {
 pub fn home() -> String {
     let (networks, failed) = page(|p| (p.networks.clone(), p.failed.clone()));
     setup::page(&networks, failed.as_deref(), HOST)
-}
-
-/// Phones that have said hello, the last ones: each can send one network.
-static TALKS: Mutex<RefCell<Vec<(u32, Talk)>>> = Mutex::new(RefCell::new(Vec::new()));
-const TALKS_MAX: usize = 4;
-
-fn random<const N: usize>() -> Option<[u8; N]> {
-    let mut bytes = [0; N];
-    Trng::try_new().ok()?.read(&mut bytes);
-    Some(bytes)
-}
-
-/// A phone's first message, and what it gets back: the number of the conversation and the door's answer.
-pub fn hello(body: &str) -> Option<String> {
-    let start = Instant::now();
-    let (talk, answer) = door_noise::answer(random()?, &setup::unhex(body)?)?;
-    let id = u32::from_be_bytes(random()?);
-    critical_section::with(|cs| {
-        let mut talks = TALKS.borrow_ref_mut(cs);
-        if talks.len() >= TALKS_MAX {
-            talks.remove(0);
-        }
-        talks.push((id, talk));
-    });
-    log(format!("setup: a phone started an encrypted conversation, {} ms", start.elapsed().as_millis()));
-    Some(format!("{id:08x}{}", key::hex(&answer)))
-}
-
-/// The network a phone sends, and the conversation to answer in. `None` = not from a phone that said hello.
-pub fn opened(body: &str) -> Option<(Talk, Option<(String, String)>)> {
-    let (id, message) = body.split_at_checked(8)?;
-    let id = u32::from_str_radix(id, 16).ok()?;
-    let mut talk = critical_section::with(|cs| {
-        let mut talks = TALKS.borrow_ref_mut(cs);
-        let at = talks.iter().position(|t| t.0 == id)?;
-        Some(talks.remove(at).1)
-    })?;
-    let text = talk.open(&setup::unhex(message)?)?;
-    Some((talk, setup::sent(&text)))
 }
 
 pub fn looking() -> String {

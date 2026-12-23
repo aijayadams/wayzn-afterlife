@@ -11,7 +11,7 @@ use md5::{Digest, Md5};
 
 use crate::{
     shared::{self, log, net, shared},
-    storage,
+    storage, talks,
 };
 
 const WINDOW_S: u32 = 120;
@@ -38,6 +38,11 @@ pub fn right(given: Option<&str>) -> bool {
     key::right(given, shared(|s| s.key))
 }
 
+/// What a conversation with the key is encrypted with, if it has one.
+pub fn secret() -> Option<[u8; 32]> {
+    shared(|s| s.key)
+}
+
 fn new_key() -> Option<String> {
     let mut bytes = [0; 32];
     Trng::try_new().ok()?.read(&mut bytes);
@@ -62,6 +67,7 @@ pub fn claim() -> Result<String, &'static str> {
     }
     UNTIL_S.store(0, Relaxed);
     load();
+    talks::end_all();
     shared::NEW_KEY.signal(());
     log(format!("setup: door claimed{}", if again { " again; the old key no longer works" } else { "" }));
     Ok(new)

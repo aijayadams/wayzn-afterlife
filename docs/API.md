@@ -6,7 +6,8 @@ and the Board swap serve the same API; [the differences](#differences-on-the-boa
 ever added.
 
 - **Address:** `wayzn-esp.local` (ESP32 Add-on) or `wayzn-control.local` (Board swap). The door announces itself as
-  `_wayzn._tcp` with `model=addon|boardswap` and `claimed=0|1`.
+  `_wayzn._tcp` with `model=addon|boardswap` and `claimed=0|1`, and with `noise=1` if it can talk
+  [encrypted](#encrypted).
 - **Key:** every request needs `Authorization: Bearer <the door key>`. Without it: `401` with
   `{"ok":false,"reason":"unauthorized"}`, or `"not claimed"` while the door has no key yet.
 
@@ -99,10 +100,34 @@ For owners: [PAIRING.md](PAIRING.md).
   `403 {"ok":false,"reason":"claimed: hold the ... button 5 s to claim it again"}`. A claim replaces the key: the old
   one gets `401` from then on. Older firmware answers `404`.
 - `GET /`: on the setup network, the Wi-Fi setup page; otherwise a small page that can claim the door.
-- `POST /setup/wifi` (form fields `ssid` or `other`, and `psk`): only on the setup network, or with the key.
+- `POST /setup/wifi` (form fields `ssid` or `other`, and `psk`): only on the setup network, or with the key. The Rust firmware
+  takes it only with the key; its setup page sends the network [encrypted](#encrypted).
 - The key is also the over-the-air update password and the console's `auth` line.
 - The door makes the key with its hardware random number generator and stores only a hash of it.
 - Until the door is claimed, it takes no updates over the air.
+
+## Encrypted
+
+The Board swap's firmware in Rust takes the same requests encrypted (it announces `noise=1`), with
+[Noise](https://noiseprotocol.org): neither the key nor anything else can be read on the way. Messages go as the bodies of
+ordinary `POST` requests, written in hexadecimal.
+
+1. **Start.** `POST /noise/key` with the first handshake message. The answer is 8 digits, the conversation's number, and then
+   the door's handshake message. Both messages carry no payload. `401` = another key, or the door has none yet.
+2. **Ask.** `POST /noise/talk` with the number and then the encrypted request: `POST /api/settings`, a line break, and the
+   body. The answer, encrypted, is the code, a line break, and the body, as in the tables above.
+3. One request at a time: each message counts. `410` = the door doesn't know the conversation any more (it restarted, or a
+   message got lost): start again. It keeps the last 10.
+
+| Start with | Noise protocol | Prologue | For |
+|---|---|---|---|
+| `/noise/key` | `Noise_NNpsk0_25519_ChaChaPoly_SHA256`, the pre-shared key is the SHA-256 of the door key's text | `wayzn door key 1` | Everything under `/api/` |
+| `/noise/claim` | `Noise_NN_25519_ChaChaPoly_SHA256` | `wayzn door claim 1` | Only `POST /api/claim` |
+| `/setup/hello`, on the setup network | `Noise_NN_25519_ChaChaPoly_SHA256` | `wayzn door setup 1` | The setup page: `/setup/join` takes the network's name, a zero byte, and the password |
+
+- With the key, both sides prove that they have it. Without one (claiming and setup) nobody can listen in, but somebody
+  who sits between the two and pretends to each to be the other isn't noticed.
+- A key has to be long and random, as the door makes them: a short one could be guessed from a recorded handshake.
 
 ## Matter pairing (Board swap)
 

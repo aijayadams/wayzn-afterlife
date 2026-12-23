@@ -8,9 +8,10 @@ extern crate alloc;
 use alloc::vec::Vec;
 use core::cell::UnsafeCell;
 
-use door_noise::{Phone, Seed, Talk};
+use door_noise::{Kind, Phone, Seed, Talk};
 
-const SIZE: usize = 1024;
+/// The door's status is the longest it has to take.
+const SIZE: usize = 4096;
 
 /// A page has one thread.
 struct Page<T>(UnsafeCell<T>);
@@ -47,14 +48,31 @@ pub extern "C" fn buffer() -> *mut u8 {
     BUFFER.0.get().cast()
 }
 
-/// 32 random bytes in, the first message for the door out.
+fn begin(kind: Kind) -> i32 {
+    let Ok(seed) = Seed::try_from(given(32)) else { return -1 };
+    get(&BUFFER)[..64].fill(0);
+    let Some((phone, hello)) = Phone::start(seed, kind) else { return -1 };
+    *get(&PHONE) = Some(phone);
+    give(Some(hello))
+}
+
+/// 32 random bytes in, the first message for the door out: to give it a network.
 #[unsafe(no_mangle)]
 pub extern "C" fn start() -> i32 {
-    let Ok(seed) = Seed::try_from(given(32)) else { return -1 };
-    get(&BUFFER)[..32].fill(0);
-    let Some((phone, hello)) = Phone::start(seed) else { return -1 };
-    *get(&PHONE) = Some(phone);
-    give(Some(hello.into()))
+    begin(Kind::Setup)
+}
+
+/// To get its key.
+#[unsafe(no_mangle)]
+pub extern "C" fn start_claim() -> i32 {
+    begin(Kind::Claim)
+}
+
+/// With its key: after the random bytes, the key's SHA-256.
+#[unsafe(no_mangle)]
+pub extern "C" fn start_key() -> i32 {
+    let Ok(key) = given(64)[32..].try_into() else { return -1 };
+    begin(Kind::Key(key))
 }
 
 /// The door's answer in: 0 = encrypted from now on.

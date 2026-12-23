@@ -6,15 +6,16 @@ use core::{cell::RefCell, sync::atomic::Ordering::Relaxed};
 use crate::{
     claim, setup,
     shared::{self, count, net, now_ms, shared},
+    talks,
 };
 use critical_section::Mutex;
 use door_logic::{
     board::Command,
-    http::{Request, Wanted, escaped, parse, refusal, wanted},
-    key,
+    http::{Request, Wanted, escaped, inner, parse, refusal, wanted},
     setup::{ADDRESS, PAGE_END, chosen, joining},
     status::About,
 };
+use door_noise::Kind;
 use embassy_net::{
     Ipv4Address, Stack,
     tcp::{State, TcpSocket},
@@ -24,6 +25,8 @@ use embassy_time::{Duration, Instant, Timer, with_timeout};
 const HEAD_MAX: usize = 2048;
 /// The longest body it takes, as in the C++ firmware.
 const BODY_MAX: usize = 399;
+/// The same encrypted, as text.
+const SEALED_MAX: usize = 1000;
 
 const JSON: &str = "application/json";
 const HOME: &str = include_str!("home.html");
@@ -82,14 +85,15 @@ fn from_the_page(request: &Request<'_>, body: &str) -> Response {
             setup::ASK.signal(setup::Ask::Look);
             Response::page(setup::looking())
         }
-        "/setup/hello" => match setup::hello(body) {
+        "/setup/hello" => match talks::hello(Kind::Setup, body) {
             Some(answer) => text(200, &answer),
             None => text(400, "The encryption failed. Reload the page and try again."),
         },
         "/setup/join" => {
-            let Some((mut talk, network)) = setup::opened(body) else {
+            let Some((mut talk, sent)) = talks::open(body).filter(|(c, _)| c.kind == Kind::Setup) else {
                 return text(400, "The encryption failed. Reload the page and try again.");
             };
+            let network = door_logic::setup::sent(&sent);
             let reply = match &network {
                 None => "This network name or password can't be right: a password has 8 to 63 characters.",
                 Some(_) if moving() => "The door is moving: try again.",
@@ -99,7 +103,7 @@ fn from_the_page(request: &Request<'_>, body: &str) -> Response {
                 shared::log("setup: a network came encrypted".into());
                 setup::ASK.signal(setup::Ask::Join(name, password));
             }
-            text(200, &talk.seal(reply.as_bytes()).map(|b| key::hex(&b)).unwrap_or_default())
+            text(200, &talk.seal(reply.as_bytes()))
         }
         // How the page gets on in this phone.
         "/setup/says" => {
@@ -125,6 +129,47 @@ fn with_the_key(request: &Request<'_>, body: &str) -> Response {
     page
 }
 
+fn give_key() -> Response {
+    match claim::claim() {
+        Ok(key) => Response::json(200, format!("{{\"ok\":true,\"token\":\"{key}\"}}")),
+        Err(why) => Response::refused(403, why),
+    }
+}
+
+/// Encrypted conversations: `claim` and `key` start one, `talk` goes on. Inside is a request as without encryption, and
+/// back comes the code, a line break, and the answer.
+async fn encrypted(asker: usize, request: &Request<'_>, body: &str) -> Response {
+    let kind = match request.path {
+        "/noise/claim" => Kind::Claim,
+        "/noise/key" => match claim::secret() {
+            Some(key) => Kind::Key(key),
+            None => return Response::refused(401, "not claimed"),
+        },
+        "/noise/talk" => {
+            // Whoever sent it starts anew.
+            let Some((mut c, sent)) = talks::open(body) else { return Response::refused(410, "start again") };
+            let sent = String::from_utf8_lossy(&sent);
+            let r = match (c.kind, inner(&sent)) {
+                (_, None) => Response::refused(400, "not a request"),
+                (Kind::Claim, Some((r, _))) if (r.method, r.path) == ("POST", "/api/claim") => give_key(),
+                (Kind::Key(_), Some((r, body))) => api(asker, &r, body, true).await,
+                _ => Response::refused(401, "not in this conversation"),
+            };
+            let reply = c.seal(format!("{}\n{}", r.code, r.body).as_bytes());
+            // A key given out meanwhile has ended the others, and ends this one.
+            if matches!(c.kind, Kind::Key(key) if claim::secret() == Some(key)) {
+                c.go_on();
+            }
+            return text(200, &reply);
+        }
+        _ => return Response::refused(404, "not found"),
+    };
+    match talks::hello(kind, body) {
+        Some(answer) => text(200, &answer),
+        None => Response::refused(401, "unauthorized"),
+    }
+}
+
 async fn respond(asker: usize, request: &Request<'_>, body: &str) -> Response {
     match (request.method, request.path) {
         ("OPTIONS", _) => {
@@ -144,15 +189,15 @@ async fn respond(asker: usize, request: &Request<'_>, body: &str) -> Response {
             let location = Some(format!("http://{}/", Ipv4Address::from(ADDRESS)));
             return Response { code: 302, location, ..Response::page("") };
         }
-        ("POST", "/api/claim") => {
-            return match claim::claim() {
-                Ok(key) => Response::json(200, format!("{{\"ok\":true,\"token\":\"{key}\"}}")),
-                Err(why) => Response::refused(403, why),
-            };
-        }
+        ("POST", "/api/claim") => return give_key(),
+        ("POST", path) if path.starts_with("/noise/") => return encrypted(asker, request, body).await,
         _ => {}
     }
-    let right = claim::right(request.key);
+    api(asker, request, body, claim::right(request.key)).await
+}
+
+/// right: it has the door's key.
+async fn api(asker: usize, request: &Request<'_>, body: &str, right: bool) -> Response {
     let command = match wanted(request, body, right, net::CLAIMED.load(Relaxed)) {
         Err((code, why)) => return Response::refused(code, why),
         Ok(Wanted::Command(command)) => command,
@@ -201,6 +246,7 @@ async fn send(socket: &mut TcpSocket<'_>, r: &Response) -> Option<()> {
         403 => "Forbidden",
         404 => "Not Found",
         409 => "Conflict",
+        410 => "Gone",
         413 => "Payload Too Large",
         _ => "Service Unavailable",
     };
@@ -248,7 +294,7 @@ async fn exchange(asker: usize, socket: &mut TcpSocket<'_>) -> Option<()> {
     };
     let head = String::from_utf8(got[..end].into()).ok()?;
     let (request, length) = parse(&head)?;
-    let response = if length > BODY_MAX {
+    let response = if length > if request.path.starts_with("/noise/") { SEALED_MAX } else { BODY_MAX } {
         // Read and drop it, so the answer gets through.
         let mut left = length.saturating_sub(got.len() - end - 4).min(8192);
         while left > 0 {
@@ -309,10 +355,13 @@ pub async fn web(stack: Stack<'static>, asker: usize) {
     let (mut rx, mut tx) = (vec![0; 1460], vec![0; 2 * 1460]);
     loop {
         let mut socket = TcpSocket::new(stack, &mut rx, &mut tx);
-        socket.set_timeout(Some(Duration::from_secs(5)));
+        // Right after joining a network its answers can get lost for a while: whoever keeps trying then mustn't take
+        // all of these.
+        socket.set_timeout(Some(Duration::from_secs(2)));
         if socket.accept(80).await.is_err() {
             continue;
         }
+        socket.set_timeout(Some(Duration::from_secs(5)));
         let (port, before) = (socket.remote_endpoint().map(|e| e.port), socket.state());
         let start = Instant::now();
         let ok = with_timeout(Duration::from_secs(10), exchange(asker, &mut socket)).await;
