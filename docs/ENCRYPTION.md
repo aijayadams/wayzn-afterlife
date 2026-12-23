@@ -54,7 +54,7 @@ sequenceDiagram
     else the right key
         D->>D: make private b, public B
         D->>H: B, sealed with P and the shared secret of a and b
-        Note over H,D: Both work out the same two keys from P, A, B and the shared secret:<br/>one for each direction. a and b are thrown away.
+        Note over H,D: Both work out the same two keys from<br/>P, A, B and the shared secret: one for each<br/>direction. a and b are thrown away.
         H->>D: request no. 0, encrypted (ChaCha20-Poly1305)
         D->>H: answer no. 0, encrypted
         H->>D: request no. 1 ...
@@ -130,10 +130,10 @@ stateDiagram-v2
     Old --> Both: asked for a new key
     Both --> New: first use of the new key
     Both --> Old: 2 minutes without it
-    New --> [*]: every open conversation ends
 ```
 
-The door stores a key only while it is standing still, so during a move the switch waits until the door has stopped.
+The switch ends every open conversation. The door stores a key only while it is standing still, so during a move the switch
+waits until the door has stopped.
 
 ## What goes over it
 
