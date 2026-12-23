@@ -6,6 +6,7 @@ use door_logic::{
     Pixels,
     detector::{Panel, pixel_c},
     doorway::Doorway,
+    record::{Now, Recorder},
     since,
     tilt::ArmTilt,
 };
@@ -19,7 +20,8 @@ use esp_hal::{
 
 use crate::{
     keep,
-    shared::{Seen, count, now_ms, shared},
+    shared::{Seen, count, log, now_ms, shared},
+    syslog,
 };
 
 const ACCELEROMETER: u8 = 0x19;
@@ -60,9 +62,15 @@ impl Bus {
     }
 }
 
-/// reference: how the board hangs in normal use, if that is set.
+/// reference: how the board hangs in normal use, if that is set. starts: how often it has started.
 #[embassy_executor::task]
-pub async fn sensors(i2c: I2C0<'static>, sda: GPIO27<'static>, scl: GPIO24<'static>, reference: Option<[f32; 3]>) {
+pub async fn sensors(
+    i2c: I2C0<'static>,
+    sda: GPIO27<'static>,
+    scl: GPIO24<'static>,
+    reference: Option<[f32; 3]>,
+    starts: u32,
+) {
     let config = Config::default().with_frequency(Rate::from_khz(100));
     let Ok(i2c) = I2c::new(i2c, config) else { return };
     let mut bus = Bus(i2c.with_sda(sda).with_scl(scl).into_async());
@@ -72,6 +80,7 @@ pub async fn sensors(i2c: I2C0<'static>, sda: GPIO27<'static>, scl: GPIO24<'stat
     }
     let mut tilt = ArmTilt::default();
     tilt.reference = reference;
+    let mut recorder = syslog::ON.then(|| Recorder::new(starts));
     let mut set_up = false;
     let mut kept_at = now_ms();
     let mut tick = Ticker::every(Duration::from_millis(100));
@@ -85,14 +94,15 @@ pub async fn sensors(i2c: I2C0<'static>, sda: GPIO27<'static>, scl: GPIO24<'stat
         if relearn {
             doorway.relearn();
         }
-        if let Some(frame) = bus.frame().await {
+        let frame = bus.frame().await;
+        if let Some(frame) = &frame {
             count::FRAMES.fetch_add(1, Relaxed);
             let where_ = match panel {
                 Some(now) if now.p.is_some() => Panel::Known { closed: now.closed, open_frac: now.open_frac },
                 _ => Panel::Unknown,
             };
             let still = panel.is_none_or(|now| now.moving.is_none());
-            doorway.frame(&frame, now_ms(), where_, still);
+            doorway.frame(frame, now_ms(), where_, still);
         }
 
         set_up = set_up || bus.set_up_accelerometer().await.is_some();
@@ -113,6 +123,13 @@ pub async fn sensors(i2c: I2C0<'static>, sda: GPIO27<'static>, scl: GPIO24<'stat
             arm_up: (set_up && reference.is_some()).then_some(tilt.up),
         };
         shared(|s| s.seen = Some(seen));
+        if let Some(recorder) = &mut recorder {
+            let now = Now { ms: now, panel: shared(|s| s.panel), state, present: seen.present };
+            if let Some(frame) = &frame {
+                recorder.frame(frame, &now);
+            }
+            recorder.poll(&now, syslog::frame, log);
+        }
         if doorway.clear(now) && since(now, kept_at) > 5000 {
             kept_at = now;
             keep::save_background(&doorway.det.background(), &doorway.det.noise());

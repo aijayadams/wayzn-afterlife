@@ -15,8 +15,9 @@ use door_logic::{
     matter::Pairing,
     status::Status,
 };
+use embassy_net::{Stack, StaticConfigV4};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel, signal::Signal};
-use embassy_time::{Duration, Instant, with_timeout};
+use embassy_time::{Duration, Instant, Timer, with_timeout};
 
 /// What the sensor task saw last.
 #[derive(Clone, Copy)]
@@ -127,6 +128,16 @@ pub fn log(line: String) {
 
 pub async fn next_log() -> String {
     LOG.receive().await
+}
+
+/// Waits for the home network's IPv4 address. Not `wait_config_up`: an IPv6 one alone is enough for that.
+pub async fn address(stack: Stack<'static>) -> StaticConfigV4 {
+    loop {
+        if let Some(config) = stack.config_v4() {
+            return config;
+        }
+        Timer::after_millis(100).await;
+    }
 }
 
 /// Counts for the trial's report.

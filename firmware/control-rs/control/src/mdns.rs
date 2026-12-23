@@ -11,7 +11,7 @@ use embassy_net::{
 };
 use embassy_time::{Duration, Instant, with_timeout};
 
-use crate::shared::{log, net};
+use crate::shared::{address, log, net};
 
 use crate::setup::HOST as NAME;
 const GROUP: Ipv4Address = Ipv4Address::new(224, 0, 0, 251);
@@ -65,9 +65,7 @@ pub async fn mdns(stack: Stack<'static>) {
     }
     let all = IpEndpoint::new(GROUP.into(), PORT);
     loop {
-        stack.wait_config_up().await;
-        let Some(config) = stack.config_v4() else { continue };
-        let mine = config.address.address().octets();
+        let mine = address(stack).await.address.address().octets();
         let name = free_name(&socket, all, mine, &mut buf).await;
         log(format!("mdns: {name}.local"));
         let mut announced: Option<Instant> = None;

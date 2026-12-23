@@ -7,6 +7,7 @@ extern crate alloc;
 
 pub mod board;
 pub mod button;
+pub mod clock;
 pub mod control;
 pub mod detector;
 pub mod door;
@@ -15,6 +16,7 @@ pub mod drift;
 pub mod matter;
 pub mod mdns;
 pub mod motion;
+pub mod record;
 pub mod settings;
 pub mod setup;
 pub mod status;

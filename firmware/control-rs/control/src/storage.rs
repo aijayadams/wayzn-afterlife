@@ -158,6 +158,13 @@ pub fn save_settings(s: &Settings) -> bool {
     .all(|ok| *ok)
 }
 
+/// One more start, and how many there have been.
+pub fn count_start() -> u32 {
+    let starts = get::<u32>(DOOR, "boots").unwrap_or(0).wrapping_add(1);
+    put::<u32, u32>(DOOR, "boots", starts);
+    starts
+}
+
 pub fn save_closed(closed: i32) -> bool {
     put::<i32, i32>(DOOR, "closed", closed)
 }

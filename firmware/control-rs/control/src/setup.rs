@@ -24,7 +24,7 @@ use esp_radio::wifi::{
 };
 
 use crate::{
-    shared::{log, net, now_ms},
+    shared::{address, log, net, now_ms},
     storage,
 };
 
@@ -179,7 +179,7 @@ impl Radio {
     async fn join(&mut self) -> bool {
         match with_timeout(Duration::from_secs(20), self.wifi.connect_async()).await {
             Ok(Ok(_)) => {
-                if with_timeout(Duration::from_secs(20), self.stack.wait_config_up()).await.is_ok() {
+                if with_timeout(Duration::from_secs(20), address(self.stack)).await.is_ok() {
                     return true;
                 }
                 log("wifi: joined, but no address".into());
@@ -201,7 +201,7 @@ impl Radio {
         set(true);
         log(format!("wifi up, {:?} dBm", self.wifi.rssi()));
         let mut ask = None;
-        while self.wifi.is_connected() && self.stack.is_config_up() && net::STAY_OFF_S.load(Relaxed) == 0 {
+        while self.wifi.is_connected() && self.stack.config_v4().is_some() && net::STAY_OFF_S.load(Relaxed) == 0 {
             Timer::after_millis(500).await;
             // It is on a network, so a hold has nothing to do here.
             ask = ASK.try_take().filter(|a| matches!(a, Ask::Join(..)));

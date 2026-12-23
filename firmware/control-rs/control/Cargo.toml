@@ -12,7 +12,7 @@ critical-section = "1"
 door-logic = { path = "../logic" }
 embassy-executor = "0.10.0"
 embassy-futures = "0.1"
-embassy-net = { version = "0.9.0", features = ["dhcpv4", "medium-ethernet", "multicast", "tcp", "udp"] }
+embassy-net = { version = "0.9.0", features = ["dhcpv4", "dns", "medium-ethernet", "multicast", "slaac", "tcp", "udp"] }
 embassy-sync = "0.8"
 embassy-time = "0.5.0"
 embedded-storage = "0.3.1"
@@ -28,6 +28,8 @@ log = "0.4"
 md-5 = { version = "0.10", default-features = false }
 nb = "1"
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+# Only for its limits: an IPv4 address and two IPv6 ones.
+smoltcp = { version = "0.13", default-features = false, features = ["iface-max-addr-count-4"] }
 sha2 = { version = "0.10", default-features = false }
 static_cell = "2.1.0"
 

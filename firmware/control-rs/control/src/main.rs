@@ -15,6 +15,7 @@
 extern crate alloc;
 
 mod claim;
+mod clock;
 mod console;
 mod door;
 mod h2;
@@ -44,7 +45,7 @@ use door_logic::{
     setup::ADDRESS,
 };
 use embassy_executor::Spawner;
-use embassy_net::{DhcpConfig, Ipv4Cidr, Runner, Stack, StackResources, StaticConfigV4};
+use embassy_net::{ConfigV6, DhcpConfig, Ipv4Cidr, Runner, Stack, StackResources, StaticConfigV4};
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use esp_hal::{
     clock::CpuClock, gpio::Level, gpio::Output, gpio::OutputConfig, ram, rng::Rng, rtc_cntl::Rtc,
@@ -166,8 +167,10 @@ fn start_network(spawner: Spawner, wifi: esp_hal::peripherals::WIFI<'static>) ->
     let mut dhcp = DhcpConfig::default();
     // A first question that got lost is asked again after 1 s, not 10.
     dhcp.retry_config.discover_timeout = dhcp.retry_config.initial_request_timeout / 5;
-    static HOME: StaticCell<StackResources<16>> = StaticCell::new();
-    let config = embassy_net::Config::dhcpv4(dhcp);
+    static HOME: StaticCell<StackResources<18>> = StaticCell::new();
+    let mut config = embassy_net::Config::dhcpv4(dhcp);
+    // From the router's prefix and the MAC, so it stays the same as long as the prefix does.
+    config.ipv6 = ConfigV6::Slaac;
     let (stack, runner) = embassy_net::new(home, config, HOME.init(StackResources::new()), seed());
     spawner.spawn(network_task(runner).map_err(|_| "no room for the network task")?);
     let mut radio = setup::Radio::new(controller, stack, network, mac);
@@ -191,6 +194,7 @@ fn start_network(spawner: Spawner, wifi: esp_hal::peripherals::WIFI<'static>) ->
     }
     spawner.spawn(console::console(stack).map_err(|_| "no room for the console")?);
     spawner.spawn(mdns::mdns(stack).map_err(|_| "no room for mDNS")?);
+    spawner.spawn(clock::clock(stack).map_err(|_| "no room for the clock")?);
     spawner.spawn(syslog::syslog(stack).map_err(|_| "no room for the log")?);
     Ok(stack)
 }
@@ -205,7 +209,7 @@ fn up_for_s() -> u32 {
 }
 
 /// Looks at everything for a while: how many checks failed.
-async fn trial(until_s: u64) -> u32 {
+async fn trial(stack: Option<Stack<'static>>, until_s: u64) -> u32 {
     let mut failed = 0;
     let mut check = |ok: bool, what: core::fmt::Arguments| {
         say!("{}  {what}", if ok { "ok  " } else { "FAIL" });
@@ -218,6 +222,14 @@ async fn trial(until_s: u64) -> u32 {
     })
     .await;
     check(net::UP.load(Relaxed), format_args!("on the network"));
+    let v6 = with_timeout(Duration::from_secs(15), async {
+        while stack.and_then(|s| s.config_v6()).is_none() || clock::now().is_none() {
+            Timer::after_millis(100).await;
+        }
+    });
+    let _ = v6.await;
+    check(stack.and_then(|s| s.config_v6()).is_some(), format_args!("an IPv6 address"));
+    check(clock::now().is_some(), format_args!("the time"));
     let start = Instant::now();
     let (frames, accelerations) = (count::FRAMES.load(Relaxed), count::ACCELERATIONS.load(Relaxed));
     count::PASSES.store(0, Relaxed);
@@ -291,6 +303,7 @@ async fn main(spawner: Spawner) -> ! {
     if !storage::open() {
         fail("the settings can't be read");
     }
+    let starts = storage::count_start();
     claim::load();
     let (install, door_settings, arm) = stored();
     let (travel, closed, learned) = (install.travel, install.closed, install.learned.is_some());
@@ -315,7 +328,7 @@ async fn main(spawner: Spawner) -> ! {
     let button = p.GPIO26;
     thread!("door", 31, door::door(parts, button, install, door_settings));
     let (i2c, sda, scl) = (p.I2C0, p.GPIO27, p.GPIO24);
-    thread!("sensors", 1, sensors::sensors(i2c, sda, scl, arm));
+    thread!("sensors", 1, sensors::sensors(i2c, sda, scl, arm, starts));
     spawner.spawn(alive().unwrap());
     spawner.spawn(light::light(p.RMT, p.RMT_CH0, p.GPIO25).unwrap());
 
@@ -326,7 +339,7 @@ async fn main(spawner: Spawner) -> ! {
         say!("FAILED: {why}");
     }
     if let Some(until) = TRIAL_S.and_then(|s| s.parse().ok()) {
-        match trial(until).await {
+        match trial(network.ok(), until).await {
             0 => say!("PASSED"),
             n => say!("{n} FAILED"),
         }

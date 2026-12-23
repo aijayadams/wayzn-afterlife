@@ -1,5 +1,5 @@
 //! Every event also goes to syslog (RFC 5424 over UDP) in a build with `SYSLOG_HOST` (an IPv4 address) and
-//! `SYSLOG_PORT` set. Without a clock, the receiver's time counts.
+//! `SYSLOG_PORT` set. Until the clock is set, the receiver's time counts.
 
 use alloc::{format, string::String};
 
@@ -11,7 +11,10 @@ use embassy_net::{
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel};
 use embassy_time::{Instant, Timer};
 
-use crate::shared::shared;
+use crate::{
+    clock,
+    shared::{address, shared},
+};
 
 const HOST: Option<&str> = option_env!("SYSLOG_HOST");
 const PORT: Option<&str> = option_env!("SYSLOG_PORT");
@@ -25,6 +28,13 @@ pub fn send(line: &str) {
     if HOST.is_some() && !line.starts_with(' ') {
         let _ = LINES.try_send(line.into());
     }
+}
+
+pub const ON: bool = HOST.is_some();
+
+/// A frame of a recording. Leaves room for everything else; false = not now.
+pub fn frame(line: String) -> bool {
+    LINES.free_capacity() > 16 && LINES.try_send(line).is_ok()
 }
 
 fn severity(line: &str) -> u8 {
@@ -71,7 +81,7 @@ pub async fn syslog(stack: Stack<'static>) {
     }
     let mut next = Instant::from_secs(BEAT_S);
     loop {
-        stack.wait_config_up().await;
+        address(stack).await;
         let line = match select(LINES.receive(), Timer::at(next)).await {
             Either::First(line) => line,
             Either::Second(()) => {
@@ -80,7 +90,8 @@ pub async fn syslog(stack: Stack<'static>) {
             }
         };
         let priority = 16 * 8 + severity(&line);
-        let packet = format!("<{priority}>1 - wayzn-control wayzn-control - - - {line}");
+        let time = clock::now().map_or("-".into(), door_logic::clock::text);
+        let packet = format!("<{priority}>1 {time} wayzn-control wayzn-control - - - {line}");
         let _ = socket.send_to(packet.as_bytes(), to).await;
     }
 }
