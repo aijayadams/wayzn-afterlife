@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 380" width="1240" height="380" font-family="Helvetica, Arial, sans-serif">
+<title>From a new door to a private line: set up and claim before there is a key, use with the key</title>
+<rect x="0" y="0" width="1240" height="380" rx="0" fill="#ffffff" stroke="none" stroke-width="0" />
+<text x="290" y="34" font-size="12.5" fill="#ea580c" text-anchor="start" font-weight="bold" letter-spacing="1.5">NO KEY YET</text>
+<text x="290" y="56" font-size="20" fill="#9a3412" text-anchor="start" font-weight="bold" >Encrypted, but nobody proves who they are</text>
+<text x="930" y="34" font-size="12.5" fill="#4f46e5" text-anchor="start" font-weight="bold" letter-spacing="1.5">WITH THE KEY</text>
+<text x="930" y="56" font-size="20" fill="#312e81" text-anchor="start" font-weight="bold" >Both prove who they are</text>
+<rect x="40" y="84" width="200" height="112" rx="16" fill="#ccfbf1" stroke="#0f766e" stroke-width="2" />
+<rect x="72.0" y="124.0" width="32" height="32" rx="4" fill="#ffffff" stroke="#0f766e" stroke-width="2.4" />
+<line x1="80.0" y1="124.0" x2="80.0" y2="118.0" stroke="#0f766e" stroke-width="2.4" stroke-linecap="round"/>
+<line x1="80.0" y1="156.0" x2="80.0" y2="162.0" stroke="#0f766e" stroke-width="2.4" stroke-linecap="round"/>
+<line x1="72.0" y1="132.0" x2="66.0" y2="132.0" stroke="#0f766e" stroke-width="2.4" stroke-linecap="round"/>
+<line x1="104.0" y1="132.0" x2="110.0" y2="132.0" stroke="#0f766e" stroke-width="2.4" stroke-linecap="round"/>
+<line x1="88.0" y1="124.0" x2="88.0" y2="118.0" stroke="#0f766e" stroke-width="2.4" stroke-linecap="round"/>
+<line x1="88.0" y1="156.0" x2="88.0" y2="162.0" stroke="#0f766e" stroke-width="2.4" stroke-linecap="round"/>
+<line x1="72.0" y1="140.0" x2="66.0" y2="140.0" stroke="#0f766e" stroke-width="2.4" stroke-linecap="round"/>
+<line x1="104.0" y1="140.0" x2="110.0" y2="140.0" stroke="#0f766e" stroke-width="2.4" stroke-linecap="round"/>
+<line x1="96.0" y1="124.0" x2="96.0" y2="118.0" stroke="#0f766e" stroke-width="2.4" stroke-linecap="round"/>
+<line x1="96.0" y1="156.0" x2="96.0" y2="162.0" stroke="#0f766e" stroke-width="2.4" stroke-linecap="round"/>
+<line x1="72.0" y1="148.0" x2="66.0" y2="148.0" stroke="#0f766e" stroke-width="2.4" stroke-linecap="round"/>
+<line x1="104.0" y1="148.0" x2="110.0" y2="148.0" stroke="#0f766e" stroke-width="2.4" stroke-linecap="round"/>
+<text x="132" y="134.0" font-size="19" fill="#134e4a" text-anchor="start" font-weight="bold" >New door</text>
+<text x="132" y="158.0" font-size="13.5" fill="#115e59" text-anchor="start" font-weight="normal" >no Wi-Fi,</text>
+<text x="132" y="175.0" font-size="13.5" fill="#115e59" text-anchor="start" font-weight="normal" >no key</text>
+<rect x="290" y="84" width="270" height="112" rx="16" fill="#fff7ed" stroke="#ea580c" stroke-width="2" />
+<rect x="325.35" y="117.0" width="25.3" height="46" rx="6.571428571428571" fill="#ffffff" stroke="#ea580c" stroke-width="2.4" />
+<line x1="333.8" y1="122.1" x2="342.2" y2="122.1" stroke="#ea580c" stroke-width="2.4" stroke-linecap="round"/>
+<circle cx="338" cy="157.2" r="2.1" fill="#ea580c"/>
+<text x="382" y="134.0" font-size="19" fill="#9a3412" text-anchor="start" font-weight="bold" >1. Set up</text>
+<text x="382" y="158.0" font-size="13.5" fill="#c2410c" text-anchor="start" font-weight="normal" >your phone gives it</text>
+<text x="382" y="175.0" font-size="13.5" fill="#c2410c" text-anchor="start" font-weight="normal" >the Wi-Fi password</text>
+<rect x="610" y="84" width="270" height="112" rx="16" fill="#fff7ed" stroke="#ea580c" stroke-width="2" />
+<circle cx="646.6" cy="140.0" r="10.6" fill="#ffffff" stroke="#ea580c" stroke-width="2.8"/>
+<path d="M 657.1 140.0 H 680.0 v 8.8 M 670.3 140.0 v 6.6" fill="none" stroke="#ea580c" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="702" y="134.0" font-size="19" fill="#9a3412" text-anchor="start" font-weight="bold" >2. Claim</text>
+<text x="702" y="158.0" font-size="13.5" fill="#c2410c" text-anchor="start" font-weight="normal" >the door makes a key</text>
+<text x="702" y="175.0" font-size="13.5" fill="#c2410c" text-anchor="start" font-weight="normal" >and tells you, once</text>
+<rect x="930" y="84" width="270" height="112" rx="16" fill="#eef2ff" stroke="#4f46e5" stroke-width="2" />
+<path d="M 968.2 140.0 v -8.8 a 9.8 9.8 0 0 1 19.5 0 v 8.8" fill="none" stroke="#4f46e5" stroke-width="4.0"/>
+<rect x="961.7" y="138.2" width="32.6" height="22.9" rx="4.0" fill="#4f46e5" stroke="none" stroke-width="0" />
+<text x="1022" y="134.0" font-size="19" fill="#312e81" text-anchor="start" font-weight="bold" >3. Use</text>
+<text x="1022" y="158.0" font-size="13.5" fill="#4338ca" text-anchor="start" font-weight="normal" >open, close, settings,</text>
+<text x="1022" y="175.0" font-size="13.5" fill="#4338ca" text-anchor="start" font-weight="normal" >log, updates</text>
+<line x1="246" y1="140" x2="272.0" y2="140.0" stroke="#ea580c" stroke-width="3" stroke-linecap="round"/>
+<polygon points="284,140 272.0,147.2 272.0,132.8" fill="#ea580c"/>
+<line x1="566" y1="140" x2="592.0" y2="140.0" stroke="#ea580c" stroke-width="3" stroke-linecap="round"/>
+<polygon points="604,140 592.0,147.2 592.0,132.8" fill="#ea580c"/>
+<line x1="886" y1="140" x2="912.0" y2="140.0" stroke="#4f46e5" stroke-width="3" stroke-linecap="round"/>
+<polygon points="924,140 912.0,147.2 912.0,132.8" fill="#4f46e5"/>
+<text x="40" y="259" font-size="15" fill="#334155" text-anchor="start" font-weight="bold" >Somebody listening</text>
+<rect x="290" y="226" width="590" height="56" rx="12" fill="#fff7ed" stroke="none" stroke-width="0" />
+<text x="585" y="259" font-size="15" fill="#9a3412" text-anchor="middle" font-weight="normal" >learns nothing</text>
+<rect x="930" y="226" width="270" height="56" rx="12" fill="#eef2ff" stroke="none" stroke-width="0" />
+<text x="1065" y="259" font-size="15" fill="#312e81" text-anchor="middle" font-weight="normal" >learns nothing</text>
+<text x="40" y="331" font-size="15" fill="#334155" text-anchor="start" font-weight="bold" >Somebody in between</text>
+<rect x="290" y="298" width="590" height="56" rx="12" fill="#fff7ed" stroke="none" stroke-width="0" />
+<text x="585" y="331" font-size="15" fill="#9a3412" text-anchor="middle" font-weight="normal" >isn't noticed, if they are there in that very minute</text>
+<rect x="930" y="298" width="270" height="56" rx="12" fill="#eef2ff" stroke="none" stroke-width="0" />
+<text x="1065" y="331" font-size="15" fill="#312e81" text-anchor="middle" font-weight="normal" >gets nowhere without the key</text>
+</svg>

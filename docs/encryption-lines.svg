@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 560" width="1240" height="560" font-family="Helvetica, Arial, sans-serif">
+<title>What goes over the encrypted lines: setting up, claiming, requests, and the console, log and updates</title>
+<rect x="0" y="0" width="1240" height="560" rx="0" fill="#ffffff" stroke="none" stroke-width="0" />
+<rect x="760" y="24" width="440" height="512" rx="20" fill="#f0fdfa" stroke="#0f766e" stroke-width="2" stroke-dasharray="6 5"/>
+<text x="780" y="52" font-size="13" fill="#134e4a" text-anchor="start" font-weight="bold" >the door</text>
+<rect x="40" y="72" width="320" height="100" rx="16" fill="#fff7ed" stroke="#ea580c" stroke-width="2" />
+<rect x="75.35" y="99.0" width="25.3" height="46" rx="6.571428571428571" fill="#ffffff" stroke="#ea580c" stroke-width="2.4" />
+<line x1="83.8" y1="104.1" x2="92.2" y2="104.1" stroke="#ea580c" stroke-width="2.4" stroke-linecap="round"/>
+<circle cx="88" cy="139.2" r="2.1" fill="#ea580c"/>
+<text x="132" y="116.0" font-size="19" fill="#9a3412" text-anchor="start" font-weight="bold" >Your phone</text>
+<text x="132" y="140.0" font-size="13.5" fill="#c2410c" text-anchor="start" font-weight="normal" >on the door's own</text>
+<text x="132" y="157.0" font-size="13.5" fill="#c2410c" text-anchor="start" font-weight="normal" >Wi-Fi network</text>
+<rect x="40" y="226" width="320" height="118" rx="16" fill="#e0f2fe" stroke="#0284c7" stroke-width="2" />
+<path d="M 65.0 286.2 L 88.0 269.6 L 111.0 286.2" fill="none" stroke="#0284c7" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="71.44" y="282.848" width="33.12" height="22.816000000000003" rx="3" fill="#ffffff" stroke="#0284c7" stroke-width="2.6" />
+<rect x="83.4" y="293.152" width="9.200000000000001" height="12.512000000000002" rx="2" fill="#0284c7" stroke="#0284c7" stroke-width="0" />
+<text x="132" y="279.0" font-size="19" fill="#0c4a6e" text-anchor="start" font-weight="bold" >Home Assistant</text>
+<text x="132" y="303.0" font-size="13.5" fill="#0369a1" text-anchor="start" font-weight="normal" >or the door page</text>
+<text x="132" y="320.0" font-size="13.5" fill="#0369a1" text-anchor="start" font-weight="normal" >in a browser</text>
+<rect x="40" y="408" width="320" height="100" rx="16" fill="#e0f2fe" stroke="#0284c7" stroke-width="2" />
+<rect x="66.0" y="441.28" width="44" height="33.44" rx="5" fill="#ffffff" stroke="#0284c7" stroke-width="2.4" />
+<path d="M 75.7 453.3 l 7.0 5.4 l -7.0 5.4 M 88.9 464.7 h 10.6" fill="none" stroke="#0284c7" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="132" y="452.0" font-size="19" fill="#0c4a6e" text-anchor="start" font-weight="bold" >tools/door.py</text>
+<text x="132" y="476.0" font-size="13.5" fill="#0369a1" text-anchor="start" font-weight="normal" >on a computer</text>
+<rect x="784" y="72" width="392" height="100" rx="16" fill="#fff7ed" stroke="#ea580c" stroke-width="2" />
+<path d="M 825.9 129.9 A 8.7 8.7 0 0 1 838.1 129.9" fill="none" stroke="#ea580c" stroke-width="2.9" stroke-linecap="round"/>
+<path d="M 819.7 123.7 A 17.3 17.3 0 0 1 844.3 123.7" fill="none" stroke="#ea580c" stroke-width="2.9" stroke-linecap="round"/>
+<path d="M 813.6 117.6 A 26.0 26.0 0 0 1 850.4 117.6" fill="none" stroke="#ea580c" stroke-width="2.9" stroke-linecap="round"/>
+<circle cx="832" cy="136.0" r="2.9" fill="#ea580c"/>
+<text x="876" y="116.0" font-size="19" fill="#9a3412" text-anchor="start" font-weight="bold" >Set up</text>
+<text x="876" y="140.0" font-size="13.5" fill="#c2410c" text-anchor="start" font-weight="normal" >the Wi-Fi's name and password</text>
+<rect x="784" y="184" width="392" height="100" rx="16" fill="#fff7ed" stroke="#ea580c" stroke-width="2" />
+<circle cx="820.6" cy="234.0" r="10.6" fill="#ffffff" stroke="#ea580c" stroke-width="2.8"/>
+<path d="M 831.1 234.0 H 854.0 v 8.8 M 844.3 234.0 v 6.6" fill="none" stroke="#ea580c" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="876" y="228.0" font-size="19" fill="#9a3412" text-anchor="start" font-weight="bold" >Claim</text>
+<text x="876" y="252.0" font-size="13.5" fill="#c2410c" text-anchor="start" font-weight="normal" >the door's key, once</text>
+<rect x="784" y="296" width="392" height="104" rx="16" fill="#eef2ff" stroke="#4f46e5" stroke-width="2" />
+<path d="M 822.7 348.0 v -8.4 a 9.3 9.3 0 0 1 18.6 0 v 8.4" fill="none" stroke="#4f46e5" stroke-width="3.8"/>
+<rect x="816.5" y="346.3" width="31.1" height="21.8" rx="3.8" fill="#4f46e5" stroke="none" stroke-width="0" />
+<text x="876" y="342.0" font-size="19" fill="#312e81" text-anchor="start" font-weight="bold" >Requests</text>
+<text x="876" y="366.0" font-size="13.5" fill="#4338ca" text-anchor="start" font-weight="normal" >open, close, status, settings,</text>
+<text x="876" y="383.0" font-size="13.5" fill="#4338ca" text-anchor="start" font-weight="normal" >a new key, the Matter code</text>
+<rect x="784" y="412" width="392" height="100" rx="16" fill="#eef2ff" stroke="#4f46e5" stroke-width="2" />
+<rect x="810.0" y="445.28" width="44" height="33.44" rx="5" fill="#ffffff" stroke="#4f46e5" stroke-width="2.4" />
+<path d="M 819.7 457.3 l 7.0 5.4 l -7.0 5.4 M 832.9 468.7 h 10.6" fill="none" stroke="#4f46e5" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="876" y="456.0" font-size="19" fill="#312e81" text-anchor="start" font-weight="bold" >One long line</text>
+<text x="876" y="480.0" font-size="13.5" fill="#4338ca" text-anchor="start" font-weight="normal" >console, log, firmware updates</text>
+<line x1="366" y1="122" x2="764.0" y2="122.0" stroke="#ea580c" stroke-width="3" stroke-dasharray="7 7" stroke-linecap="round"/>
+<polygon points="776,122 764.0,129.2 764.0,114.8" fill="#ea580c"/>
+<line x1="366" y1="268" x2="764.0" y2="235.0" stroke="#ea580c" stroke-width="3" stroke-dasharray="7 7" stroke-linecap="round"/>
+<polygon points="776,234 764.6,242.2 763.4,227.8" fill="#ea580c"/>
+<line x1="366" y1="302" x2="764.0" y2="337.0" stroke="#4f46e5" stroke-width="3" stroke-linecap="round"/>
+<polygon points="776,338 763.4,344.1 764.7,329.8" fill="#4f46e5"/>
+<line x1="366" y1="446" x2="764.2" y2="364.4" stroke="#4f46e5" stroke-width="3" stroke-linecap="round"/>
+<polygon points="776,362 765.7,371.5 762.8,357.3" fill="#4f46e5"/>
+<line x1="366" y1="462" x2="764.0" y2="462.0" stroke="#4f46e5" stroke-width="3" stroke-linecap="round"/>
+<polygon points="776,462 764.0,469.2 764.0,454.8" fill="#4f46e5"/>
+<rect x="510.4" y="105" width="121.19999999999999" height="34" rx="17" fill="#ffffff" stroke="#ea580c" stroke-width="2" />
+<text x="525.4" y="127" font-size="14" fill="#9a3412" text-anchor="start" font-weight="bold" >/setup/hello</text>
+<rect x="510.4" y="234" width="121.19999999999999" height="34" rx="17" fill="#ffffff" stroke="#ea580c" stroke-width="2" />
+<text x="525.4" y="256" font-size="14" fill="#9a3412" text-anchor="start" font-weight="bold" >/noise/claim</text>
+<rect x="518.0" y="303" width="106.0" height="34" rx="17" fill="#ffffff" stroke="#4f46e5" stroke-width="2" />
+<text x="533.0" y="325" font-size="14" fill="#312e81" text-anchor="start" font-weight="bold" >/noise/key</text>
+<rect x="518.0" y="387" width="106.0" height="34" rx="17" fill="#ffffff" stroke="#4f46e5" stroke-width="2" />
+<text x="533.0" y="409" font-size="14" fill="#312e81" text-anchor="start" font-weight="bold" >/noise/key</text>
+<rect x="529.4" y="445" width="83.19999999999999" height="34" rx="17" fill="#ffffff" stroke="#4f46e5" stroke-width="2" />
+<text x="544.4" y="467" font-size="14" fill="#312e81" text-anchor="start" font-weight="bold" >port 23</text>
+<line x1="40" y1="536" x2="76" y2="536" stroke="#ea580c" stroke-width="3" stroke-dasharray="7 7" stroke-linecap="round"/>
+<text x="86" y="541" font-size="13.5" fill="#9a3412" text-anchor="start" font-weight="bold" >no key yet</text>
+<line x1="190" y1="536" x2="226" y2="536" stroke="#4f46e5" stroke-width="3" stroke-linecap="round"/>
+<text x="236" y="541" font-size="13.5" fill="#312e81" text-anchor="start" font-weight="bold" >with the key</text>
+</svg>

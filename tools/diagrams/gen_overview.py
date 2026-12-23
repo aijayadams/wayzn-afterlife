@@ -1,6 +1,6 @@
 """Generate the diagrams, each with a dark twin (name-dark.svg): docs/before-after.svg (original -> ESP32 Add-on or Board swap), docs/presence.svg,
 docs/left-behind-heat.svg (the residue rule), docs/control-board-blocks.svg (our control board, block by block) and
-docs/control-paths.svg (Board swap: Matter over Thread and Wi-Fi with the integration).
+docs/control-paths.svg (Board swap: Matter over Thread and Wi-Fi with the integration), and docs/encryption-*.svg (docs/ENCRYPTION.md).
 
 Usage: python3 tools/diagrams/gen_overview.py docs/
 """
@@ -502,3 +502,206 @@ arrow(c, 346, 450, bx + 18, 450, WF[1], 3)
 pill(c, 615, 450, "Wi-Fi · local API", WF, lambda x, y: icon_wifi(c, x, y + 7, 15, WF[1]))
 chips(c, 40, 532, ["settings", "calibration", "detector levels", "fault detail", "diagnostics", "logs"], WF)
 c.save("control-paths.svg")
+
+
+# ---------------------------------------------------------------- encryption (docs/ENCRYPTION.md)
+# Orange: there is no key yet. Indigo: with the key. Sky: your side. Teal: the door.
+NOKEY = ("#fff7ed", "#ea580c", "#9a3412", "#c2410c")
+KEY, YOU, DOOR = TH, WF, OURS
+REFUSED = ("#fef2f2", "#dc2626", "#991b1b", "#b91c1c")
+ASK = ("#f1f5f9", "#94a3b8", "#1e293b", "#475569")
+
+
+def icon_key(s, x, y, w, col):
+    r = w * .24
+    s.add(f'<circle cx="{x - w / 2 + r:.1f}" cy="{y}" r="{r:.1f}" fill="#ffffff" stroke="{col}" stroke-width="2.8"/>')
+    s.add(f'<path d="M {x - w / 2 + 2 * r:.1f} {y} H {x + w / 2:.1f} v {w * .2:.1f} M {x + w * .28:.1f} {y} v {w * .15:.1f}" '
+          f'fill="none" stroke="{col}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>')
+
+
+def icon_lock(s, x, y, h, col):
+    w = h * .74
+    s.add(f'<path d="M {x - w * .3:.1f} {y} v {-h * .2:.1f} a {w * .3:.1f} {w * .3:.1f} 0 0 1 {w * .6:.1f} 0 v {h * .2:.1f}" '
+          f'fill="none" stroke="{col}" stroke-width="{h / 11:.1f}"/>')
+    s.rect(f"{x - w / 2:.1f}", f"{y - h * .04:.1f}", f"{w:.1f}", f"{h * .52:.1f}", col, rx=f"{h / 11:.1f}", sw=0)
+
+
+def icon_ask(s, x, y, r, sty):
+    s.add(f'<circle cx="{x}" cy="{y}" r="{r}" fill="#ffffff" stroke="{sty[1]}" stroke-width="2.4"/>')
+    s.text(x, y + r * .42, "?", r * 1.25, sty[3], weight="bold")
+
+
+def icon_stop(s, x, y, r, sty):
+    d = r * .7
+    s.add(f'<circle cx="{x}" cy="{y}" r="{r}" fill="#ffffff" stroke="{sty[1]}" stroke-width="2.6"/>')
+    s.add(f'<line x1="{x - d:.1f}" y1="{y + d:.1f}" x2="{x + d:.1f}" y2="{y - d:.1f}" stroke="{sty[1]}" stroke-width="2.6"/>')
+
+
+def icon_window(s, x, y, w, col):
+    h = w * .76
+    s.rect(x - w / 2, y - h / 2, w, h, "#ffffff", col, rx=5, sw=2.4)
+    s.add(f'<path d="M {x - w * .28:.1f} {y - h * .14:.1f} l {w * .16:.1f} {h * .16:.1f} l {-w * .16:.1f} {h * .16:.1f} '
+          f'M {x + w * .02:.1f} {y + h * .2:.1f} h {w * .24:.1f}" fill="none" stroke="{col}" stroke-width="2.4" '
+          f'stroke-linecap="round" stroke-linejoin="round"/>')
+
+
+def heading(s, x, y, small, big, sty):
+    s.text(x, y, small, 12.5, sty[1], "start", "bold", 'letter-spacing="1.5"')
+    s.text(x, y + 22, big, 20, sty[2], "start", "bold")
+
+
+def page(w, h, title):
+    s = Svg(w, h, title)
+    s.rect(0, 0, w, h, "#ffffff", rx=0, sw=0)
+    return s
+
+
+# 1. The three steps, and who is kept out of each
+e = page(1240, 380, "From a new door to a private line: set up and claim before there is a key, use with the key")
+heading(e, 290, 34, "NO KEY YET", "Encrypted, but nobody proves who they are", NOKEY)
+heading(e, 930, 34, "WITH THE KEY", "Both prove who they are", KEY)
+card(e, 40, 84, 200, 112, DOOR, "New door", "no Wi-Fi,\nno key", lambda x, y: icon_chip(e, x, y, 32, DOOR[1]))
+card(e, 290, 84, 270, 112, NOKEY, "1. Set up", "your phone gives it\nthe Wi-Fi password", lambda x, y: icon_phone(e, x, y, 46, NOKEY[1]))
+card(e, 610, 84, 270, 112, NOKEY, "2. Claim", "the door makes a key\nand tells you, once", lambda x, y: icon_key(e, x, y, 44, NOKEY[1]))
+card(e, 930, 84, 270, 112, KEY, "3. Use", "open, close, settings,\nlog, updates", lambda x, y: icon_lock(e, x, y, 44, KEY[1]))
+for x, col in ((246, NOKEY[1]), (566, NOKEY[1]), (886, KEY[1])):
+    arrow(e, x, 140, x + 38, 140, col, 3)
+for y, who, before, after in ((226, "Somebody listening", "learns nothing", "learns nothing"),
+                              (298, "Somebody in between", "isn't noticed, if they are there in that very minute", "gets nowhere without the key")):
+    e.text(40, y + 33, who, 15, "#334155", "start", "bold")
+    e.rect(290, y, 590, 56, NOKEY[0], rx=12, sw=0)
+    e.text(585, y + 33, before, 15, NOKEY[2])
+    e.rect(930, y, 270, 56, KEY[0], rx=12, sw=0)
+    e.text(1065, y + 33, after, 15, KEY[2])
+e.save("encryption-steps.svg")
+
+# 2. The handshake with the key
+e = page(1240, 690, "The handshake with the door's key, and the conversation after it")
+LX, RX = 190, 1050
+for x in (LX, RX):
+    e.add(f'<line x1="{x}" y1="130" x2="{x}" y2="670" stroke="#94a3b8" stroke-width="2" stroke-dasharray="3 7" stroke-linecap="round"/>')
+card(e, 40, 24, 300, 106, YOU, "Your side", "Home Assistant, a\nbrowser or door.py", lambda x, y: icon_house(e, x, y + 3, 46, YOU[1]))
+card(e, 900, 24, 300, 106, DOOR, "The door", "ESP32 Add-on\nor Board swap", lambda x, y: icon_chip(e, x, y, 34, DOOR[1]))
+e.rect(420, 48, 400, 58, KEY[0], KEY[1], rx=29, sw=2)
+icon_key(e, 456, 77, 36, KEY[1])
+e.text(488, 73, "Both already have the door's key", 15, KEY[2], "start", "bold")
+e.text(488, 92, "P = its SHA-256. Never sent.", 13.5, KEY[3], "start")
+
+
+def step(x, y, sty, title, sub):
+    e.rect(x - 150, y, 300, 62, "#ffffff", sty[1], rx=12, sw=2)
+    e.text(x, y + 26, title, 15, sty[2], weight="bold")
+    e.text(x, y + 46, sub, 13, sty[3])
+
+
+def message(y, right, title, sub, lock=False):
+    x1, x2 = (LX + 162, RX - 162) if right else (RX - 162, LX + 162)
+    if lock:
+        x1, x2 = (LX + 8, RX - 8) if right else (RX - 8, LX + 8)
+    arrow(e, x1, y, x2, y, KEY[1], 3)
+    tw = 8.1 * len(title) + (34 if lock else 0)
+    if lock:
+        e.rect(620 - tw / 2 - 12, y - 17, tw + 24, 34, "#ffffff", KEY[1], rx=17, sw=2)
+        icon_lock(e, 620 - tw / 2 + 10, y, 20, KEY[1])
+        e.text(620 + 11, y + 5, title, 14, KEY[2], weight="bold")
+    else:
+        e.text(620, y - 14, title, 16, KEY[2], weight="bold")
+        e.text(620, y + 24, sub, 13.5, KEY[3])
+
+
+step(LX, 164, YOU, "Makes a private a, a public A", "new for every conversation")
+message(195, True, "A, sealed with P", "the first message")
+step(RX, 164, DOOR, "Opens it with P", "another key: 401, and that's all")
+step(RX, 260, DOOR, "Makes a private b, a public B", "new for every conversation")
+message(291, False, "B, sealed with P and the shared secret", "the answer; only the door can make it")
+step(LX, 260, YOU, "Opens it", "so this is the real door")
+e.rect(40, 366, 1160, 84, KEY[0], KEY[1], rx=16, sw=2)
+icon_key(e, 92, 398, 42, KEY[1])
+icon_key(e, 92, 424, 42, KEY[1])
+e.text(144, 402, "Both work out the same two keys, one for each direction", 18, KEY[2], "start", "bold")
+e.text(144, 426, "from P, A, B and the secret that a and B make on one side, b and A on the other. Then a and b are thrown away.", 14, KEY[3], "start")
+message(500, True, "request 0", "", True)
+message(556, False, "answer 0", "", True)
+message(612, True, "request 1", "", True)
+e.text(620, 660, "Each message counts: changed, repeated or out of order, it doesn't open.", 14, "#475569")
+e.save("encryption-handshake.svg")
+
+# 3. Claiming
+e = page(1240, 340, "Claiming a door: a new one gives out its key, a claimed one only after its button was held")
+card(e, 40, 40, 260, 104, YOU, "Asks for a key", "Home Assistant\nor the door page", lambda x, y: icon_house(e, x, y + 3, 44, YOU[1]))
+card(e, 350, 40, 260, 104, ASK, "Has a key?", "one was given\nout before", lambda x, y: icon_ask(e, x, y, 20, ASK))
+card(e, 690, 40, 230, 104, DOOR, "Makes a key", "32 random bytes\nfrom its hardware", lambda x, y: icon_chip(e, x, y, 32, DOOR[1]))
+card(e, 970, 40, 230, 104, KEY, "Tells you", "once, encrypted;\nit keeps a hash", lambda x, y: icon_key(e, x, y, 42, KEY[1]))
+card(e, 350, 212, 260, 104, ASK, "Button held?", "5 seconds, in the\nlast 2 minutes", lambda x, y: icon_ask(e, x, y, 20, ASK))
+card(e, 40, 212, 260, 104, REFUSED, "Refused", "403: already\nclaimed", lambda x, y: icon_stop(e, x, y, 19, REFUSED))
+arrow(e, 306, 92, 344, 92, YOU[1], 3)
+arrow(e, 616, 92, 684, 92, DOOR[1], 3)
+e.text(648, 80, "no", 14, DOOR[2], weight="bold")
+arrow(e, 926, 92, 964, 92, KEY[1], 3)
+arrow(e, 480, 150, 480, 206, ASK[1], 3)
+e.text(494, 182, "yes", 14, ASK[2], "start", "bold")
+arrow(e, 344, 264, 306, 264, REFUSED[1], 3)
+e.text(325, 252, "no", 14, REFUSED[2], weight="bold")
+e.add(f'<line x1="616" y1="264" x2="805" y2="264" stroke="{DOOR[1]}" stroke-width="3" stroke-linecap="round"/>')
+arrow(e, 805, 264, 805, 150, DOOR[1], 3)
+e.text(648, 252, "yes", 14, DOOR[2], weight="bold")
+e.text(830, 240, "From then on this key opens everything,", 14.5, "#334155", "start", "bold")
+e.text(830, 260, "and an older one nothing.", 14.5, "#334155", "start", "bold")
+e.save("encryption-claim.svg")
+
+# 4. Replacing the key, over time
+e = page(1240, 290, "Replacing the key: the old one works until the new one is first used")
+for x, t in ((470, "you ask for a new key"), (820, "the new key is used for the first time")):
+    e.text(x, 34, t, 15, "#334155", weight="bold")
+    e.add(f'<line x1="{x}" y1="46" x2="{x}" y2="226" stroke="#94a3b8" stroke-width="2" stroke-dasharray="3 7" stroke-linecap="round"/>')
+for y, t, col in ((66, "Old key", ASK[3]), (142, "New key", KEY[1])):
+    icon_key(e, 62, y + 28, 42, col)
+    e.text(96, y + 34, t, 17, ASK[2], "start", "bold")
+e.rect(210, 66, 602, 56, ASK[0], ASK[1], rx=14)
+e.text(511, 100, "works", 16, ASK[2], weight="bold", extra='')
+e.text(1014, 100, "opens nothing any more", 15, "#64748b")
+e.rect(478, 142, 334, 56, NOKEY[0], NOKEY[1], rx=14, extra='stroke-dasharray="6 5"')
+e.text(645, 176, "waits, 2 minutes at most", 16, NOKEY[2], weight="bold")
+e.rect(828, 142, 372, 56, KEY[0], KEY[1], rx=14)
+e.text(1014, 176, "the only one that works", 16, KEY[2], weight="bold")
+arrow(e, 210, 246, 1200, 246, "#94a3b8", 2)
+e.text(210, 274, "Not used in time? The new key is forgotten, and the old one goes on working.", 14, "#475569", "start")
+e.save("encryption-replace.svg")
+
+# 5. What goes over it
+e = page(1240, 560, "What goes over the encrypted lines: setting up, claiming, requests, and the console, log and updates")
+e.rect(760, 24, 440, 512, "#f0fdfa", DOOR[1], rx=20, sw=2, extra='stroke-dasharray="6 5"')
+e.text(780, 52, "the door", 13, DOOR[2], "start", "bold")
+card(e, 40, 72, 320, 100, NOKEY, "Your phone", "on the door's own\nWi-Fi network", lambda x, y: icon_phone(e, x, y, 46, NOKEY[1]))
+card(e, 40, 226, 320, 118, YOU, "Home Assistant", "or the door page\nin a browser", lambda x, y: icon_house(e, x, y + 3, 46, YOU[1]))
+card(e, 40, 408, 320, 100, YOU, "tools/door.py", "on a computer", lambda x, y: icon_window(e, x, y, 44, YOU[1]))
+card(e, 784, 72, 392, 100, NOKEY, "Set up", "the Wi-Fi's name and password", lambda x, y: icon_wifi(e, x, y + 14, 26, NOKEY[1]))
+card(e, 784, 184, 392, 100, NOKEY, "Claim", "the door's key, once", lambda x, y: icon_key(e, x, y, 44, NOKEY[1]))
+card(e, 784, 296, 392, 104, KEY, "Requests", "open, close, status, settings,\na new key, the Matter code", lambda x, y: icon_lock(e, x, y, 42, KEY[1]))
+card(e, 784, 412, 392, 100, KEY, "One long line", "console, log, firmware updates", lambda x, y: icon_window(e, x, y, 44, KEY[1]))
+arrow(e, 366, 122, 776, 122, NOKEY[1], 3, "7 7")
+arrow(e, 366, 268, 776, 234, NOKEY[1], 3, "7 7")
+arrow(e, 366, 302, 776, 338, KEY[1], 3)
+arrow(e, 366, 446, 776, 362, KEY[1], 3)
+arrow(e, 366, 462, 776, 462, KEY[1], 3)
+pill(e, 571, 122, "/setup/hello", NOKEY)
+pill(e, 571, 251, "/noise/claim", NOKEY)
+pill(e, 571, 320, "/noise/key", KEY)
+pill(e, 571, 404, "/noise/key", KEY)
+pill(e, 571, 462, "port 23", KEY)
+e.add(f'<line x1="40" y1="536" x2="76" y2="536" stroke="{NOKEY[1]}" stroke-width="3" stroke-dasharray="7 7" stroke-linecap="round"/>')
+e.text(86, 541, "no key yet", 13.5, NOKEY[2], "start", "bold")
+e.add(f'<line x1="190" y1="536" x2="226" y2="536" stroke="{KEY[1]}" stroke-width="3" stroke-linecap="round"/>')
+e.text(236, 541, "with the key", 13.5, KEY[2], "start", "bold")
+e.save("encryption-lines.svg")
+
+# 6. Doors from before
+e = page(1240, 170, "A door from before encryption: update it, then replace its key")
+card(e, 40, 30, 290, 110, REFUSED, "2026.12.23 or older", "nothing is encrypted", None)
+card(e, 475, 30, 290, 110, NOKEY, "Updated, old key", "encrypted for those who can,\nstill accepted unencrypted", None)
+card(e, 910, 30, 290, 110, KEY, "New key", "only encrypted;\nnew doors start here", None)
+arrow(e, 336, 85, 469, 85, NOKEY[1], 3)
+e.text(400, 73, "update", 14, NOKEY[2], weight="bold")
+arrow(e, 771, 85, 904, 85, KEY[1], 3)
+e.text(835, 73, "replace the key", 14, KEY[2], weight="bold")
+e.save("encryption-old-doors.svg")

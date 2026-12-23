@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 690" width="1240" height="690" font-family="Helvetica, Arial, sans-serif">
+<title>The handshake with the door's key, and the conversation after it</title>
+<rect x="0" y="0" width="1240" height="690" rx="0" fill="#0d1117" stroke="none" stroke-width="0" />
+<line x1="190" y1="130" x2="190" y2="670" stroke="#7e90a9" stroke-width="2" stroke-dasharray="3 7" stroke-linecap="round"/>
+<line x1="1050" y1="130" x2="1050" y2="670" stroke="#7e90a9" stroke-width="2" stroke-dasharray="3 7" stroke-linecap="round"/>
+<rect x="40" y="24" width="300" height="106" rx="16" fill="#163245" stroke="#33b8fd" stroke-width="2" />
+<path d="M 65.0 78.2 L 88.0 61.6 L 111.0 78.2" fill="none" stroke="#33b8fd" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="71.44" y="74.848" width="33.12" height="22.816000000000003" rx="3" fill="#0d1117" stroke="#33b8fd" stroke-width="2.6" />
+<rect x="83.4" y="85.152" width="9.200000000000001" height="12.512000000000002" rx="2" fill="#33b8fd" stroke="#33b8fd" stroke-width="0" />
+<text x="132" y="71.0" font-size="19" fill="#7cc6f1" text-anchor="start" font-weight="bold" >Your side</text>
+<text x="132" y="95.0" font-size="13.5" fill="#51bffc" text-anchor="start" font-weight="normal" >Home Assistant, a</text>
+<text x="132" y="112.0" font-size="13.5" fill="#51bffc" text-anchor="start" font-weight="normal" >browser or door.py</text>
+<rect x="900" y="24" width="300" height="106" rx="16" fill="#1d5045" stroke="#77eee4" stroke-width="2" />
+<rect x="931.0" y="60.0" width="34" height="34" rx="4" fill="#0d1117" stroke="#77eee4" stroke-width="2.4" />
+<line x1="939.5" y1="60.0" x2="939.5" y2="54.0" stroke="#77eee4" stroke-width="2.4" stroke-linecap="round"/>
+<line x1="939.5" y1="94.0" x2="939.5" y2="100.0" stroke="#77eee4" stroke-width="2.4" stroke-linecap="round"/>
+<line x1="931.0" y1="68.5" x2="925.0" y2="68.5" stroke="#77eee4" stroke-width="2.4" stroke-linecap="round"/>
+<line x1="965.0" y1="68.5" x2="971.0" y2="68.5" stroke="#77eee4" stroke-width="2.4" stroke-linecap="round"/>
+<line x1="948.0" y1="60.0" x2="948.0" y2="54.0" stroke="#77eee4" stroke-width="2.4" stroke-linecap="round"/>
+<line x1="948.0" y1="94.0" x2="948.0" y2="100.0" stroke="#77eee4" stroke-width="2.4" stroke-linecap="round"/>
+<line x1="931.0" y1="77.0" x2="925.0" y2="77.0" stroke="#77eee4" stroke-width="2.4" stroke-linecap="round"/>
+<line x1="965.0" y1="77.0" x2="971.0" y2="77.0" stroke="#77eee4" stroke-width="2.4" stroke-linecap="round"/>
+<line x1="956.5" y1="60.0" x2="956.5" y2="54.0" stroke="#77eee4" stroke-width="2.4" stroke-linecap="round"/>
+<line x1="956.5" y1="94.0" x2="956.5" y2="100.0" stroke="#77eee4" stroke-width="2.4" stroke-linecap="round"/>
+<line x1="931.0" y1="85.5" x2="925.0" y2="85.5" stroke="#77eee4" stroke-width="2.4" stroke-linecap="round"/>
+<line x1="965.0" y1="85.5" x2="971.0" y2="85.5" stroke="#77eee4" stroke-width="2.4" stroke-linecap="round"/>
+<text x="992" y="71.0" font-size="19" fill="#9ae6e1" text-anchor="start" font-weight="bold" >The door</text>
+<text x="992" y="95.0" font-size="13.5" fill="#8beae4" text-anchor="start" font-weight="normal" >ESP32 Add-on</text>
+<text x="992" y="112.0" font-size="13.5" fill="#8beae4" text-anchor="start" font-weight="normal" >or Board swap</text>
+<rect x="420" y="48" width="400" height="58" rx="29" fill="#121c3e" stroke="#8c86ee" stroke-width="2" />
+<circle cx="446.6" cy="77" r="8.6" fill="#0d1117" stroke="#8c86ee" stroke-width="2.8"/>
+<path d="M 455.3 77 H 474.0 v 7.2 M 466.1 77 v 5.4" fill="none" stroke="#8c86ee" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="488" y="73" font-size="15" fill="#8885d4" text-anchor="start" font-weight="bold" >Both already have the door's key</text>
+<text x="488" y="92" font-size="13.5" fill="#8982de" text-anchor="start" font-weight="normal" >P = its SHA-256. Never sent.</text>
+<rect x="40" y="164" width="300" height="62" rx="12" fill="#0d1117" stroke="#33b8fd" stroke-width="2" />
+<text x="190" y="190" font-size="15" fill="#7cc6f1" text-anchor="middle" font-weight="bold" >Makes a private a, a public A</text>
+<text x="190" y="210" font-size="13" fill="#51bffc" text-anchor="middle" font-weight="normal" >new for every conversation</text>
+<line x1="352" y1="195" x2="876.0" y2="195.0" stroke="#8c86ee" stroke-width="3" stroke-linecap="round"/>
+<polygon points="888,195 876.0,202.2 876.0,187.8" fill="#8c86ee"/>
+<text x="620" y="181" font-size="16" fill="#8885d4" text-anchor="middle" font-weight="bold" >A, sealed with P</text>
+<text x="620" y="219" font-size="13.5" fill="#8982de" text-anchor="middle" font-weight="normal" >the first message</text>
+<rect x="900" y="164" width="300" height="62" rx="12" fill="#0d1117" stroke="#77eee4" stroke-width="2" />
+<text x="1050" y="190" font-size="15" fill="#9ae6e1" text-anchor="middle" font-weight="bold" >Opens it with P</text>
+<text x="1050" y="210" font-size="13" fill="#8beae4" text-anchor="middle" font-weight="normal" >another key: 401, and that's all</text>
+<rect x="900" y="260" width="300" height="62" rx="12" fill="#0d1117" stroke="#77eee4" stroke-width="2" />
+<text x="1050" y="286" font-size="15" fill="#9ae6e1" text-anchor="middle" font-weight="bold" >Makes a private b, a public B</text>
+<text x="1050" y="306" font-size="13" fill="#8beae4" text-anchor="middle" font-weight="normal" >new for every conversation</text>
+<line x1="888" y1="291" x2="364.0" y2="291.0" stroke="#8c86ee" stroke-width="3" stroke-linecap="round"/>
+<polygon points="352,291 364.0,283.8 364.0,298.2" fill="#8c86ee"/>
+<text x="620" y="277" font-size="16" fill="#8885d4" text-anchor="middle" font-weight="bold" >B, sealed with P and the shared secret</text>
+<text x="620" y="315" font-size="13.5" fill="#8982de" text-anchor="middle" font-weight="normal" >the answer; only the door can make it</text>
+<rect x="40" y="260" width="300" height="62" rx="12" fill="#0d1117" stroke="#33b8fd" stroke-width="2" />
+<text x="190" y="286" font-size="15" fill="#7cc6f1" text-anchor="middle" font-weight="bold" >Opens it</text>
+<text x="190" y="306" font-size="13" fill="#51bffc" text-anchor="middle" font-weight="normal" >so this is the real door</text>
+<rect x="40" y="366" width="1160" height="84" rx="16" fill="#121c3e" stroke="#8c86ee" stroke-width="2" />
+<circle cx="81.1" cy="398" r="10.1" fill="#0d1117" stroke="#8c86ee" stroke-width="2.8"/>
+<path d="M 91.2 398 H 113.0 v 8.4 M 103.8 398 v 6.3" fill="none" stroke="#8c86ee" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="81.1" cy="424" r="10.1" fill="#0d1117" stroke="#8c86ee" stroke-width="2.8"/>
+<path d="M 91.2 424 H 113.0 v 8.4 M 103.8 424 v 6.3" fill="none" stroke="#8c86ee" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="144" y="402" font-size="18" fill="#8885d4" text-anchor="start" font-weight="bold" >Both work out the same two keys, one for each direction</text>
+<text x="144" y="426" font-size="14" fill="#8982de" text-anchor="start" font-weight="normal" >from P, A, B and the secret that a and B make on one side, b and A on the other. Then a and b are thrown away.</text>
+<line x1="198" y1="500" x2="1030.0" y2="500.0" stroke="#8c86ee" stroke-width="3" stroke-linecap="round"/>
+<polygon points="1042,500 1030.0,507.2 1030.0,492.8" fill="#8c86ee"/>
+<rect x="554.55" y="483" width="130.89999999999998" height="34" rx="17" fill="#0d1117" stroke="#8c86ee" stroke-width="2" />
+<path d="M 572.1 500 v -4.0 a 4.4 4.4 0 0 1 8.9 0 v 4.0" fill="none" stroke="#8c86ee" stroke-width="1.8"/>
+<rect x="569.1" y="499.2" width="14.8" height="10.4" rx="1.8" fill="#8c86ee" stroke="none" stroke-width="0" />
+<text x="631" y="505" font-size="14" fill="#8885d4" text-anchor="middle" font-weight="bold" >request 0</text>
+<line x1="1042" y1="556" x2="210.0" y2="556.0" stroke="#8c86ee" stroke-width="3" stroke-linecap="round"/>
+<polygon points="198,556 210.0,548.8 210.0,563.2" fill="#8c86ee"/>
+<rect x="558.6" y="539" width="122.8" height="34" rx="17" fill="#0d1117" stroke="#8c86ee" stroke-width="2" />
+<path d="M 576.2 556 v -4.0 a 4.4 4.4 0 0 1 8.9 0 v 4.0" fill="none" stroke="#8c86ee" stroke-width="1.8"/>
+<rect x="573.2" y="555.2" width="14.8" height="10.4" rx="1.8" fill="#8c86ee" stroke="none" stroke-width="0" />
+<text x="631" y="561" font-size="14" fill="#8885d4" text-anchor="middle" font-weight="bold" >answer 0</text>
+<line x1="198" y1="612" x2="1030.0" y2="612.0" stroke="#8c86ee" stroke-width="3" stroke-linecap="round"/>
+<polygon points="1042,612 1030.0,619.2 1030.0,604.8" fill="#8c86ee"/>
+<rect x="554.55" y="595" width="130.89999999999998" height="34" rx="17" fill="#0d1117" stroke="#8c86ee" stroke-width="2" />
+<path d="M 572.1 612 v -4.0 a 4.4 4.4 0 0 1 8.9 0 v 4.0" fill="none" stroke="#8c86ee" stroke-width="1.8"/>
+<rect x="569.1" y="611.2" width="14.8" height="10.4" rx="1.8" fill="#8c86ee" stroke="none" stroke-width="0" />
+<text x="631" y="617" font-size="14" fill="#8885d4" text-anchor="middle" font-weight="bold" >request 1</text>
+<text x="620" y="660" font-size="14" fill="#909fb4" text-anchor="middle" font-weight="normal" >Each message counts: changed, repeated or out of order, it doesn't open.</text>
+</svg>

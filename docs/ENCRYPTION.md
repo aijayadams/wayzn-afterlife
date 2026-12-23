@@ -10,30 +10,11 @@ Whoever has the key can use the door.
 
 ## From a new door to a private line
 
-```mermaid
-flowchart LR
-    A(["New door<br/>no Wi-Fi, no key"])
-    B["<b>1. Set up</b><br/>your phone gives it<br/>the Wi-Fi password"]
-    C["<b>2. Claim</b><br/>the door makes a key<br/>and gives it to you"]
-    D["<b>3. Use</b><br/>both sides prove<br/>they have the key"]
-    E(["Open, close, settings,<br/>console, log, updates"])
-    A --> B --> C --> D --> E
-    D -. "replace the key<br/>whenever you like" .-> D
+<img src="encryption-steps.svg#gh-light-mode-only" alt="From a new door to a private line. New door, no Wi-Fi and no key. Then, encrypted but with nobody proving who they are: 1, set up, your phone gives it the Wi-Fi password; 2, claim, the door makes a key and tells you once. Then, with the key, both prove who they are: 3, use, for open, close, settings, log and updates. Somebody listening learns nothing in any of them. Somebody in between isn't noticed while there is no key, if they are there in that very minute; with the key they get nowhere.">
+<img src="encryption-steps-dark.svg#gh-dark-mode-only" alt="From a new door to a private line. New door, no Wi-Fi and no key. Then, encrypted but with nobody proving who they are: 1, set up, your phone gives it the Wi-Fi password; 2, claim, the door makes a key and tells you once. Then, with the key, both prove who they are: 3, use, for open, close, settings, log and updates. Somebody listening learns nothing in any of them. Somebody in between isn't noticed while there is no key, if they are there in that very minute; with the key they get nowhere.">
 
-    classDef end1 fill:#ccfbf1,stroke:#0f766e,color:#134e4a
-    classDef nokey fill:#fef3c7,stroke:#b45309,color:#78350f
-    classDef key fill:#e0e7ff,stroke:#4f46e5,color:#312e81
-    class A,E end1
-    class B,C nokey
-    class D key
-```
-
-All three steps are encrypted. The difference is what each side knows about the other:
-
-| | Noise handshake | Somebody listening | Somebody in between, pretending to be the door |
-|---|---|---|---|
-| **1. Set up** and **2. Claim** (yellow): there is no key yet | `NN` | Learns nothing | Isn't noticed. They have to be there in that very minute |
-| **3. Use** (blue): both have the key | `NNpsk0` | Learns nothing | Can't: without the key the handshake fails |
+All three steps are encrypted. The first two use Noise's `NN` handshake, where neither side knows the other yet, and the third
+`NNpsk0`, which only works between two that have the same key.
 
 ## A handshake
 
@@ -41,25 +22,8 @@ Both sides make a new pair of numbers for every conversation, a private one and 
 public ones. Each mixes its own private number with the other's public one (X25519) and gets the same secret, which was never
 sent. With `NNpsk0` the door's key is mixed in as well.
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant H as Home Assistant,<br/>a browser or door.py
-    participant D as The door
-    Note over H,D: Both already have: P = SHA-256 of the door's key
-    H->>H: make private a, public A
-    H->>D: A, sealed with P
-    alt sealed with another key
-        D-->>H: 401, nothing else
-    else the right key
-        D->>D: make private b, public B
-        D->>H: B, sealed with P and the shared secret of a and b
-        Note over H,D: Both work out the same two keys from<br/>P, A, B and the shared secret: one for each<br/>direction. a and b are thrown away.
-        H->>D: request no. 0, encrypted (ChaCha20-Poly1305)
-        D->>H: answer no. 0, encrypted
-        H->>D: request no. 1 ...
-    end
-```
+<img src="encryption-handshake.svg#gh-light-mode-only" alt="The handshake. Both sides already have the door's key; P is its SHA-256 and is never sent. Your side makes a private a and a public A and sends A, sealed with P. The door opens it with P; with another key the answer is 401. The door makes a private b and a public B and sends B, sealed with P and the shared secret. Both work out the same two keys, one for each direction, and a and b are thrown away. Then come request 0, answer 0, request 1 and so on, encrypted; one that is changed, repeated or out of order doesn't open.">
+<img src="encryption-handshake-dark.svg#gh-dark-mode-only" alt="The handshake. Both sides already have the door's key; P is its SHA-256 and is never sent. Your side makes a private a and a public A and sends A, sealed with P. The door opens it with P; with another key the answer is 401. The door makes a private b and a public B and sends B, sealed with P and the shared secret. Both work out the same two keys, one for each direction, and a and b are thrown away. Then come request 0, answer 0, request 1 and so on, encrypted; one that is changed, repeated or out of order doesn't open.">
 
 - **The door's key itself is never sent.** Each side shows that it has it by sealing something that only opens with the same key.
 - **Every message is numbered.** One that was changed, repeated, left out or put in another order doesn't open, so nobody can
@@ -73,18 +37,8 @@ sequenceDiagram
 
 ### Setting up the Wi-Fi
 
-```mermaid
-sequenceDiagram
-    participant P as Your phone
-    participant D as New door<br/>(its own Wi-Fi network)
-    P->>D: join the door's network, open the setup page
-    D->>P: the page, with the encryption in it (WebAssembly)
-    P->>D: public A
-    D->>P: public B
-    Note over P,D: NN: one secret, no key yet
-    P->>D: your Wi-Fi's name and password, encrypted
-    D->>D: join your Wi-Fi, close its own network
-```
+A new door opens its own Wi-Fi network, and your phone gets the setup page from it, with the encryption in it (as WebAssembly).
+The page and the door shake hands as above, only without `P`, and your Wi-Fi's name and password go over encrypted.
 
 The door's own network is open, so without this anybody nearby could read your Wi-Fi password. Some phones' sign-in windows
 can't run the encryption. The page then says so and doesn't send the password: finish in the normal browser
@@ -92,26 +46,8 @@ can't run the encryption. The page then says so and doesn't send the password: f
 
 ### Claiming the door
 
-```mermaid
-flowchart TD
-    Q["Home Assistant or the door page<br/>asks for a key, encrypted (NN)"] --> U{"Does the door<br/>have a key?"}
-    U -- "no: new, or factory reset" --> M["The door makes 32 random bytes<br/>with its hardware generator"]
-    U -- yes --> B{"Setup button held 5 s<br/>in the last 2 minutes?"}
-    B -- yes --> M
-    B -- no --> R["403: already claimed"]
-    M --> S["It keeps only a hash of it"]
-    S --> G["It tells you the key, once, encrypted"]
-    G --> O["From now on this key opens<br/>everything, and any older one nothing"]
-
-    classDef q fill:#fef3c7,stroke:#b45309,color:#78350f
-    classDef ok fill:#ccfbf1,stroke:#0f766e,color:#134e4a
-    classDef no fill:#fee2e2,stroke:#b91c1c,color:#7f1d1d
-    classDef step fill:#e0e7ff,stroke:#4f46e5,color:#312e81
-    class U,B q
-    class O ok
-    class R no
-    class Q,M,S,G step
-```
+<img src="encryption-claim.svg#gh-light-mode-only" alt="Claiming. Home Assistant or the door page asks for a key. If the door has none yet, it makes one from 32 random bytes of its hardware, tells you once, encrypted, and keeps a hash. If it has one, it does the same only if its button was held for 5 seconds in the last 2 minutes; otherwise it refuses with 403, already claimed.">
+<img src="encryption-claim-dark.svg#gh-dark-mode-only" alt="Claiming. Home Assistant or the door page asks for a key. If the door has none yet, it makes one from 32 random bytes of its hardware, tells you once, encrypted, and keeps a hash. If it has one, it does the same only if its button was held for 5 seconds in the last 2 minutes; otherwise it refuses with 403, already claimed.">
 
 The key is 256 random bits, written as 52 characters, so it can't be guessed.
 
@@ -120,50 +56,16 @@ The key is 256 random bits, written as 52 characters, so it can't be guessed.
 Home Assistant and the door page can ask for a new key with the present one. The door doesn't switch until the new key has
 arrived and been used, so a network that drops out halfway can't lock you out.
 
-```mermaid
-stateDiagram-v2
-    direction LR
-    state "Old key works" as Old
-    state "Old key works,<br/>new key waits" as Both
-    state "Only the new key works" as New
-    [*] --> Old
-    Old --> Both: asked for a new key
-    Both --> New: first use of the new key
-    Both --> Old: 2 minutes without it
-```
+<img src="encryption-replace.svg#gh-light-mode-only" alt="Replacing the key, over time. The old key works until the new key is used for the first time; from then on it opens nothing. The new key waits from when you ask for it, 2 minutes at most, and after its first use is the only one that works. Not used in time, it is forgotten and the old one goes on working.">
+<img src="encryption-replace-dark.svg#gh-dark-mode-only" alt="Replacing the key, over time. The old key works until the new key is used for the first time; from then on it opens nothing. The new key waits from when you ask for it, 2 minutes at most, and after its first use is the only one that works. Not used in time, it is forgotten and the old one goes on working.">
 
 The switch ends every open conversation. The door stores a key only while it is standing still, so during a move the switch
 waits until the door has stopped.
 
 ## What goes over it
 
-```mermaid
-flowchart LR
-    HA["Home Assistant"]
-    PG["Door page<br/>in a browser"]
-    PY["tools/door.py"]
-    PH["Phone, setting it up"]
-    subgraph door ["The door"]
-        T["/noise/key<br/>/noise/talk"] --> API["Open, close, status,<br/>settings, new key,<br/>Matter pairing code"]
-        L["port 23,<br/>one long line"] --> CON["Console, log,<br/>firmware updates"]
-        C["/noise/claim"] --> CL["The key, once"]
-        S["/setup/hello<br/>/setup/join"] --> W["Wi-Fi name<br/>and password"]
-    end
-    HA == key ==> T
-    PG == key ==> T
-    PY == key ==> T
-    PY == key ==> L
-    HA -. claim .-> C
-    PG -. claim .-> C
-    PH -. set up .-> S
-
-    classDef who fill:#ccfbf1,stroke:#0f766e,color:#134e4a
-    classDef key fill:#e0e7ff,stroke:#4f46e5,color:#312e81
-    classDef nokey fill:#fef3c7,stroke:#b45309,color:#78350f
-    class HA,PG,PY,PH who
-    class T,API,L,CON key
-    class C,CL,S,W nokey
-```
+<img src="encryption-lines.svg#gh-light-mode-only" alt="What goes over it. Without a key yet: your phone, on the door's own network, gives the Wi-Fi's name and password through /setup/hello; Home Assistant or the door page claims the door's key through /noise/claim. With the key: Home Assistant, the door page and tools/door.py send requests through /noise/key, for open, close, status, settings, a new key and the Matter code; tools/door.py uses one long line on port 23 for the console, the log and firmware updates.">
+<img src="encryption-lines-dark.svg#gh-dark-mode-only" alt="What goes over it. Without a key yet: your phone, on the door's own network, gives the Wi-Fi's name and password through /setup/hello; Home Assistant or the door page claims the door's key through /noise/claim. With the key: Home Assistant, the door page and tools/door.py send requests through /noise/key, for open, close, status, settings, a new key and the Matter code; tools/door.py uses one long line on port 23 for the console, the log and firmware updates.">
 
 The requests are the body of ordinary web requests, because a web page can't open any other connection to a door. The console,
 the log and updates share one long connection instead. The door remembers its last 10 conversations; a client whose conversation
@@ -176,19 +78,8 @@ Matter doesn't use any of this: it brings its own encryption, over Thread.
 Firmware up to 2026.12.23 sent the key unencrypted. After an update such a door does both, so nothing stops working, until its
 key is replaced:
 
-```mermaid
-flowchart LR
-    A["Firmware up to 2026.12.23<br/><b>nothing encrypted</b>"] -- "update" --> B["Old key<br/><b>encrypted for those who can,</b><br/>also accepted unencrypted"]
-    B -- "replace the key,<br/>or claim it again" --> C["New key<br/><b>only encrypted</b>"]
-    N(["New door"]) -- claim --> C
-
-    classDef no fill:#fee2e2,stroke:#b91c1c,color:#7f1d1d
-    classDef half fill:#fef3c7,stroke:#b45309,color:#78350f
-    classDef ok fill:#ccfbf1,stroke:#0f766e,color:#134e4a
-    class A no
-    class B half
-    class C,N ok
-```
+<img src="encryption-old-doors.svg#gh-light-mode-only" alt="Firmware 2026.12.23 or older: nothing is encrypted. After the update, with the old key: encrypted for those who can, still accepted unencrypted. After replacing the key: only encrypted. New doors start there.">
+<img src="encryption-old-doors-dark.svg#gh-dark-mode-only" alt="Firmware 2026.12.23 or older: nothing is encrypted. After the update, with the old key: encrypted for those who can, still accepted unencrypted. After replacing the key: only encrypted. New doors start there.">
 
 The rule is simple: **a key that was given out encrypted is only accepted encrypted.** Once Home Assistant or the door page has
 talked to a door encrypted, it never sends that door its key unencrypted again, so something that pretends to be an old door
