@@ -902,7 +902,8 @@ static bool use_doorway = true;         // setting obstruction_detection
 static bool doorway_ok() { DoorwaySnap s = doorway(); return use_doorway ? s.clear : s.reading; }
 // Heat doesn't forbid closing here: the doorway is clear, or it is one of the door's own closes, in its last 5 cm
 // (nearly_shut) or the first since a cold start (Doorway::first_close).
-static bool heat_allows(bool own) { return (own && (nearly_shut(pos_x(), door_closed, homed) || doorway().first_close)) || doorway_ok(); }
+static bool only_current_stops() { return nearly_shut(pos_x(), door_closed, homed) || doorway().first_close; }
+static bool heat_allows(bool own) { return (own && only_current_stops()) || doorway_ok(); }
 static const char *service_move(char dir, Ended *how);  // answers the API during a move; a reason to stop, or null
 static int soft_limit = 0;  // a lower limit for the whole operation (stowing the arm); 0 = none
 static constexpr int STOW_MA = 450;
@@ -1092,7 +1093,7 @@ static Ended go_run(bool react = true) {
   const bool shut = door_closed && op_pct == 100 && go_x < 0;
   if (go_x >= 0) to = go_x;
   constexpr int PRESS_FROM = 150;  // a full close stops short of the frame, then presses home slowly
-  if (shut && x < door_closed - PRESS_FROM) to = door_closed - PRESS_FROM;
+  if (shut) to = door_closed - PRESS_FROM;
   if (!shut && abs(to - x) < 10) { say("go: already there\n"); return Ended::DONE; }
   char dir = to > x ? 'b' : 'a';
   LegResult r = {Leg::ARRIVED, false, 0, Ended::DONE};
@@ -1513,7 +1514,8 @@ static const char *service_move(char dir, Ended *how) {
   led_refresh();
   if (!h2_client) h2_read_lines();  // Matter commands arrive from the H2 during a move too
   const char *stop = api_commands(dir, how);
-  if (!stop && dir == 'b' && !attended && !door_calibrating && homed && door.auto_open && doorway().present)
+  if (!stop && dir == 'b' && !attended && !door_calibrating && homed && door.auto_open && doorway().present &&
+      !only_current_stops())
     stop = "a dog wants out", *how = Ended::DOORWAY;
   if (!attended && tilt.up != door.arm_up) {
     door.arm(millis(), tilt.up);
