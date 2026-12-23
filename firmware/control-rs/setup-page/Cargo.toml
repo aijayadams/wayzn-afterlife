@@ -1,0 +1,23 @@
+[package]
+name = "setup-page"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "The encryption for the door's setup page, for browsers (WebAssembly)"
+
+# Built by control/build.rs.
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+door-noise = { path = "../noise" }
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[workspace]

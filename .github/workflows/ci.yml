@@ -105,7 +105,7 @@ jobs:
       - name: The same as the C++ firmware on the same inputs
         run: cargo test --locked -p against-cpp
       - name: Its own tests, and random days with a simulated door
-        run: cargo test --locked -p door-logic
+        run: cargo test --locked -p door-logic -p door-noise
 
   rust-proofs:
     name: Rust proofs
@@ -147,7 +147,7 @@ jobs:
           key: rust-build-${{ hashFiles('firmware/control-rs/control/Cargo.lock') }}
       - name: Install Rust and espflash
         run: |
-          rustup toolchain install $RUST --profile minimal --target riscv32imac-unknown-none-elf
+          rustup toolchain install $RUST --profile minimal --target riscv32imac-unknown-none-elf --target wasm32-unknown-unknown
           rustup default $RUST
           command -v espflash || cargo install --locked espflash --version $ESPFLASH
       - name: Build

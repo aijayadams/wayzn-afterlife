@@ -1,0 +1,10 @@
+[package]
+name = "door-noise"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "What a phone and a door say to each other encrypted (Noise): the same code on both sides"
+
+[dependencies]
+snow = { version = "0.10.3", default-features = false, features = ["use-chacha20poly1305", "use-curve25519", "use-sha2"] }

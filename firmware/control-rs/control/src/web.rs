@@ -11,6 +11,7 @@ use critical_section::Mutex;
 use door_logic::{
     board::Command,
     http::{Request, Wanted, escaped, parse, refusal, wanted},
+    key,
     setup::{ADDRESS, chosen, joining},
     status::About,
 };
@@ -26,6 +27,8 @@ const BODY_MAX: usize = 399;
 
 const JSON: &str = "application/json";
 const HOME: &str = include_str!("home.html");
+/// The setup page's encryption (`setup-page`).
+const NOISE: &[u8] = include_bytes!(env!("NOISE_WASM"));
 
 pub const VERSION: &str = match option_env!("WAYZN_VERSION") {
     Some(v) => v,
@@ -39,11 +42,13 @@ struct Response {
     preflight: bool,
     /// Look there instead.
     location: Option<String>,
+    /// This instead of `body`.
+    file: Option<&'static [u8]>,
 }
 
 impl Response {
     fn json(code: u16, body: impl Into<String>) -> Self {
-        Self { code, kind: JSON, body: body.into(), preflight: false, location: None }
+        Self { code, kind: JSON, body: body.into(), preflight: false, location: None, file: None }
     }
 
     fn page(body: impl Into<String>) -> Self {
@@ -55,22 +60,64 @@ impl Response {
     }
 }
 
-/// The setup page's forms: on the setup network, or a new network with the door's key.
-fn set_up(asker: usize, request: &Request<'_>, body: &str) -> Response {
-    let there = asker >= shared::HOME_ASKERS;
-    let text = |code, text: &str| Response { kind: "text/plain", ..Response::json(code, text) };
-    let look = request.path == "/setup/scan";
-    if !there && (look || !claim::right(request.key)) {
+/// Or, to try the setup page without leaving the home network, a trial that takes that for it.
+fn on_the_setup_network(asker: usize) -> bool {
+    asker >= shared::HOME_ASKERS || (crate::TRIAL_S.is_some() && option_env!("SETUP_AT_HOME").is_some())
+}
+
+fn text(code: u16, text: &str) -> Response {
+    Response { kind: "text/plain", ..Response::json(code, text) }
+}
+
+/// Storing a network stops everything for a moment.
+fn moving() -> bool {
+    shared(|s| s.panel.is_some_and(|p| p.moving.is_some()))
+}
+
+/// What the setup page asks for, on the setup network only.
+fn from_the_page(request: &Request<'_>, body: &str) -> Response {
+    setup::used();
+    match request.path {
+        "/setup/scan" => {
+            setup::ASK.signal(setup::Ask::Look);
+            Response::page(setup::looking())
+        }
+        "/setup/hello" => match setup::hello(body) {
+            Some(answer) => text(200, &answer),
+            None => text(400, "The encryption failed. Reload the page and try again."),
+        },
+        "/setup/join" => {
+            let Some((mut talk, network)) = setup::opened(body) else {
+                return text(400, "The encryption failed. Reload the page and try again.");
+            };
+            let reply = match &network {
+                None => "This network name or password can't be right: a password has 8 to 63 characters.",
+                Some(_) if moving() => "The door is moving: try again.",
+                Some(_) => "ok",
+            };
+            if let (Some((name, password)), "ok") = (network, reply) {
+                shared::log("setup: a network came encrypted".into());
+                setup::ASK.signal(setup::Ask::Join(name, password));
+            }
+            text(200, &talk.seal(reply.as_bytes()).map(|b| key::hex(&b)).unwrap_or_default())
+        }
+        // How the page gets on in this phone.
+        "/setup/says" => {
+            let said: String = body.chars().filter(|c| (' '..='~').contains(c)).take(220).collect();
+            shared::log(format!("setup: page: {said}"));
+            text(200, "")
+        }
+        _ => text(403, "a network is only taken encrypted here: use the page"),
+    }
+}
+
+/// A new network with the door's key, from the home network.
+fn with_the_key(request: &Request<'_>, body: &str) -> Response {
+    if request.path != "/setup/wifi" || !claim::right(request.key) {
         return text(403, "only on the setup network");
     }
-    setup::used();
-    if look {
-        setup::ASK.signal(setup::Ask::Look);
-        return Response::page(setup::looking());
-    }
     let Some((name, password)) = chosen(body) else { return text(400, "network name or password not valid") };
-    // Storing it stops everything for a moment.
-    if shared(|s| s.panel.is_some_and(|p| p.moving.is_some())) {
+    if moving() {
         return text(409, "the door is moving: try again");
     }
     let page = Response::page(joining(&name));
@@ -83,13 +130,20 @@ async fn respond(asker: usize, request: &Request<'_>, body: &str) -> Response {
         ("OPTIONS", _) => {
             return Response { code: 204, preflight: true, ..Response::page("") };
         }
-        ("GET", "/") if asker >= shared::HOME_ASKERS => {
+        ("GET", "/") if on_the_setup_network(asker) => {
             setup::used();
             return Response::page(setup::home());
         }
         ("GET", "/") => return Response::page(HOME),
-        ("POST", "/setup/scan" | "/setup/wifi") => return set_up(asker, request, body),
-        (_, path) if asker >= shared::HOME_ASKERS && !path.starts_with("/api/") => {
+        ("GET", "/setup/noise.wasm") if on_the_setup_network(asker) => {
+            setup::used();
+            return Response { file: Some(NOISE), kind: "application/wasm", ..Response::page("") };
+        }
+        ("POST", path) if on_the_setup_network(asker) && path.starts_with("/setup/") => {
+            return from_the_page(request, body);
+        }
+        ("POST", "/setup/scan" | "/setup/wifi") => return with_the_key(request, body),
+        (_, path) if on_the_setup_network(asker) && !path.starts_with("/api/") => {
             // Every address leads to the setup page: that is how phones find it.
             let location = Some(format!("http://{}/", Ipv4Address::from(ADDRESS)));
             return Response { code: 302, location, ..Response::page("") };
@@ -163,13 +217,15 @@ async fn send(socket: &mut TcpSocket<'_>, r: &Response) -> Option<()> {
                  Access-Control-Allow-Headers: Authorization, Content-Type\r\n\
                  Access-Control-Allow-Private-Network: true\r\nAccess-Control-Max-Age: 600\r\n";
     } else {
-        head += &format!("Content-Type: {}\r\nContent-Length: {}\r\n", r.kind, r.body.len());
+        head +=
+            &format!("Content-Type: {}\r\nContent-Length: {}\r\n", r.kind, r.file.map_or(r.body.len(), <[u8]>::len));
     }
     head += "\r\n";
     head += &r.body;
-    let mut rest = head.as_bytes();
-    while !rest.is_empty() {
-        rest = &rest[socket.write(rest).await.ok()?..];
+    for mut rest in [head.as_bytes(), r.file.unwrap_or_default()] {
+        while !rest.is_empty() {
+            rest = &rest[socket.write(rest).await.ok()?..];
+        }
     }
     socket.flush().await.ok()
 }

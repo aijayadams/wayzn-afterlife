@@ -27,7 +27,7 @@ A new board takes the `rust` `factory` file, [over J1](../README.md#ready-made-f
 
 ## Build it
 
-It takes [Rust](https://rustup.rs) with the target `riscv32imac-unknown-none-elf`, and
+It takes [Rust](https://rustup.rs) with the targets `riscv32imac-unknown-none-elf` and `wasm32-unknown-unknown` (for the setup page), and
 [espflash](https://github.com/esp-rs/espflash) to make the file. From `control/`:
 
 ```

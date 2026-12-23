@@ -180,14 +180,20 @@ pub fn page(networks: &[String], failed: Option<&str>, host: &str) -> String {
     });
     format!(
         "{HEAD}</head><body><h1>Dog door setup</h1>{failed}<p>Pick your home Wi-Fi and type its password.</p>\
-         <form method=post action=/setup/wifi><select name=ssid>{options}</select>\
-         <input name=other placeholder='or type a network name'>\
-         <input name=psk type=password placeholder='Wi-Fi password'><button>Connect</button></form>\
-         <form method=post action=/setup/scan><button>My Wi-Fi isn't listed: look again</button></form>\
+         <form id=form><select id=ssid>{options}</select>\
+         <input id=other placeholder='or type a network name' autocapitalize=off autocorrect=off>\
+         <input id=psk type=password placeholder='Wi-Fi password'><button id=go disabled>Connect</button></form>\
+         <p id=state>Getting the encryption ready…</p>\
+         <noscript><p><b>This needs JavaScript.</b> Open http://192.168.4.1 in an ordinary browser.</p></noscript>\
+         <form id=again method=post action=/setup/scan><button>My Wi-Fi isn't listed: look again</button></form>\
          <p>The door joins it and this network goes away. If the password was wrong, it comes back within about a \
-         minute. Then add the door in Home Assistant, or open http://{host}.local.</p></body></html>"
+         minute. Then add the door in Home Assistant, or open http://{host}.local.</p>\
+         <script>{SCRIPT}</script></body></html>"
     )
 }
+
+/// Sends the password encrypted, or not at all.
+const SCRIPT: &str = include_str!("setup.js");
 
 /// While it looks again.
 pub fn looking(own_name: &str) -> String {
@@ -229,9 +235,26 @@ pub fn chosen(body: &str) -> Option<(String, String)> {
     let name = typed.or_else(|| field(body, "ssid"))?;
     // One that can't be read is not the same as none.
     let password = if body.contains("psk=") { field(body, "psk")? } else { String::new() };
+    usable(name, password)
+}
+
+fn usable(name: String, password: String) -> Option<(String, String)> {
     // 0 = an open network; WPA wants at least 8.
     let fits = (1..=32).contains(&name.len()) && (password.is_empty() || (8..=63).contains(&password.len()));
     fits.then_some((name, password))
+}
+
+/// The same from the setup page, once decrypted: the name, a zero, the password.
+pub fn sent(text: &[u8]) -> Option<(String, String)> {
+    let (name, password) = core::str::from_utf8(text).ok()?.split_once('\0')?;
+    usable(name.into(), password.into())
+}
+
+/// Bytes written as hexadecimal.
+pub fn unhex(text: &str) -> Option<Vec<u8>> {
+    let (pairs, []) = text.as_bytes().as_chunks::<2>() else { return None };
+    let digit = |b: u8| (b as char).to_digit(16);
+    pairs.iter().map(|[a, b]| Some((digit(*a)? << 4 | digit(*b)?) as u8)).collect()
 }
 
 #[cfg(test)]
@@ -342,6 +365,18 @@ mod tests {
     }
 
     #[test]
+    fn what_was_sent() {
+        let is = |a: &str, b: &str| Some((String::from(a), String::from(b)));
+        assert_eq!(sent("Café &=\0p&ss=w+rd".as_bytes()), is("Café &=", "p&ss=w+rd"));
+        assert_eq!(sent(b"open\0"), is("open", ""));
+        for bad in [&b""[..], b"name", b"\0password", b"a\0short", b"a\0pass\xffword", &[b'a'; 40]] {
+            assert_eq!(sent(bad), None);
+        }
+        assert_eq!(unhex("00fFa1"), Some(vec![0, 255, 0xa1]));
+        assert!(unhex("0").is_none() && unhex("0g").is_none() && unhex("+1").is_none());
+    }
+
+    #[test]
     fn the_page() {
         let found = [("b", -70), ("", -10), ("<i>\"x\"", -50), ("b", -40)].map(|(n, d)| (String::from(n), d));
         let names = networks(found.into());
@@ -349,6 +384,7 @@ mod tests {
         let page = page(&names, Some("<b>"), "door");
         assert!(page.contains("<option value=\"&lt;i&gt;&quot;x&quot;\">") && page.contains("join &lt;b&gt;."));
         assert!(!page.contains("<i>"));
+        assert!(!page.contains("/setup/wifi") && !page.contains("name=psk"), "nothing sends the password as it is");
     }
 
     #[test]
