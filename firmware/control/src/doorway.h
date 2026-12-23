@@ -43,6 +43,7 @@ class Doorway {
       if (!warm_started) warm_started = true, warm_t0 = now;
       if (now - warm_t0 < WARMUP_MS) return;
       warming = false;
+      first = true;
       relearn();
     }
     if (check_restore) {  // the first frame after restore(): the whole view can come back shifted (seen +-0.4 C, 2026-12-20)
@@ -62,6 +63,8 @@ class Doorway {
       for (int i = 0; i < 64; i++) det.bg[i] += restore_shift;
     }
     door_open = known && !closed;
+    if (known && closed) first = false;
+    det.follow = first && door_open && !still;
     last = det.update(t, closed, known, open_frac);
     // Relearn on drift only while closed or lost, as the ESP32 Add-on: when open, a stuck "occupied" just keeps it open.
     if (drift.update(t, last.occupied, now) && still && (closed || !known)) relearn(), relearns++;
@@ -73,6 +76,9 @@ class Doorway {
   }
   bool reading(uint32_t now) const { return have && now - last_ms < STALE_MS; }
   bool clear(uint32_t now) const { return reading(now) && !warming && det.ready && !last.occupied; }
+  // The door hasn't been closed since a cold start: the sensor has never seen the panel arrive, so in the door's own close
+  // only the motor current stops it. A dog still there when it is shut gets a full open.
+  bool first_close(uint32_t now) const { return first && reading(now) && !warming && det.ready; }
   const char *state(uint32_t now) const {
     return !reading(now) ? "sensor not reading" : warming ? "sensor warming up" : !det.ready ? "learning the empty doorway"
            : last.occupied ? "occupied" : "clear";
@@ -82,7 +88,7 @@ class Doorway {
  private:
   ge2::DriftWatch drift;
   float prev[64];
-  bool door_open = false, have = false, warm_started = false, check_restore = false;
+  bool first = false, door_open = false, have = false, warm_started = false, check_restore = false;
   int same = 0;
   uint32_t warm_t0 = 0, last_ms = 0;
 };

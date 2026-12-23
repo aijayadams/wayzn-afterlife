@@ -273,7 +273,48 @@ static void morning() {
   CHECK(late == 0);
 }
 
+// First closes after a cold start (2026-12-22, test/data/cold-start.txt.gz: "# ...", then lines as in warm-view). The
+// sensor had learned the doorway with the door fully open. The real closes stopped on the panel's own warmth; these are
+// their moving parts put together. Only the first goes all the way.
+static void cold_start() {
+  puts("-- the first close after a cold start");
+  for (float dog : {0.0f, 1.0f, 1.5f, 3.0f}) {
+    FILE *f = popen("gzip -dc test/data/cold-start.txt.gz", "r");
+    char line[600];
+    Doorway *d = nullptr;
+    int wrong = 0, runs = 0, shut = 0, n_shut = 0, false_presence = 0, seen = 0, lost = 0;
+    uint32_t end = 0;
+    while (f && fgets(line, sizeof line, f)) {
+      if (line[0] == '#') { delete d; d = new Doorway; runs++, n_shut = 0; continue; }
+      char *at = line;
+      uint32_t t = 100000 + strtoul(at, &at, 10);
+      char ph = *++at;
+      int p = strtol(at + 1, &at, 10);
+      float px[64];
+      for (float &x : px) x = strtol(at, &at, 10) / 4.0f - 16;
+      if (d->warming) { d->frame(px, t - 95000, false, true, true, 1); CHECK(!d->first_close(t - 95000)); }
+      // A dog walks up with the door halfway and stays.
+      if (dog && ph != 'O' && p > -7000) for (int i : {33, 34, 41, 42}) px[i] += dog;
+      bool closed = ph == 'C';
+      d->frame(px, t, closed, true, ph != 'c', fminf(1, fmaxf(0, p / -5366.0f)));
+      wrong += d->first_close(t) != (d->det.ready && !closed);
+      if (!dog && ph != 'O') false_presence += d->last.present;
+      if (closed && n_shut++ >= 5) shut++, seen += d->last.present;
+      if (dog && ph == 'c' && p > -5000) lost += d->clear(t);
+      end = t;
+    }
+    if (f) pclose(f);
+    printf("     dog %.1f C: %d closes; false presence %d frames; shut %d frames, dog seen in %d; moving with a dog, called clear %d\n", dog, runs, false_presence, shut, seen, lost);
+    CHECK(runs == 3 && shut > 15 && end);
+    CHECK(wrong == 0);  // it ends with the door shut
+    CHECK(false_presence == 0);
+    if (dog) CHECK(seen == shut);  // it is still there when the door is shut, which then opens fully
+    delete d;
+  }
+}
+
 int main() {
+  cold_start();
   nearly();
   morning();
   panel();

@@ -86,6 +86,10 @@ On 21 recordings from one door (42,000 frames), labelled from a camera:
   allows for up to 0.4 °C of that. On 113 recorded closes the door turned back 12 times instead of 32. After a very cold
   open it can still happen, and three times in 2 minutes is a fault that keeps the door open. A dog that reads under 1 °C
   beside the closing panel can be missed by this; the motor current still stops the door.
+- **In the first close after a power cut** the Board swap doesn't use the sensor to stop either: it learned the doorway
+  with the door fully open, and the panel sliding into view reads up to 1 °C warmer. Only the motor current stops that
+  close. It still starts only once the sensor is warm and the doorway clear, and a dog standing there when the door is
+  shut gets a full open.
 - **In the last 5 cm of a close** the Board swap doesn't use the sensor: the panel fills its view. Only the motor current
   stops the door there. If a dog is at the door once it is shut, it opens fully again.
 - **On a warm day** a dog stands out less. All recordings were made below 18 °C.

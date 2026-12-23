@@ -28,6 +28,10 @@
 //    32 of 113 recorded closes turned back, mostly on those cells (12 with this rule). Warmth up to the closed scene
 //    is covered, but by no more than near_cap (0.4 C) and only once the panel is in view (near_closed), so a
 //    dog (1 C or more) still reads as occupied, also on cells that cooled more than that.
+// 8. First close after a cold start (Board swap only). The doorway was learned with the door fully open, there is no
+//    closed-door snapshot, and the panel sliding in reads +0.4 C after a quarter of the way and +1.0 closed, on 4-6
+//    pixels. While `follow` is set the background follows warming as slow as that. A pixel that jumps further than the
+//    panel ever does is a dog and is left alone, so it is still seen when the door is shut.
 // 6. Residue release. After a dog lies or stands by the door and leaves, the floor where it was
 //    stays warm (0.4-0.7 reference-C over the background, one or two pixels) and rule 4 holds
 //    `occupied` until that warmth has been learned at alpha_present (~8 min): the door stays open
@@ -108,6 +112,10 @@ struct Params {
   // panel or the room coming back, not a dog; anything warmer still counts in full.
   float near_closed = 0.6f;     // open fraction below which the closed scene is expected
   float near_cap = 0.4f;        // most it may cover per pixel in one close (C)
+  // [8] the panel's first arrival after a cold start
+  float follow_rate = 0.015f;   // follows warming by at most this per frame (the panel at full speed: ~0.006 on average)
+  float follow_max = 0.5f;      // not on a pixel this far above the background: that is a dog
+  float follow_cap = 1.3f;      // most it may follow per pixel in one close (C)
   float var_rate = 0.0005f;     // noise learning rate (frame-difference variance), while clear
   // [6] residue release
   int res_frames = 900;         // a warm pixel still (no re-warming) this long (90 s) is residue; 0 = off
@@ -162,6 +170,7 @@ class Detector {
   uint16_t still[64];    // [6] frames the pixel has been warm without re-warming
   float cover[64];       // [7] what has been covered in this close
   bool ready = false;
+  bool follow = false;   // [8] set by the caller while the panel moves in its first close
 
   Detector() { reset(); }
 
@@ -209,6 +218,14 @@ class Detector {
         float target = ref[i] - c < now ? ref[i] - c : now;         // never above that: it only covers warmth
         float step = target - bg[i];
         if (step > p.near_cap - cover[i]) step = p.near_cap - cover[i];
+        if (step > 0) { cover[i] += step; bg[i] += step; s[i] -= step; s2[i] -= step; s3[i] -= step; }
+      }
+    }
+    else if (follow) {
+      for (int i = 0; i < 64; i++) {
+        if (s[i] >= p.follow_max) continue;
+        float step = s[i] < p.follow_rate ? s[i] : p.follow_rate;
+        if (step > p.follow_cap - cover[i]) step = p.follow_cap - cover[i];
         if (step > 0) { cover[i] += step; bg[i] += step; s[i] -= step; s2[i] -= step; s3[i] -= step; }
       }
     }
