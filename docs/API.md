@@ -113,7 +113,8 @@ For owners: [PAIRING.md](PAIRING.md).
 
 ## Encrypted
 
-Requests go encrypted with [Noise](https://noiseprotocol.org): neither the key nor anything else can be read on the way. A
+Requests go encrypted with [Noise](https://noiseprotocol.org): neither the key nor anything else can be read on the way
+([how it works, with pictures](ENCRYPTION.md)). A
 door that can announces `noise=1`; older firmware answers `404` to `/noise/...`. Messages go as the bodies of ordinary `POST`
 requests, written in hexadecimal. [`tools/door.py`](../tools/door.py) does it from a computer:
 `tools/door.py <door address> ask GET /api/status`.
