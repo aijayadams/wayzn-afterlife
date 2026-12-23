@@ -12,7 +12,7 @@ use embassy_net::{
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 
 use crate::{
-    claim, report,
+    claim, memory, report,
     shared::{self, net, now_ms, shared},
     storage, syslog, update, web,
 };
@@ -55,10 +55,12 @@ fn status() -> String {
     let crash = shared(|s| s.crash.clone());
     let crash = if crash.is_empty() { crash } else { format!("CRASHED before this start, {crash}\n") };
     format!(
-        "fw {} (Rust, built {}), {confirmed}\n{crash}up {uptime_s} s, {} bytes free, network up {}\n{}\n",
+        "fw {} (Rust, built {}), {confirmed}\n{crash}up {uptime_s} s, {} bytes free (at least {} so far), {} of the stack never used, network up {}\n{}\n",
         web::VERSION,
         env!("BUILT"),
         esp_alloc::HEAP.free(),
+        memory::least(),
+        memory::stack_never_used(),
         net::UP.load(Relaxed),
         door.as_deref().unwrap_or("the door's loop hasn't said anything yet"),
     )
