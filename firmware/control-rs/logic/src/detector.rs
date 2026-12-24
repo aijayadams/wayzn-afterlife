@@ -221,7 +221,7 @@ impl Pixel {
 enum CatchUp {
     /// Toward the closed-door snapshot, never above it.
     Snapshot,
-    /// There is none: follow slow warming only (a dog is a ~1 C step, the scene warms ~0.015 C/s).
+    /// There is none, or a cold one: follow slow warming only (a dog is a ~1 C step, the scene warms ~0.015 C/s).
     Slowly,
 }
 
@@ -233,6 +233,8 @@ pub struct Detector {
     px: [Pixel; 64],
     /// The background when the door last started to open.
     snapshot: Option<Pixels>,
+    /// It was taken while the scene still warmed back from the close before.
+    cold_snapshot: bool,
     learned: u16,
     have_prev: bool,
     /// The last known door state; `None` until the first one.
@@ -261,6 +263,7 @@ impl Detector {
             follow: false,
             px: [Pixel { var, ..Pixel::default() }; 64],
             snapshot: None,
+            cold_snapshot: false,
             learned: 0,
             have_prev: false,
             was_closed: None,
@@ -278,7 +281,8 @@ impl Detector {
     /// doorway again with the door open).
     pub fn reset(&mut self, keep_snapshot: bool) {
         let snapshot = self.snapshot.filter(|_| keep_snapshot);
-        *self = Self { snapshot, ..Self::new(self.p.clone()) };
+        let cold_snapshot = self.cold_snapshot && snapshot.is_some();
+        *self = Self { snapshot, cold_snapshot, ..Self::new(self.p.clone()) };
     }
 
     /// Whether the background has been learned.
@@ -450,11 +454,18 @@ impl Detector {
     fn watch_door(&mut self, panel: Panel) {
         let Panel::Known { closed, .. } = panel else { return };
         match (self.was_closed.replace(closed), closed) {
-            (Some(true), false) => self.snapshot = Some(self.background()),
-            (Some(false), true) => match self.snapshot {
-                Some(_) => self.recover_left = self.p.recover_frames,
-                None => self.noref_left = self.p.recover_frames,
-            },
+            (Some(true), false) => {
+                self.cold_snapshot = self.recover_left > 0 || self.noref_left > 0;
+                self.snapshot = Some(self.background());
+            }
+            (Some(false), true) => {
+                if self.snapshot.is_some() {
+                    self.recover_left = self.p.recover_frames;
+                }
+                if self.snapshot.is_none() || self.cold_snapshot {
+                    self.noref_left = self.p.recover_frames;
+                }
+            }
             _ => {}
         }
     }

@@ -17,7 +17,10 @@
 //    1.0 C (cold air), which hides a dog standing there. The background may not sit more than
 //    `cool_clamp` above the smoothed scene, so warming is measured against the cold scene.
 //    After the door closes the scene warms back over 1-2 min; the background then recovers
-//    toward the pre-open background (never above it) instead of calling that warmth a dog.
+//    toward the pre-open background (never above it) instead of calling that warmth a dog. If the
+//    door opened again before that was over, the pre-open background is itself too cold: then slow
+//    warming is followed past it. Without that, each false opening made the next one, and an empty
+//    door on a cold morning opened eight times in a row.
 // 4. Per-pixel learning freeze. While occupied, only the warm pixels stop learning; the rest
 //    of the scene keeps tracking drift, so a long "occupied" cannot be prolonged by drift
 //    elsewhere.
@@ -176,7 +179,7 @@ class Detector {
 
   // keep_ref: the closed-door snapshot stays (learning the empty doorway again with the door open).
   void reset(bool keep_ref = false) {
-    ready = false; n_ = 0; have_prev_ = false; have_ref_ = have_ref_ && keep_ref; was_closed_ = true;
+    ready = false; n_ = 0; have_prev_ = false; have_ref_ = have_ref_ && keep_ref; ref_cold_ = ref_cold_ && have_ref_; was_closed_ = true;
     rec_left_ = noref_left_ = 0; known_ = false; present_ = occupied_ = false; on_run_ = off_run_ = occ_clear_ = 0;
     warm_ = 0;
     for (int i = 0; i < 64; i++) { s[i] = 0; var[i] = p.noise_ref * p.noise_ref; s2[i] = s3[i] = 0; hi[i] = hs[i] = 0; still[i] = 0; cover[i] = 0; }
@@ -292,10 +295,15 @@ class Detector {
     if (door_known) {
       if (!known_) known_ = true;
       else {
-        if (was_closed_ && !door_closed) { memcpy(ref, bg, sizeof bg); have_ref_ = true; ref_seq_++; }
+        if (was_closed_ && !door_closed) {
+          ref_cold_ = rec_left_ > 0 || noref_left_ > 0;  // still warming back from the last close
+          memcpy(ref, bg, sizeof bg);
+          have_ref_ = true;
+          ref_seq_++;
+        }
         if (door_closed && !was_closed_) {
           if (have_ref_) rec_left_ = p.recover_frames;
-          else noref_left_ = p.recover_frames;
+          if (!have_ref_ || ref_cold_) noref_left_ = p.recover_frames;
         }
       }
       was_closed_ = door_closed;
@@ -317,7 +325,7 @@ class Detector {
         }
       }
     }
-    // No snapshot: follow slow warming only (a dog is a ~1 C step, the scene warms ~0.015 C/s).
+    // No snapshot, or a cold one: follow slow warming only (a dog is a ~1 C step, the scene warms ~0.015 C/s).
     if (noref_left_ > 0 && door_closed) {
       noref_left_--;
       for (int i = 0; i < 64; i++) {
@@ -356,7 +364,7 @@ class Detector {
   int n_ = 0, on_run_ = 0, off_run_ = 0, occ_clear_ = 0, rec_left_ = 0, noref_left_ = 0;
   uint32_t ref_seq_ = 0;
   uint64_t warm_ = 0;  // [6] bit i = pixel i is warm on the 5 s trend
-  bool have_prev_ = false, have_ref_ = false, was_closed_ = true, known_ = false, present_ = false, occupied_ = false;
+  bool have_prev_ = false, have_ref_ = false, ref_cold_ = false, was_closed_ = true, known_ = false, present_ = false, occupied_ = false;
 };
 
 // Raw AMG88xx pixel (12-bit two's complement, 0.25 C/LSB) to degrees C.

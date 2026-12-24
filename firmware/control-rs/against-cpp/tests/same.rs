@@ -374,7 +374,20 @@ fn recordings() {
 /// panel coming back into view (`firmware/control/test/door_test.cpp`, `morning`).
 #[test]
 fn cold_morning() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../control/test/data/warm-view.txt.gz");
+    let (frames, occupied) = recorded_morning("warm-view.txt.gz", Some(767_000));
+    assert!(frames > 13_000 && occupied > 1000);
+}
+
+/// The door opened again while it still warmed back from the last close (`door_test.cpp`, `reopened`).
+#[test]
+fn reopened() {
+    let (frames, occupied) = recorded_morning("reopened.txt.gz", None);
+    assert!(frames > 12_000 && occupied > 1000);
+}
+
+/// How many frames, and how many of them occupied. relearn_ms: when the owner had the doorway learned again.
+fn recorded_morning(file: &str, relearn_ms: Option<u32>) -> (u32, u32) {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../control/test/data").join(file);
     let (cpp, mut rs) = (unsafe { dw_new() }, Doorway::default());
     let (mut frames, mut occupied, mut learned) = (0, 0, false);
     for line in BufReader::new(flate2::read::GzDecoder::new(File::open(path).unwrap())).lines() {
@@ -384,7 +397,7 @@ fn cold_morning() {
         let frac = (n.next().unwrap().parse::<f32>().unwrap() / -5366.0).clamp(0.0, 1.0);
         let t: Vec<f32> = n.map(|v| v.parse::<f32>().unwrap() / 4.0 - 16.0).collect();
         let t = Pixels::try_from(t).unwrap();
-        if !learned && ms >= 767_000 {
+        if !learned && relearn_ms.is_some_and(|at| ms >= at) {
             learned = true;
             rs.relearn();
             unsafe { dw_relearn(cpp) };
@@ -405,7 +418,7 @@ fn cold_morning() {
     }
     unsafe { dw_free(cpp) };
     println!("{frames} frames, occupied {occupied}");
-    assert!(frames > 13_000 && occupied > 1000);
+    (frames, occupied)
 }
 
 /// First closes after a cold start (`firmware/control/test/door_test.cpp`, `cold_start`), empty and with a dog.

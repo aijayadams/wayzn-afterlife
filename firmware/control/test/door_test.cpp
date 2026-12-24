@@ -273,6 +273,30 @@ static void morning() {
   CHECK(late == 0);
 }
 
+// A dog opens the door again 6 s after it closed, twice on a cold morning (test/data/reopened.txt.gz, lines as in
+// warm-view). After that nobody is there: the panel only warms back, up to 1.2 C in half a minute.
+static void reopened() {
+  puts("-- opened again while the closed door still warms back");
+  FILE *f = popen("gzip -dc test/data/reopened.txt.gz", "r");
+  Doorway d;
+  d.warming = false;
+  long ms, frames = 0;
+  int p, v, dog = 0, empty = 0;
+  char ph;
+  while (f && fscanf(f, "%ld %c %d", &ms, &ph, &p) == 3) {
+    float t[64];
+    for (float &x : t) { if (fscanf(f, "%d", &v) != 1) break; x = v / 4.0f - 16; }
+    d.frame(t, ms, ph == 'C', true, ph == 'C' || ph == 'O', fminf(1, fmaxf(0, p / -5366.0f)));
+    if (ph == 'C') (ms < 400000 ? dog : empty) += d.last.present;
+    frames++;
+  }
+  if (f) pclose(f);
+  printf("     %ld frames; closed: a dog seen in %d, one that wasn't there in %d\n", frames, dog, empty);
+  CHECK(frames > 12000);
+  CHECK(dog > 0);
+  CHECK(empty == 0);
+}
+
 // First closes after a cold start (2026-12-22, test/data/cold-start.txt.gz: "# ...", then lines as in warm-view). The
 // sensor had learned the doorway with the door fully open. The real closes stopped on the panel's own warmth; these are
 // their moving parts put together. Only the first goes all the way.
@@ -317,6 +341,7 @@ int main() {
   cold_start();
   nearly();
   morning();
+  reopened();
   panel();
   logic();
   stow();
