@@ -303,8 +303,8 @@ static void quickZeroUnit() {
   CHECK(!qz::seekOk(-15000, 13588));  // a slipping count, or not the end stop
   CHECK(qz::openEnd(13588) == -13588);
   // The first close: on the seal, as after a calibration (-68..-71), is good.
-  CHECK(qz::firstCloseOk(true, -69, false) && qz::firstCloseOk(true, -95, false) && qz::firstCloseOk(true, -60, false));
-  CHECK(!qz::firstCloseOk(true, -52, false));   // reached the -50 target without a stall: short of the seal
+  CHECK(qz::firstCloseOk(true, -69, false) && qz::firstCloseOk(true, -95, false) && qz::firstCloseOk(true, -61, false));
+  CHECK(!qz::firstCloseOk(true, -60, false));   // reached the -50 target without a stall: short of the seal
   CHECK(!qz::firstCloseOk(true, -100, false));  // outside the STM's closed window
   CHECK(!qz::firstCloseOk(false, -300, false)); // didn't come to rest closed
   CHECK(!qz::firstCloseOk(true, -70, true));    // reversed on its own effort limit

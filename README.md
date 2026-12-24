@@ -69,6 +69,10 @@ case open for now.
 empty for 10 seconds, the door calibrates itself: it opens fully and closes, which takes about 90 seconds. Meanwhile
 the new ESP32, which doesn't know any Wi-Fi yet, starts its own `wayzn-door-…` network for setup.
 
+If it hasn't closed properly after a few minutes, or stays open with a fault, go on with steps 4 and 5. Then measure
+with a tape how far the panel slides from fully closed to fully open, enter it as **Expected travel**, and press
+**Clear fault**: it calibrates again. On some doors Wayzn's motor controller can't finish a calibration without it.
+
 **4. If you use Home Assistant, install the [`wayzn`](https://github.com/aijayadams/wayzn) integration,** from HACS
 (as a custom repository) or by hand ([how](docs/PAIRING.md)).
 

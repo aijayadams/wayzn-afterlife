@@ -37,13 +37,16 @@ Never connect USB while the ESP32 is powered from the door. An update over Wi-Fi
 
 The STM32 forgets its position whenever it restarts. Then, once the doorway has been clear for 10 s:
 
-- **Quick re-zero,** if a calibration has stored the travel: finds the open end only. The next close has to end on the
-  seal; if it doesn't, a full calibration runs.
+- **Quick re-zero,** if a calibration has stored the travel: finds the open end only, then closes once the STM32 has
+  confirmed the position (unless auto-close is off or an open came in). That close has to end on the seal; if it doesn't,
+  the door opens and a full calibration runs.
 - **Full calibration** otherwise, about 90 s: opens fully, closes fully and learns the normal motor current. The measured
   travel must be within 2 % of the `expected_travel` setting, if that is set.
+- **Three failed calibrations** are a fault, with the door open. Clearing the fault gives it three more tries.
 
 If a calibration ends by stalling against the closed frame, the position is reported as `inferred`. `stall_allowance`
-sets how far short of that spot later closes stop.
+sets how far short of that spot later closes stop. This only works with `expected_travel` set: without it such a
+calibration counts as failed.
 
 ### Starting and restarting
 
@@ -80,15 +83,18 @@ With `syslog_host` set in `secrets.ini`, a door whose key still works in plain s
 
 ## Tests
 
-Run both from this folder before every flash. They need no hardware.
+Run all three from this folder before every flash. They need no hardware.
 
 ```
 c++ -std=c++17 -O2 -I src test/detector_test.cpp -o /tmp/detector_test && /tmp/detector_test
 c++ -std=c++17 -O2 -I src test/host_test.cpp -o /tmp/host_test && /tmp/host_test [capture.log ...]
+test/sim/run.sh ["part of a scenario's name" [v]]
 ```
 
 The first replays [camera-labelled recordings](test/data/README.md) through the detector. The second covers the STM32
-parser, the drift watch and the quick re-zero, and can replay a capture.
+parser, the drift watch and the quick re-zero, and can replay a capture. The third runs the whole of `main.cpp` against a
+simulated door: Wayzn's STM32 as recorded on a real one, the panel, the sensor, power cuts and restarts (`v` prints the
+firmware's log). It needs the ArduinoJson that a build downloads.
 
 ## Matter (experimental)
 

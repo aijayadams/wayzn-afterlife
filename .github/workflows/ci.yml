@@ -43,6 +43,8 @@ jobs:
         run: |
           c++ -std=c++17 -O2 -I src test/detector_test.cpp -o /tmp/detector_test && /tmp/detector_test
           c++ -std=c++17 -O2 -I src test/host_test.cpp -o /tmp/host_test && /tmp/host_test
+          git clone -q --depth 1 -b v7.2.0 https://github.com/bblanchon/ArduinoJson /tmp/json
+          ARDUINOJSON=/tmp/json/src test/sim/run.sh
       - name: Board swap tests
         working-directory: firmware/control
         run: |

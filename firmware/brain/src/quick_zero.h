@@ -9,7 +9,8 @@
 //
 //   1. `disengage`: an STM with no position drives to the end stop at low current (state 1B) and rests there.
 //      That's the end stop auto_zero starts from, where its count is 0: position -K.
-//   2. `set_dooroffset K`, `zero -K 15`: the STM is told it's open, at the open end.
+//   2. `set_dooroffset K`, `zero -K 15`: the STM is told it's open, at the open end. Nothing moves until a status line
+//      confirms it.
 //   3. The next close is checked: it must end on the seal inside the STM's "stall near closed counts as
 //      closed" window, as a close after a calibration does (-68..-71). Arriving at the -50 target without
 //      a stall means the door stops short of the seal; stalling before the window, or a reversal on effort,
@@ -26,7 +27,7 @@ namespace qz {
 
 static constexpr int32_t kMinTravel = 2000;     // a stored travel below this isn't a real one
 static constexpr int kCloseLo = -100;           // the STM's "stall near closed counts as closed" window (p > -100)
-static constexpr int kCloseHi = -60;            // a close that stalled on the seal; -50 is the target, reached unstalled
+static constexpr int kCloseHi = -61;            // a close that stalled on the seal; -50 is the target, reached unstalled from -60 on
 static constexpr float kSeekSlack = 0.05f;      // the seek may run this much past one full travel ...
 static constexpr int32_t kSeekSlackCounts = 500; // ... plus this
 

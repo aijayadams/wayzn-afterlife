@@ -212,7 +212,8 @@ static uint32_t recal_next = 0;
 static bool cal_bad = false;        // the STM is zeroed, but by a calibration we rejected
 // Quick re-zero (src/quick_zero.h): seeking the open end; the first close after it still to be checked;
 // a wipe (button) or a failed check since the last calibration (the full calibration runs instead).
-static bool qz_seeking = false, qz_check = false, qz_wiped = false, qz_failed = false;
+// qz_seeking lasts until the STM32 has confirmed the position it was given (qz_told: it has been sent).
+static bool qz_seeking = false, qz_told = false, qz_check = false, qz_wiped = false, qz_failed = false;
 static int qz_p0 = 0;
 static uint32_t qz_t0 = 0;
 static bool open_after_cal = false; // an open came in during a calibration: run it at the end
@@ -383,7 +384,8 @@ static void onBoot() {
     calibrating = false;
     OUT.printf("# calibration: %s\n", closed_stall ? "reached closed (STM rebooted at the stall)"
                                                    : "FAILED: STM rebooted mid-run");
-    if (!closed_stall && recal_tries >= RECAL_MAX) raiseFault("calibration failed " + String(recal_tries) + " times");
+    if (!closed_stall && recal_tries >= RECAL_MAX) raiseFault("calibration failed " + String(recal_tries) + " times" +
+                                                               (s_expected_travel > 0 ? "" : ": set Expected travel"));
     else if (!closed_stall) OUT.printf("# calibration: will retry (%d/%d so far)\n", recal_tries, RECAL_MAX);
     calEnded();
   }
@@ -445,7 +447,13 @@ static void onPhase(stm::DoorPhase np, int pos) {
     onCloseStarted();
   }
   if (np == stm::PH_CLOSED) rev_keep = false;
-  if (qz_check && np == stm::PH_REVERSING && cur_U == 0x12) quickFail("the first close reversed on effort");
+  // 0x25 = too much current, 0x12 = stalled; 0x26 is our own obstruction flag.
+  if (qz_check && np == stm::PH_REVERSING && (cur_U == 0x25 || cur_U == 0x12)) {
+    quickFail("the first close reversed on effort");
+    send("set_obstruction", true);  // or the STM closes again by itself, to the same wrong place
+    obstr_sent = rev_keep = true;
+    obstr_ms = obstr_set_ms = millis();
+  }
   if (qz_check && np == stm::PH_CLOSED) {
     if (qz::firstCloseOk(true, pos, false)) {
       qz_check = false;
@@ -653,6 +661,10 @@ static bool motion(const char *cmd, const char *why, bool force = false) {
   if (configuring && zero_after_config && strcmp(cmd, "stop") != 0) {
     zero_after_config = false;  // the door moved: it is no longer at the closed stall
     OUT.println("# config: the door moves during setup: won't zero it as closed");
+  }
+  if (qz_seeking && !strcmp(cmd, "stop")) {  // wherever it stops isn't the open end
+    quickFail("stopped");
+    recal_next = now + RECAL_RETRY_MS;
   }
   cancelMotion();
   send(cmd, true);
@@ -1023,7 +1035,7 @@ static bool applySettings(const char *body, String &err) {
 static const char *haState() {
   if (!have_status || millis() - last_status_ms > 15000) return "unknown";  // can't prove it
   switch (phase) {
-    case stm::PH_CLOSED: return "closed";
+    case stm::PH_CLOSED: return cal_bad ? "unknown" : "closed";  // where a rejected calibration ended may be short of it
     case stm::PH_OPEN: return "open";
     case stm::PH_OPENING: case stm::PH_REVERSING: return "opening";
     case stm::PH_CLOSING: return "closing";
@@ -1351,7 +1363,7 @@ static void startQuick(const char *why) {
   motion("disengage", why, true);
   obstr_sent = rev_keep = false;
   qz_seeking = true;
-  qz_check = false;
+  qz_told = qz_check = false;
   qz_p0 = P.st.p;
   qz_t0 = millis();
   cend.reset();
@@ -1370,10 +1382,26 @@ static void quickFail(const char *why) {
   recal_next = millis() + RECAL_CLEAR_MS;
   OUT.printf("# quick re-zero: FAILED (%s): full calibration once the doorway is clear\n", why);
 }
-// Step 2: at rest at the end stop, declare the position there.
+// Step 2: at rest at the end stop, declare the position there. Step 3: once a status line shows it, close.
 static void quickPoll(uint32_t now) {
   if (!qz_seeking || now - qz_t0 < 2000 || stm::moving(phase) || !q.empty()) return;
   const stm::Status &s = P.st;
+  if (qz_told) {
+    // Not before the STM32 says so: a close with the position still unknown starts the full calibration, with the
+    // lines above going into it.
+    if (pos_know == POS_KNOWN && abs(s.p + (int)s_cal_k) <= 100) {
+      qz_seeking = false;
+      qz_check = true;
+      OUT.println("# quick re-zero: position known; the next close is checked");
+      if (s_auto_close && !api_hold) {  // as after a calibration: closed, once the doorway is clear
+        close_pending = true;
+        close_pending_since = now;
+      }
+    } else if (now - qz_t0 > 15000) {
+      quickFail("the STM didn't take the position");
+    }
+    return;
+  }
   int moved = s.p - qz_p0;
   if (cur_U != 0x1D && cur_U != 0x1B) {
     if (now - qz_t0 > MOVE_TIMEOUT_MS) quickFail("the end-seek never came to rest disengaged");
@@ -1386,18 +1414,14 @@ static void quickPoll(uint32_t now) {
     quickFail(b);
     return;
   }
-  qz_seeking = false;
-  qz_check = true;
+  qz_told = true;
+  qz_t0 = now;
   int zp = qz::openEnd(s_cal_k);
   send(String("set_dooroffset ") + s_cal_k);
   send(String("zero ") + zp + " 15");
   pos_why = "quick re-zero at the open end (remembered travel)";
-  OUT.printf("# quick re-zero: at the open end after %d counts: declared p=%d (open), K=%d; the next close is checked\n",
+  OUT.printf("# quick re-zero: at the open end after %d counts: declared p=%d (open), K=%d\n",
              moved, zp, (int)s_cal_k);
-  if (s_auto_close) {
-    String no;
-    if (!requestClose("quick re-zero done", no)) OUT.printf("# quick re-zero: close not started yet (%s)\n", no.c_str());
-  }
 }
 
 static void recoverPosition(uint32_t now) {
@@ -1448,6 +1472,7 @@ static void supervise() {
   }
   // STM liveness: on ESP boot give it 25 s to speak (it may be at its 10 s rate), then reset it.
   // Later: 30 s of silence -> reset, at most once a minute.
+  now = millis();  // a reset pulse above took 20 ms: with the old time the silence reads as weeks, and it is reset again
   if (!heard && now - boot_ms > 25000 && (stm_resets == 0 || now - last_rst_ms > 60000))
     stmReset("no STM output since ESP boot");  // repeats each minute: one pulse may not start it
   if (heard && now - last_rx_ms > SILENT_RESET_MS && now - last_rst_ms > 60000) stmReset("STM silent 30 s");
@@ -1526,6 +1551,8 @@ static void clearFault(const char *who) {
   fault = fault_open = false;
   fault_why = "";
   n_rev = 0;
+  recal_tries = 0;  // whatever kept the calibration from working may be put right: it gets its tries again
+  recal_next = 0;
   OUT.printf("# fault cleared (%s)\n", who);
 }
 
@@ -1700,6 +1727,6 @@ void loop() {
 #endif
   supervise();
   pumpQueue();
-  net::armed = stm::moving(phase) || calibrating;  // no OTA while the door moves
+  net::armed = stm::moving(phase) || calibrating || qz_seeking;  // no OTA while the door moves
   delay(1);
 }

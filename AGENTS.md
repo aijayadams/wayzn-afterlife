@@ -54,7 +54,7 @@ The door is in service with dogs using it. These rules apply to every session th
   1. Cold start: the Grid-EYE warms up for 90 s. The doorway reads occupied, there is no auto-open and
      no calibration in that time.
   2. The STM has no position. Once the doorway has been clear 10 s the brain runs the quick re-zero
-     (finds the open end, using the travel kept from the last calibration) or, with no travel kept,
+     (finds the open end, using the travel kept from the last calibration, then closes) or, with no travel kept,
      `auto_zero`.
   3. Quick: the log says `quick re-zero: at the open end`, and the next close is checked
      (`checked, the first close ended on the seal`). Full: the run ends either measured (`zero` from
@@ -66,7 +66,8 @@ The door is in service with dogs using it. These rules apply to every session th
 - **Host tests before every flash** (from `firmware/brain`):
   `c++ -std=c++17 -O2 -I src test/detector_test.cpp -o /tmp/detector_test && /tmp/detector_test` (the
   detector against the committed camera-labelled captures) and
-  `c++ -std=c++17 -O2 -I src test/host_test.cpp -o /tmp/host_test && /tmp/host_test [capture.log ...]`.
+  `c++ -std=c++17 -O2 -I src test/host_test.cpp -o /tmp/host_test && /tmp/host_test [capture.log ...]`, and `test/sim/run.sh`
+  (the whole door logic against a simulated STM32, door and sensor).
 - **Build and flash** (from `firmware/brain`; the owner's `secrets.ini` at the top of the repo presets Wi-Fi, key and OTA
   password; without it a door is set up per docs/PAIRING.md): `pio run -e brain` builds;
   `WAYZN_DOOR_KEY=<key> tools/door.py <door-address> update <file>.bin` flashes over Wi-Fi (`pio run -e brain-ota -t upload` for a
