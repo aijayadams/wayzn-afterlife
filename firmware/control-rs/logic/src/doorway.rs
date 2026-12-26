@@ -12,6 +12,9 @@ use crate::{
 
 /// The sensor drifts by up to 3 C in its first minutes.
 pub const WARMUP_MS: u32 = 90_000;
+/// After a restart: this many frames say how far the whole view has shifted. One frame alone is up to 0.25 C off as a
+/// whole, which can look like a dog in every pixel at once.
+pub const ALIGN_FRAMES: usize = 10;
 /// No good frame for this long: not reading.
 pub const STALE_MS: u32 = 500;
 /// The sensor's own noise makes this many identical frames impossible: it is frozen.
@@ -63,8 +66,11 @@ pub struct RestoreCheck {
 enum Start {
     /// Cold start: since when the sensor has been warming up.
     Cold(Option<u32>),
-    /// The background was restored; the next frame is checked against it.
-    Restored,
+    /// The background was restored; how far each of the first frames is from it, as a whole.
+    Restored {
+        shifts: [f32; ALIGN_FRAMES],
+        n: usize,
+    },
     Done,
 }
 
@@ -106,7 +112,7 @@ impl Doorway {
     /// The background from before a software restart: no warm-up, and a dog there now isn't learned as background.
     pub fn restore(&mut self, bg: &Pixels, noise: &Pixels) {
         self.det.load_background(bg, noise);
-        self.start = Start::Restored;
+        self.start = Start::Restored { shifts: [0.0; ALIGN_FRAMES], n: 0 };
     }
 
     pub fn warming(&self) -> bool {
@@ -121,6 +127,7 @@ impl Doorway {
             return; // let it go stale
         }
         self.last_good = Some(now);
+        self.door_open = matches!(panel, Panel::Known { closed: false, .. });
         match &mut self.start {
             Start::Cold(from) => {
                 if since(now, *from.get_or_insert(now)) < WARMUP_MS {
@@ -130,13 +137,13 @@ impl Doorway {
                 self.first = true;
                 self.relearn();
             }
-            Start::Restored => {
-                self.start = Start::Done;
-                self.check_restored(t);
+            Start::Restored { .. } => {
+                if !self.line_up(t) {
+                    return;
+                }
             }
             Start::Done => {}
         }
-        self.door_open = matches!(panel, Panel::Known { closed: false, .. });
         self.first &= !matches!(panel, Panel::Known { closed: true, .. });
         self.det.follow = self.first && self.door_open && !still;
         self.last = self.det.update(t, panel);
@@ -149,7 +156,9 @@ impl Doorway {
 
     /// The whole view can come back shifted after a restart. Takes that out of the kept background: the median, as a dog
     /// covers at most ~14 of 64 pixels and so stays a dog.
-    fn check_restored(&mut self, t: &Pixels) {
+    /// True once enough frames have been seen.
+    fn line_up(&mut self, t: &Pixels) -> bool {
+        let Start::Restored { mut shifts, n } = self.start else { return true };
         let bg = self.det.background();
         let mut d: Pixels = core::array::from_fn(|i| t[i] - bg[i]);
         let mut c = RestoreCheck::default();
@@ -162,15 +171,33 @@ impl Doorway {
             c.warm += (d > 0.5) as u8;
         }
         d.sort_unstable_by(f32::total_cmp);
-        c.shift = (0.5 * (d[31] + d[32])).clamp(-2.0, 2.0);
-        self.det.shift_background(c.shift);
-        self.restored = Some(c);
+        shifts[n] = 0.5 * (d[31] + d[32]);
+        if n == 0 {
+            self.restored = Some(c);
+        }
+        if n + 1 < ALIGN_FRAMES {
+            self.start = Start::Restored { shifts, n: n + 1 };
+            return false;
+        }
+        // The mean of the middle ones, so that a bad frame or two don't count.
+        shifts.sort_unstable_by(f32::total_cmp);
+        let middle = &shifts[2..ALIGN_FRAMES - 2];
+        let shift = middle.iter().fold(0.0, |sum, s| sum + s / middle.len() as f32).clamp(-2.0, 2.0);
+        self.det.shift_background(shift);
+        if let Some(c) = &mut self.restored {
+            c.shift = shift;
+        }
+        self.start = Start::Done;
+        true
     }
 
     pub fn relearn(&mut self) {
         self.det.reset(self.door_open); // open: what the closed door looks like is still true, and the next close needs it
         self.drift.reset();
         self.last = Reading::default();
+        if let Start::Restored { .. } = self.start {
+            self.start = Start::Done;
+        }
     }
 
     pub fn state(&self, now: u32) -> State {
@@ -178,7 +205,7 @@ impl Doorway {
             State::NotReading
         } else if self.warming() {
             State::WarmingUp
-        } else if !self.det.ready() {
+        } else if matches!(self.start, Start::Restored { .. }) || !self.det.ready() {
             State::Learning
         } else if self.last.occupied {
             State::Occupied

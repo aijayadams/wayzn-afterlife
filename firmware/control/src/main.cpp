@@ -627,7 +627,7 @@ static void doorway_task(void *) {
     uint32_t now = millis();
     DoorwaySnap s = {dw.clear(now), dw.last.present && dw.reading(now) && !dw.warming, dw.reading(now), dw.state(now), dw.last.peak, dw.last.score,
                      dw.last.peak_i, dw.last.residue, dw.relearns, now, dw.first_close(now), {}};
-    s.cells.ok = s.reading && !dw.warming && dw.det.ready;
+    s.cells.ok = dw.ready(now);
     memcpy(s.cells.heat, dw.last.heat, sizeof s.cells.heat), memcpy(s.cells.dogs, dw.det.dogs, sizeof s.cells.dogs);
     portENTER_CRITICAL(&dw_mux);
     dw_snap = s;

@@ -188,9 +188,17 @@ static void sensor() {
   for (float shift : {0.6f, -0.6f}) {  // the whole view comes back shifted after a restart (seen 2026-12-20)
     Doorway a; run(a, 1000, 18);
     Doorway b; b.restore(a.det.bg, a.det.var);
-    CHECK(run(b, 50, 18 + shift) == 0);            // empty: not a dog, and no false open
+    CHECK(run(b, 50, 18 + shift) == Doorway::ALIGN_FRAMES - 1);  // empty: clear once it is lined up, and no false open
     Doorway c; c.restore(a.det.bg, a.det.var);
-    CHECK(run(c, 10, 18 + shift, 3) == 10);        // a dog there at the restart is still one
+    CHECK(run(c, 20, 18 + shift, 3) == 20);        // a dog there at the restart is still one
+  }
+  for (float off : {-0.5f, 0.5f, -18.0f}) {  // the first frame alone is off as a whole, or nonsense
+    Doorway a; run(a, 1000, 18);
+    Doorway b; b.restore(a.det.bg, a.det.var);
+    run(b, 1, 18 + off);
+    bool dog = false;
+    for (int n = 0; n < 50; n++) run(b, 1, 18), dog |= b.last.present || b.last.occupied;
+    CHECK(!dog && b.clear(t - 100));
   }
 }
 
