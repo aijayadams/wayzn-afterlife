@@ -16,9 +16,6 @@ inline bool nearly_shut(int pos, int closed, bool homed) { return homed && close
 class Doorway {
  public:
   static constexpr uint32_t WARMUP_MS = 90000;  // the sensor drifts by up to 3 C in its first minutes (seen on the ESP32 Add-on)
-  // After restore(): this many frames say how far the whole view has shifted. One frame alone is up to 0.25 C off as a
-  // whole, which can look like a dog in every pixel at once.
-  static constexpr int ALIGN_FRAMES = 10;
   static constexpr uint32_t STALE_MS = 500;     // no good frame for this long: not reading
   ge2::Detector det;
   ge2::Result last;
@@ -28,7 +25,7 @@ class Doorway {
   void restore(const float bg[64], const float var[64]) {
     det.loadBackground(bg, var);
     warming = false;
-    aligning = true, aligned = 0;
+    line_up.start();
   }
   // How the first frame after restore() differed from the restored background, and the whole-view shift taken out.
   bool restore_checked = false;
@@ -50,26 +47,18 @@ class Doorway {
       relearn();
     }
     door_open = known && !closed;
-    if (aligning) {  // the whole view can come back shifted after a restart (seen +-0.4 C)
-      float d[64];
-      bool one = !aligned;
-      for (int i = 0; i < 64; i++) {
-        d[i] = t[i] - det.bg[i];
-        if (one) restore_mean += d[i] / 64;
-        if (one && d[i] > restore_max) restore_max = d[i], restore_max_i = i;
-        if (one && d[i] > 0.5f) restore_warm++;
-      }
-      // Take out the shift of the whole view (the median: a dog covers at most ~14 of 64 pixels, so stays a dog).
-      std::sort(d, d + 64);
-      shifts[aligned++] = 0.5f * (d[31] + d[32]);
-      if (aligned < ALIGN_FRAMES) return;
-      aligning = false, restore_checked = true;
-      // The mean of the middle ones, so that a bad frame or two don't count.
-      std::sort(shifts, shifts + ALIGN_FRAMES);
-      restore_shift = 0;
-      for (int i = 2; i < ALIGN_FRAMES - 2; i++) restore_shift += shifts[i] / (ALIGN_FRAMES - 4);
-      if (restore_shift > 2) restore_shift = 2;
-      if (restore_shift < -2) restore_shift = -2;
+    if (line_up.busy()) {
+      if (!line_up.n)
+        for (int i = 0; i < 64; i++) {
+          float d = t[i] - det.bg[i];
+          restore_mean += d / 64;
+          if (d > restore_max) restore_max = d, restore_max_i = i;
+          if (d > 0.5f) restore_warm++;
+        }
+      line_up.frame(t, det.bg);
+      if (line_up.busy()) return;
+      restore_checked = true;
+      restore_shift = line_up.shift;
       for (int i = 0; i < 64; i++) det.bg[i] += restore_shift;
     }
     if (known && closed) first = false;
@@ -82,16 +71,16 @@ class Doorway {
     det.reset(door_open);  // open: what the closed door looks like is still true, and the next close needs it
     drift.reset();
     last = ge2::Result();
-    aligning = false;
+    line_up.n = line_up.kFrames;
   }
   bool reading(uint32_t now) const { return have && now - last_ms < STALE_MS; }
-  bool ready(uint32_t now) const { return reading(now) && !warming && !aligning && det.ready; }
+  bool ready(uint32_t now) const { return reading(now) && !warming && !line_up.busy() && det.ready; }
   bool clear(uint32_t now) const { return ready(now) && !last.occupied; }
   // The door hasn't been closed since a cold start: the sensor has never seen the panel arrive, so in the door's own close
   // only the motor current stops it. A dog still there when it is shut gets a full open.
   bool first_close(uint32_t now) const { return first && ready(now); }
   const char *state(uint32_t now) const {
-    return !reading(now) ? "sensor not reading" : warming ? "sensor warming up" : aligning || !det.ready ? "learning the empty doorway"
+    return !reading(now) ? "sensor not reading" : warming ? "sensor warming up" : line_up.busy() || !det.ready ? "learning the empty doorway"
            : last.occupied ? "occupied" : "clear";
   }
   bool warming = true;
@@ -99,8 +88,8 @@ class Doorway {
  private:
   ge2::DriftWatch drift;
   float prev[64];
-  bool first = false, door_open = false, have = false, warm_started = false, aligning = false;
-  int same = 0, aligned = 0;
-  float shifts[ALIGN_FRAMES];
+  bool first = false, door_open = false, have = false, warm_started = false;
+  int same = 0;
+  ge2::LineUp line_up;
   uint32_t warm_t0 = 0, last_ms = 0;
 };

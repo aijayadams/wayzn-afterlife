@@ -188,7 +188,7 @@ static void sensor() {
   for (float shift : {0.6f, -0.6f}) {  // the whole view comes back shifted after a restart (seen 2026-12-20)
     Doorway a; run(a, 1000, 18);
     Doorway b; b.restore(a.det.bg, a.det.var);
-    CHECK(run(b, 50, 18 + shift) == Doorway::ALIGN_FRAMES - 1);  // empty: clear once it is lined up, and no false open
+    CHECK(run(b, 50, 18 + shift) == ge2::LineUp::kFrames - 1);  // empty: clear once it is lined up, and no false open
     Doorway c; c.restore(a.det.bg, a.det.var);
     CHECK(run(c, 20, 18 + shift, 3) == 20);        // a dog there at the restart is still one
   }

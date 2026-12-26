@@ -271,7 +271,8 @@ static uint32_t g2_occ_since = 0, g2_pres_since = 0;
 // the second opened the door by itself and held it there). For GE_WARMUP_MS the detector is not fed;
 // the doorway counts as occupied (no closing, no calibration) but never as presence (no auto-open).
 static constexpr uint32_t GE_WARMUP_MS = 90000;
-static bool ge_warming = true;  // cleared when the RTC background is restored, or after the warm-up
+static bool ge_warming = true;  // cleared once the kept background is lined up after a restart (1 s), or after the warm-up
+static ge2::LineUp ge_line;     // busy: the background was kept over a restart
 static bool occupiedAny() { return g2.occupied || ge_warming; }
 static uint32_t last_present_seen = 0, last_occ_seen = 0;  // for the API: how long ago, so a short
 static bool present_seen = false, occ_seen = false;         // visit between two polls still shows
@@ -774,6 +775,7 @@ static bool readFrame() {
 
 // The detector learns its background again from the next 2 s of frames (it reads clear meanwhile).
 static void relearnBackground(const char *why) {
+  if (ge_line.busy()) ge_line.n = ge_line.kFrames, ge_warming = false;
   det2.reset();
   drift.reset();
   bg_relearns++;
@@ -856,6 +858,13 @@ static void gridEye() {
   memcpy(prevf, frame, sizeof prevf);
   if (!ge_ok) { ge_ok = true; OUT.println("# Grid-EYE: reading"); }
   ge_fail = 0;
+  if (ge_line.busy()) {
+    ge_line.frame(frame, det2.bg);
+    if (ge_line.busy()) return;
+    for (float &b : det2.bg) b += ge_line.shift;
+    ge_warming = false;
+    OUT.printf("# Grid-EYE: background kept over the restart, whole view shifted %+.2f C, taken out\n", ge_line.shift);
+  }
   if (ge_warming) {
     static uint32_t warm_t0 = 0;
     if (!warm_t0) {
@@ -1319,7 +1328,7 @@ static void restoreRtcState() {
   fault_why = rtc_st.fault_why;
   if (fault) fault_try_ms = millis();
   if (rtc_st.bg_ok) {
-    ge_warming = false;
+    ge_line.start();
     det2.loadBackground(rtc_st.bg2, rtc_st.var2);
   }
   OUT.printf("# rtc: restored hold=%d fault=%s obstruction=%d stay_open=%d background=%s closed_end=%+d\n", api_hold,
@@ -1344,6 +1353,7 @@ static void startCal(const char *why) {
 static bool calRefused(String &no) {
   if (fault) no = "a fault is latched: clear it first";
   else if (!ge_ok) no = "Grid-EYE not reading";
+  else if (ge_line.busy()) no = "the doorway sensor is starting after a restart (1 s)";
   else if (ge_warming) no = "Grid-EYE warming up after a cold start (90 s)";
   else if (occupiedAny()) no = "doorway not clear";
   else if (calibrating) no = "already calibrating";

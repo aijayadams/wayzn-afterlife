@@ -377,6 +377,11 @@ static const std::vector<Scenario> kScenarios = {
        {true, [] { firstTime(); }},
        {false, [] { run(5); CHECK(closed() && known()); dogComes(); CHECK(until(8, open)); run(3), dogGoes(); CHECK(until(60, closed)); ask(api::CMD_OPEN), until(9, open); run(6); }},
        {false, [] { run(60); CHECK(open() && api::snap.hold && known()); CHECK(ask(api::CMD_CLOSE)); CHECK(until(30, closed)); CHECK(W->autozeros == 1); }}}},
+    {"a restart, and the whole view comes back shifted: no dog, but a real one still opens", [] {}, {
+       {true, [] { firstTime(); }},
+       {false, [] { W->room += 0.6; run(20); CHECK(closed() && known()); dogComes(); CHECK(until(8, open)); run(3), dogGoes(); CHECK(until(60, closed)); run(20); }},
+       {false, [] { W->room -= 0.6; run(20); CHECK(closed()); dogComes(), run(1); }},
+       {false, [] { CHECK(until(8, open)); dogGoes(); CHECK(until(60, closed)); }}}},
     {"a power cut, door closed: finds the open end, no full calibration", [] {}, {
        {true, firstTime},
        {true, [] {

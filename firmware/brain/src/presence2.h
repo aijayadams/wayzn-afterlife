@@ -87,6 +87,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <algorithm>
 
 namespace ge2 {
 
@@ -407,6 +408,32 @@ inline void cellsJson(char *b, size_t n, const CellView &v) {
   for (int c = 0; c < kCells && at < n; c++) at += snprintf(b + at, n - at, "%s%u", c ? "," : "", (unsigned)v.dogs[c]);
   if (at < n) snprintf(b + at, n - at, "]");
 }
+
+// After a restart, with the background kept: the whole view can come back shifted (seen +-0.4 C). This says by how much.
+// It takes kFrames frames (1 s), as one alone is up to 0.25 C off as a whole, which can look like a dog in every pixel at
+// once. The median of a frame leaves out a dog, which covers at most ~14 of 64 pixels.
+struct LineUp {
+  static constexpr int kFrames = 10;
+  int n = kFrames;  // frames seen; kFrames: done
+  float shift = 0;  // once done
+  void start() { n = 0; }
+  bool busy() const { return n < kFrames; }
+  void frame(const float t[64], const float bg[64]) {
+    float d[64];
+    for (int i = 0; i < 64; i++) d[i] = t[i] - bg[i];
+    std::sort(d, d + 64);
+    shifts[n++] = 0.5f * (d[31] + d[32]);
+    if (busy()) return;
+    // The mean of the middle ones, so that a bad frame or two don't count.
+    std::sort(shifts, shifts + kFrames);
+    shift = 0;
+    for (int i = 2; i < kFrames - 2; i++) shift += shifts[i] / (kFrames - 4);
+    shift = shift > 2 ? 2 : shift < -2 ? -2 : shift;
+  }
+
+ private:
+  float shifts[kFrames];
+};
 
 // Raw AMG88xx pixel (12-bit two's complement, 0.25 C/LSB) to degrees C.
 inline float pixelC(uint8_t lo, uint8_t hi) {
