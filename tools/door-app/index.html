@@ -88,7 +88,11 @@
   #toast.show { opacity: 1; }
   ul.help { margin: 8px 0 0; padding-left: 20px; font-size: 14px; color: var(--ink2); }
   ul.help li { margin-bottom: 4px; }
-  .cells { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; max-width: 320px; margin: 12px auto; }
+  .view { display: flex; gap: 8px; max-width: 360px; margin: 12px auto; }
+  .view.left { flex-direction: row-reverse; }
+  .doorside { flex: none; width: 32px; border-radius: 8px; background: #1e3a5f; color: #fff; display: flex; align-items: center;
+              justify-content: center; writing-mode: vertical-rl; font-weight: 700; letter-spacing: .3em; border: 2px solid #f4c542; }
+  .cells { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
   .cells button { aspect-ratio: 1; padding: 2px; display: flex; flex-direction: column; align-items: center; justify-content: center;
                   font-variant-numeric: tabular-nums; font-weight: 600; line-height: 1.25; color: var(--ink);
                   background: color-mix(in srgb, #e8590c calc(var(--heat, 0) * 1%), var(--bg)); transition: background .4s; }
@@ -244,7 +248,11 @@
         <summary>What the thermal sensor sees</summary>
         <p class="small">The sensor's view, live, in 16 cells. The number is how much warmer than the empty doorway a cell is,
           in °C; an orange edge means warm enough to keep the door open. Walk around to find out which cell is where.</p>
-        <div class="cells" id="cells" role="group" aria-label="The sensor's view"></div>
+        <div class="view" id="view">
+          <div class="cells" id="cells" role="group" aria-label="The sensor's view"></div>
+          <div class="doorside">DOOR</div>
+        </div>
+        <p class="small">Drawn as you see it from inside, facing the door. <button class="link small" id="btnFlip">Door on the other side?</button></p>
         <div class="banner warn" id="cellAsk" hidden><span id="cellAskMsg"></span><button id="btnMute">Mute it</button></div>
         <p class="small" id="cellsMsg"></p>
         <p class="small">Press a cell to mute it: heat there no longer opens the door or keeps it open. Mute only cells no dog
@@ -621,22 +629,37 @@ function render(s) {
 // ------------------------------------------------------------------ the sensor's cells
 const CELLS = 16;
 let asking = null;       // the cell that waits for "Mute it"
-const cellName = c => `row ${(c >> 2) + 1}, column ${(c & 3) + 1}`;
+// The sensor's first column is the one by the door. Seen from inside, facing the door, that is on the right, unless the
+// door is fitted the other way round (kept in this browser only; the cells' numbers on the door stay the same).
+const SIDE = KEY + "-doorside";
+let doorLeft = false;
+try { doorLeft = localStorage.getItem(SIDE) === "left"; } catch (e) { /* private window */ }
+const atColumn = c => doorLeft ? c & 3 : 3 - (c & 3);
+const cellName = c => `row ${(c >> 2) + 1}, column ${atColumn(c) + 1}`;
+const cellButtons = [];
+$("btnFlip").onclick = () => {
+  doorLeft = !doorLeft;
+  try { localStorage.setItem(SIDE, doorLeft ? "left" : "right"); } catch (e) { /* only until this page closes */ }
+  asking = null; $("cellAsk").hidden = true;
+  if (last) renderCells(last);
+};
 function renderCells(s) {
   const muted = s.settings ? s.settings.muted_cells : undefined;
   $("cellsCard").hidden = muted === undefined || !Array.isArray(s.cell_heat);  // older firmware
   if ($("cellsCard").hidden) return;
   const box = $("cells");
-  if (!box.children.length) for (let c = 0; c < CELLS; c++) {
+  $("view").className = doorLeft ? "view left" : "view";
+  if (!cellButtons.length) for (let c = 0; c < CELLS; c++) {
     const b = document.createElement("button");
     b.append(document.createElement("span"), document.createElement("small"));
     b.onclick = () => pressCell(c);
-    box.append(b);
+    cellButtons.push(b); box.append(b);
   }
   const level = s.settings.occupied_threshold || 0.6, dogs = s.cell_dogs || [];
   for (let c = 0; c < CELLS; c++) {
-    const b = box.children[c], off = !!(muted >> c & 1), heat = s.cell_heat[c];
+    const b = cellButtons[c], off = !!(muted >> c & 1), heat = s.cell_heat[c];
     b.className = off ? "muted" : heat >= level ? "hot" : "";
+    b.style.gridArea = `${(c >> 2) + 1} / ${atColumn(c) + 1}`;
     b.style.setProperty("--heat", heat === undefined ? 0 : Math.round(Math.max(0, Math.min(1, (heat - 0.3) / 1.7)) * 75));
     b.children[0].textContent = heat === undefined ? "–" : heat.toFixed(1);
     b.children[1].textContent = off ? "muted" : dogs[c] ? `dogs: ${dogs[c]}` : "";
