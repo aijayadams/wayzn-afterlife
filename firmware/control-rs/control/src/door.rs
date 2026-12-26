@@ -115,6 +115,7 @@ impl Board for Real {
             clear: state == State::Clear,
             present: fresh.is_some_and(|seen| seen.present),
             first_close: fresh.is_some_and(|seen| seen.first_close),
+            cells: fresh.map(|seen| seen.cells).unwrap_or_default(),
         }
     }
     fn arm_up(&mut self) -> Option<bool> {
@@ -126,8 +127,8 @@ impl Board for Real {
     fn relearn(&mut self) {
         shared(|s| s.relearn = true);
     }
-    fn levels(&mut self, presence: f32, occupied: f32) {
-        shared(|s| (s.presence, s.occupied) = (presence, occupied));
+    fn levels(&mut self, presence: f32, occupied: f32, muted: u16) {
+        shared(|s| (s.presence, s.occupied, s.muted) = (presence, occupied, muted));
     }
     fn updating(&mut self) -> bool {
         net::UPDATING.load(Relaxed)

@@ -163,6 +163,7 @@ pub fn save_settings(s: &Settings) -> bool {
         // Arduino stores a float as its four bytes.
         put::<&[u8], Vec<u8>>(DOOR, "on2", &s.presence.to_le_bytes()),
         put::<&[u8], Vec<u8>>(DOOR, "occ", &s.occupied.to_le_bytes()),
+        put::<u32, u32>(DOOR, "muted", s.muted.into()),
     ]
     .iter()
     .all(|ok| *ok)

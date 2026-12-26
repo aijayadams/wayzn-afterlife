@@ -23,6 +23,7 @@
 // queue, and waits for the verdict (the door loop answers within ~1 ms). So every command goes through the same checks
 // (and the same single motion() path) as console commands.
 #pragma once
+#include "presence2.h"
 #include <Arduino.h>
 #include <WebServer.h>
 #include "freertos/queue.h"
@@ -52,6 +53,8 @@ struct Snapshot {
   float travel_inches = -1, expected_travel_inches = 0;
   bool profile_stored = false;
   float open_percent = 0, open_inches = 0, presence_th = 0, occupied_th = 0;
+  uint16_t muted_cells = 0;
+  ge2::CellView cells;
   int p = 0;
   uint32_t ms = 0;  // when the door loop published this
   // Only on this board (docs/API.md, "Board swap"):
@@ -206,7 +209,9 @@ static void handleStatus() {
   portEXIT_CRITICAL(&mux);
   const uint32_t age = s.ms ? millis() - s.ms : 0xFFFFFFFF;  // the door loop stopped: don't go on repeating its last word
   if (age > 15000) strlcpy(s.state, "unknown", sizeof s.state);
-  static char b[2000];  // net task only; kept off its 6 KB stack
+  static char b[2300];  // net task only; kept off its 6 KB stack
+  static char cells[240];
+  ge2::cellsJson(cells, sizeof cells, s.cells);
   snprintf(b, sizeof b,
            "{\"device\":\"control-board\",\"version\":\"" FW_VERSION "\",\"firmware\":\"" __DATE__ " " __TIME__ "\",\"features\":[%s],\"engaged\":%s,"
            "\"state\":\"%s\",\"detail\":\"%s\",\"position\":\"%s\",\"p\":%d,\"fault\":%s%s%s,"
@@ -215,8 +220,8 @@ static void handleStatus() {
            "\"travel_inches\":%.2f,\"last_move_effort\":%d,\"effort_current\":%d,\"effort_limit\":%d,\"profile_stored\":%s,"
            "\"closed_end_drift\":%d,\"closed_end_drift_inches\":%.3f,\"closed_end_limit\":%s,"
            "\"motor_current_a\":%.3f,\"last_move_current_a\":%.3f,\"last_move_current_limit_a\":%.3f,"
-           "\"settings\":{\"auto_open\":%s,\"auto_close\":%s,\"obstruction_detection\":%s,\"hold_s\":%lu,"
-           "\"open_percent\":%.1f,\"open_inches\":%.1f,\"open_counts\":%d,\"expected_travel\":%d,\"expected_travel_inches\":%.2f,\"stall_allowance\":%d,\"stall_allowance_inches\":%.3f,\"presence_threshold\":%.2f,\"occupied_threshold\":%.2f}}",
+           "%s,\"settings\":{\"auto_open\":%s,\"auto_close\":%s,\"obstruction_detection\":%s,\"hold_s\":%lu,"
+           "\"open_percent\":%.1f,\"open_inches\":%.1f,\"open_counts\":%d,\"expected_travel\":%d,\"expected_travel_inches\":%.2f,\"stall_allowance\":%d,\"stall_allowance_inches\":%.3f,\"presence_threshold\":%.2f,\"occupied_threshold\":%.2f,\"muted_cells\":%u}}",
            s.can_stow ? "\"stow\"" : "", s.engaged ? "true" : "false", s.state, s.detail, s.position, s.p, s.fault[0] ? "\"" : "", s.fault[0] ? jsonEscape(s.fault).c_str() : "null",
            s.fault[0] ? "\"" : "", s.presence ? "true" : "false", s.occupied ? "true" : "false", (long)s.presence_age_ms, (long)s.occupied_age_ms,
            s.auto_mode ? "true" : "false", s.hold ? "true" : "false", s.close_pending ? "true" : "false",
@@ -225,9 +230,9 @@ static void handleStatus() {
            s.travel_inches, s.last_move_effort, s.effort_current, s.effort_limit, s.profile_stored ? "true" : "false",
            s.closed_end_drift, s.closed_end_drift / 767.0f, s.closed_end_limit ? "true" : "false",
            s.motor_current / 1000.0f, s.last_move_peak < 0 ? -1.0f : s.last_move_peak / 1000.0f,
-           s.effort_limit > 0 ? s.effort_limit / 1000.0f : -1.0f,
+           s.effort_limit > 0 ? s.effort_limit / 1000.0f : -1.0f, cells,
            s.auto_mode ? "true" : "false", s.auto_close ? "true" : "false", s.obst ? "true" : "false",
-           (unsigned long)s.hold_s, s.open_percent, s.open_inches, s.open_counts, s.expected_travel, s.expected_travel_inches, s.stall_allowance, s.stall_allowance / 767.0f, s.presence_th, s.occupied_th);
+           (unsigned long)s.hold_s, s.open_percent, s.open_inches, s.open_counts, s.expected_travel, s.expected_travel_inches, s.stall_allowance, s.stall_allowance / 767.0f, s.presence_th, s.occupied_th, (unsigned)s.muted_cells);
   reply(200, "application/json", b);
 }
 

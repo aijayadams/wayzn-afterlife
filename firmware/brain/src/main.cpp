@@ -95,6 +95,7 @@ static bool profValid(const uint16_t t[2][PROF_N]) {
 // the detector's own; the NVS keys are those of the original detector's thresholds, whose live
 // values were the same numbers, so settings saved by older firmware load unchanged.
 static constexpr float PRES_MIN = 0.5f, PRES_MAX = 10.0f, OCC_MIN = 0.4f, OCC_MAX = ge2::kOccPeakMax;
+static constexpr uint32_t ALL_CELLS = (1u << ge2::kCells) - 1;  // muted_cells: bit c = cell c counts for nothing
 static bool presenceThresholdOk(float v) { return v >= PRES_MIN && v <= PRES_MAX; }
 static bool occupiedThresholdOk(float v) { return v >= OCC_MIN && v <= OCC_MAX; }
 static void setPresenceThreshold(ge2::Params &p, float v) { p.on_score = v; p.off_score = 0.5f * v; }
@@ -121,6 +122,8 @@ static void loadSettings(ge2::Detector &d) {
   s_cal_k = prefs.getInt("calk", 0);
   prof_ok = prefs.getBytes("prof", prof_tab, sizeof prof_tab) == sizeof prof_tab && profValid(prof_tab);
   setOccupiedThreshold(d.p, clampSetting("occupied_threshold", prefs.getFloat("occ", 0.6f), OCC_MIN, OCC_MAX));
+  const uint32_t muted = prefs.getUInt("muted", 0);
+  d.p.muted = muted < ALL_CELLS ? muted : 0;
   setPresenceThreshold(d.p, clampSetting("presence_threshold", prefs.getFloat("on2", 1.0f), PRES_MIN, PRES_MAX));
   // Settings of the original detector, removed with it (presence off level, noise floor, pixel mask).
   for (const char *k : {"off2", "noise", "mask"}) if (prefs.isKey(k)) prefs.remove(k);
@@ -134,6 +137,7 @@ static void saveSettings(const ge2::Detector &d) {
   prefs.putInt("etravel", s_expected_travel);
   prefs.putInt("stallal", s_stall_allow);
   prefs.putFloat("occ", d.p.occ_peak);
+  prefs.putUInt("muted", d.p.muted);
   prefs.putFloat("on2", d.p.on_score);
 }
 
@@ -949,7 +953,7 @@ static bool applySettings(const char *body, String &err) {
   bool auto_open = s_auto, auto_close = s_auto_close, obst = s_obst;
   uint32_t hold = s_hold_s;
   int32_t open_counts = s_open_counts, etravel = s_expected_travel, stall_allow = s_stall_allow;
-  float pres = det2.p.on_score, occ = det2.p.occ_peak, noise = 0;
+  float pres = det2.p.on_score, occ = det2.p.occ_peak, muted = det2.p.muted, noise = 0;
   bool noise_given = false;
   auto num = [&](JsonVariant v, const char *k, float lo, float hi, float &out) {
     if (!v.is<float>() && !v.is<int>()) { err = String(k) + " must be a number"; return false; }
@@ -999,6 +1003,11 @@ static bool applySettings(const char *body, String &err) {
     else if (!strcmp(k, "stall_allowance_inches")) { ok = num(v, k, 0, 200 / COUNTS_PER_INCH, f); stall_allow = lroundf(f * COUNTS_PER_INCH); }
     else if (!strcmp(k, "presence_threshold")) ok = num(v, k, PRES_MIN, PRES_MAX, pres);
     else if (!strcmp(k, "occupied_threshold")) ok = num(v, k, OCC_MIN, OCC_MAX, occ);
+    else if (!strcmp(k, "muted_cells")) {
+      ok = num(v, k, 0, ALL_CELLS, muted);
+      if (ok && muted != floorf(muted)) { err = "muted_cells must be a whole number"; ok = false; }
+      if (ok && muted == ALL_CELLS) { err = "muted_cells: at least one cell has to stay on"; ok = false; }
+    }
     // The original detector's noise floor: still accepted so an older Home Assistant integration's
     // write goes through, but nothing uses it (the detector learns each pixel's noise itself).
     else if (!strcmp(k, "noise_c")) { ok = num(v, k, 0.2f, 2, noise); noise_given = true; }
@@ -1018,6 +1027,7 @@ static bool applySettings(const char *body, String &err) {
   logChange("stall_allowance", String(s_stall_allow), String(stall_allow));
   logChange("presence_threshold", String(det2.p.on_score, 2), String(pres, 2));
   logChange("occupied_threshold", String(det2.p.occ_peak, 2), String(occ, 2));
+  logChange("muted_cells", String((unsigned)det2.p.muted), String((unsigned)muted));
   if (noise_given) OUT.printf("# setting noise_c %.2f ignored: unused since the v2 detector (it learns the pixel noise)\n", noise);
   if (s_obst && !obst) OUT.println("# WARNING: obstruction detection OFF: only the STM's own effort detection stops a close");
   bool open_changed = open_counts != s_open_counts;
@@ -1026,6 +1036,7 @@ static bool applySettings(const char *body, String &err) {
   s_stall_allow = stall_allow;
   setPresenceThreshold(det2.p, pres);
   setOccupiedThreshold(det2.p, occ);
+  det2.p.muted = lroundf(muted);
   saveSettings(det2);
   if (open_changed && tx_on) send(String("set_open_to ") + s_open_counts);  // takes effect on the next open
   return true;
@@ -1201,6 +1212,10 @@ static void apiPoll() {
   sn.last_move_peak = last_move_peak;
   sn.presence_th = det2.p.on_score;
   sn.occupied_th = det2.p.occ_peak;
+  sn.muted_cells = det2.p.muted;
+  sn.cells.ok = ge_ok && !ge_warming && det2.ready;
+  memcpy(sn.cells.heat, g2.heat, sizeof sn.cells.heat);
+  memcpy(sn.cells.dogs, det2.dogs, sizeof sn.cells.dogs);
   sn.hold = api_hold;
   sn.close_pending = close_pending;
   sn.presence_age_ms = present_seen ? (int32_t)(millis() - last_present_seen) : -1;

@@ -51,6 +51,8 @@ struct ReadingOut {
     residue: u64,
     /// score, occ_score, peak, max_delta
     v: [f32; 4],
+    heat: [f32; 16],
+    dogs: [u16; 16],
 }
 #[repr(C)]
 struct DoorOut {
@@ -70,7 +72,7 @@ unsafe extern "C" {
     fn tilt_new(reference: *const f32) -> Ptr;
     fn tilt_free(p: Ptr);
     fn tilt_update(p: Ptr, a: *const f32, now: u32, angle: *mut f32) -> bool;
-    fn det_new(res_frames: i32, occ_peak: f32) -> Ptr;
+    fn det_new(res_frames: i32, occ_peak: f32, muted: u16) -> Ptr;
     fn det_free(p: Ptr);
     fn det_reset(p: Ptr, keep_ref: bool);
     fn det_update(
@@ -280,6 +282,7 @@ fn same_reading(r: &Reading, o: &ReadingOut, what: &str) {
         "{what}"
     );
     same_bits(&[r.score, r.occ_score, r.peak, r.max_delta], &o.v, what);
+    same_bits(&r.heat, &o.heat, what);
 }
 
 struct Pair {
@@ -287,9 +290,9 @@ struct Pair {
     cpp: Ptr,
 }
 impl Pair {
-    fn new(res_frames: u16, occ_peak: f32) -> Self {
-        let p = Params { res_frames, occ_peak, occ_peak_off: 0.75 * occ_peak, ..Params::default() };
-        Self { rs: Detector::new(p), cpp: unsafe { det_new(res_frames.into(), occ_peak) } }
+    fn new(res_frames: u16, occ_peak: f32, muted: u16) -> Self {
+        let p = Params { res_frames, occ_peak, occ_peak_off: 0.75 * occ_peak, muted, ..Params::default() };
+        Self { rs: Detector::new(p), cpp: unsafe { det_new(res_frames.into(), occ_peak, muted) } }
     }
     fn reset(&mut self) {
         self.rs.reset(false);
@@ -314,7 +317,7 @@ impl Pair {
         same_reading(&r, &o, what);
         same_bits(&self.rs.background(), &bg, what);
         same_bits(&self.rs.noise(), &var, what);
-        assert_eq!(self.rs.snapshot().is_some(), o.has_ref, "{what}");
+        assert_eq!((self.rs.snapshot().is_some(), self.rs.dogs), (o.has_ref, o.dogs), "{what}");
         r
     }
 }
@@ -335,7 +338,12 @@ fn recordings() {
     let (mut frames, mut occupied, mut present, mut residue) = (0, 0, 0, 0);
     for path in files {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        let mut pairs = [Pair::new(900, 0.6), Pair::new(0, 0.6), Pair::new(900, 0.4)];
+        let mut pairs = [
+            Pair::new(900, 0.6, 0),
+            Pair::new(0, 0.6, 0),
+            Pair::new(900, 0.4, 0),
+            Pair::new(900, 0.6, 1 << 9 | 1 << 4),
+        ];
         let (mut closed, mut known, mut last) = (false, false, None::<i64>);
         for line in BufReader::new(flate2::read::GzDecoder::new(File::open(&path).unwrap())).lines() {
             let line = line.unwrap();

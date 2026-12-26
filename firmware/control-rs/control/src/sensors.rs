@@ -101,11 +101,12 @@ pub async fn sensors(
     let mut tick = Ticker::every(Duration::from_millis(100));
     loop {
         tick.next().await;
-        let (panel, relearn, presence, occupied) =
-            shared(|s| (s.panel, core::mem::take(&mut s.relearn), s.presence, s.occupied));
+        let (panel, relearn, presence, occupied, muted) =
+            shared(|s| (s.panel, core::mem::take(&mut s.relearn), s.presence, s.occupied, s.muted));
         let p = &mut doorway.det.p;
         (p.on_score, p.off_score) = (presence, presence / 2.0);
         (p.occ_peak, p.occ_peak_off) = (occupied, occupied * 0.75);
+        p.muted = muted;
         if relearn {
             doorway.relearn();
         }
@@ -138,6 +139,7 @@ pub async fn sensors(
             state,
             present: doorway.last.present && doorway.watching(now),
             first_close: doorway.first_close(now),
+            cells: doorway.cells(now),
             at_ms: now,
             arm_up: (set_up && tilt.reference.is_some()).then_some(tilt.up),
         };

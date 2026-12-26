@@ -24,7 +24,8 @@
 // 4. Per-pixel learning freeze. While occupied, only the warm pixels stop learning; the rest
 //    of the scene keeps tracking drift, so a long "occupied" cannot be prolonged by drift
 //    elsewhere.
-// 5. Cell weights (0..1) for presence and for occupied separately: the user's "zones".
+// 5. Pixel weights (0..1) for presence and for occupied separately, and the owner's muted cells: the view as 4 x 4 cells of
+//    2 x 2 pixels, any of which can be left out of both (docs/DETECTION.md, "Muted cells").
 // 7. Door position (Board swap only; the ESP32 Add-on doesn't pass one). Near closed, the empty scene is the
 //    closed-door snapshot less the whole room's cooling since (median over rows 0-1 and cols 5-7). After a long cold
 //    open the arriving panel reads up to +0.65 against a background learned on the open view, at the 0.6 occupied level:
@@ -84,6 +85,7 @@
 #pragma once
 #include <stdint.h>
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 namespace ge2 {
@@ -131,8 +133,13 @@ struct Params {
   float a_slower = 0.002f;      // 50 s per-pixel trend re-warming is measured against
   float w[64];                  // presence weights 0..1 (row-major, register 0x80 order)
   float wo[64];                 // occupied weights 0..1
+  uint16_t muted = 0;           // bit c = cell c counts for nothing: it neither opens the door nor holds it open
   Params() { for (int i = 0; i < 64; i++) w[i] = wo[i] = 1.0f; }
 };
+
+static constexpr int kCells = 16;
+// The cell a pixel is in: 4 x 4 cells of 2 x 2 pixels, numbered like the pixels, row by row.
+inline int cellOf(int pixel) { return pixel / 16 * 4 + pixel % 8 / 2; }
 
 // The least sensitive the occupied level may be made by settings (reference-pixel C): the defaults.
 // A setting can only make the safety level more sensitive, never less (on the labelled captures,
@@ -161,6 +168,7 @@ struct Result {
   float peak = 0;        // largest weighted normalised pixel rise
   int peak_i = -1;
   float max_delta = 0;   // largest raw rise this frame
+  float heat[kCells] = {};  // the largest normalised rise in each cell, without residue; also of muted cells
 };
 
 class Detector {
@@ -174,6 +182,7 @@ class Detector {
   float cover[64];       // [7] what has been covered in this close
   bool ready = false;
   bool follow = false;   // [8] set by the caller while the panel moves in its first close
+  uint16_t dogs[kCells] = {};  // how often each cell was warm when presence began; kept over reset()
 
   Detector() { reset(); }
 
@@ -272,6 +281,9 @@ class Detector {
       }
       if (warm) r.warm++;
       if (res[i]) { r.residue++; r.residue_mask |= 1ULL << i; continue; }  // residue counts for nothing
+      const int c = cellOf(i);
+      if (sn[i] > r.heat[c]) r.heat[c] = sn[i];
+      if (p.muted >> c & 1) continue;
       float e = warm ? sn[i] - p.k : 0.0f;
       r.score += p.w[i] * e;
       r.occ_score += p.wo[i] * e;
@@ -281,7 +293,11 @@ class Detector {
     // presence
     bool hot = present_ ? r.score >= p.off_score : r.score >= p.on_score;
     if (hot) { on_run_++; off_run_ = 0; } else { off_run_++; on_run_ = 0; }
-    if (!present_ && on_run_ >= p.on_frames) present_ = true;
+    if (!present_ && on_run_ >= p.on_frames) {
+      present_ = true;
+      for (int c = 0; c < kCells; c++)
+        if (!(p.muted >> c & 1) && r.heat[c] > p.k && dogs[c] < 65535) dogs[c]++;
+    }
     if (present_ && off_run_ >= p.off_frames) present_ = false;
     // occupied (thresholds capped: settings can't make the safety level blind)
     float op = p.occ_peak < kOccPeakMax ? p.occ_peak : kOccPeakMax;
@@ -366,6 +382,21 @@ class Detector {
   uint64_t warm_ = 0;  // [6] bit i = pixel i is warm on the 5 s trend
   bool have_prev_ = false, have_ref_ = false, ref_cold_ = false, was_closed_ = true, known_ = false, present_ = false, occupied_ = false;
 };
+
+// What GET /api/status says about the cells (docs/API.md).
+struct CellView {
+  bool ok = false;  // the sensor is reading and has learned the doorway
+  float heat[kCells] = {};
+  uint16_t dogs[kCells] = {};
+};
+// Writes `"cell_heat":[...],"cell_dogs":[...]`, at most 230 characters; no heat while there is none to tell.
+inline void cellsJson(char *b, size_t n, const CellView &v) {
+  size_t at = snprintf(b, n, "\"cell_heat\":[");
+  for (int c = 0; v.ok && c < kCells && at < n; c++) at += snprintf(b + at, n - at, "%s%.2f", c ? "," : "", v.heat[c]);
+  if (at < n) at += snprintf(b + at, n - at, "],\"cell_dogs\":[");
+  for (int c = 0; c < kCells && at < n; c++) at += snprintf(b + at, n - at, "%s%u", c ? "," : "", (unsigned)v.dogs[c]);
+  if (at < n) snprintf(b + at, n - at, "]");
+}
 
 // Raw AMG88xx pixel (12-bit two's complement, 0.25 C/LSB) to degrees C.
 inline float pixelC(uint8_t lo, uint8_t hi) {

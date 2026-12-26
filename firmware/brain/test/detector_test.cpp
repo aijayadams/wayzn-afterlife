@@ -173,6 +173,39 @@ static void synthetic() {
     CHECK(held >= 200);
     printf("  no snapshot, dog 20 s after close: caught after %d frames, occupied %d of 400 frames\n", k_occ, held);
   }
+  // 9b. Muted cells: warmth in one neither opens the door nor holds it, but shows in `heat`; the cell next to it still
+  //     sees a dog, and only that one counts it. Unmuting takes effect at once.
+  {
+    ge2::Detector d; ge2::Result r;
+    CHECK(ge2::cellOf(0) == 0 && ge2::cellOf(9) == 0 && ge2::cellOf(34) == 9 && ge2::cellOf(63) == 15);
+    int size[ge2::kCells] = {};
+    for (int i = 0; i < 64; i++) size[ge2::cellOf(i)]++;
+    for (int n : size) CHECK(n == 4);
+    d.p.muted = 1 << 9;  // rows 4-5, columns 2-3
+    for (int k = 0; k < 600; k++) { noisy(f, 17.0f); d.update(f, true); }
+    auto warm = [&](int from) { noisy(f, 17.0f); for (int i : {from, from + 1, from + 8, from + 9}) f[i] += 2.0f; };
+    int seen = 0;
+    for (int k = 0; k < 300; k++) { warm(34); r = d.update(f, true); seen += r.present + r.occupied; }
+    CHECK(seen == 0 && r.heat[9] > 1.0f && r.heat[8] < 0.6f && d.dogs[9] == 0);
+    for (int k = 0; k < 20; k++) { warm(34); for (int i : {32, 33, 40, 41}) f[i] += 2.0f; r = d.update(f, true); }
+    CHECK(r.present && r.occupied && d.dogs[8] == 1 && d.dogs[9] == 0);
+    for (int k = 0; k < 100; k++) { warm(34); r = d.update(f, true); }
+    CHECK(!r.present && !r.occupied);  // the dog next to it has gone
+    d.p.muted = 0;
+    for (int k = 0; k < 10; k++) { warm(34); r = d.update(f, true); }
+    CHECK(r.present && r.occupied && d.dogs[9] == 1);
+    d.reset();
+    CHECK(d.dogs[8] == 1);  // learning the doorway again keeps the counts
+    ge2::CellView v;
+    char b[240];
+    ge2::cellsJson(b, sizeof b, v);
+    CHECK(!strcmp(b, "\"cell_heat\":[],\"cell_dogs\":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]"));
+    v.ok = true;
+    for (int c = 0; c < ge2::kCells; c++) v.heat[c] = 88.88f, v.dogs[c] = 65535;
+    ge2::cellsJson(b, sizeof b, v);
+    CHECK(strlen(b) < sizeof b - 1 && b[strlen(b) - 1] == ']');  // the longest there is fits
+    printf("  muted cell: 300 warm frames ignored; the cell next to it still sees a dog\n");
+  }
   // 10. Reboot with a dog in the doorway (+1.5 C over 4 px). Learning from the first frames takes
   //     the dog as background (blind); a background restored from RTC memory sees it.
   {

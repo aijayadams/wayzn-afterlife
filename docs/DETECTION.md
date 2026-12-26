@@ -38,6 +38,20 @@ It also handles:
   occupied, but never as a dog.
 - **A sensor that stops or freezes:** counts as not clear.
 
+## Muted cells
+
+If something keeps warming one part of the view (a chair, a heater, a sunny spot), that part can be muted. The view is split
+into 4 x 4 cells of 2 x 2 pixels, and the [door page](https://aijayadams.github.io/wayzn-afterlife/door/) shows them live: walk
+around to see which cell is where, and press one to mute it. Heat in a muted cell neither opens the door nor keeps it open.
+
+**Mute only cells that no dog uses.** The door doesn't see a dog there: it may not open, and only the motor's force limit
+stops it closing on one. The page counts how often each cell was warm when the door noticed a dog, and warns before muting one
+of those.
+
+Often the cells that see something far away are the ones dogs use, because the sensor can't tell distance: it sees whatever
+is along the same line. In the recordings below, muting the two busiest cells cuts the dog frames caught from 88 % to 35 %.
+Aim the sensor lower instead, so that it sees the floor at the door and not the room behind.
+
 ## Warmth a dog leaves behind
 
 A dog lying by the door leaves a patch on the floor 0.4 to 0.7 °C warm. To this sensor it looks the same as a dog holding

@@ -11,7 +11,7 @@ use critical_section::Mutex;
 use door_logic::{
     Pixels,
     board::{Command, Light, PanelNow, Reply},
-    detector::OCC_PEAK_MAX,
+    detector::{Cells, OCC_PEAK_MAX},
     doorway::State,
     matter::Pairing,
     status::Status,
@@ -27,6 +27,7 @@ pub struct Seen {
     pub state: State,
     pub present: bool,
     pub first_close: bool,
+    pub cells: Cells,
     pub at_ms: u32,
     /// `None` = the arm's normal place isn't set, or the sensor doesn't answer.
     pub arm_up: Option<bool>,
@@ -44,6 +45,7 @@ pub struct Shared {
     pub relearn: bool,
     pub presence: f32,
     pub occupied: f32,
+    pub muted: u16,
     pub status: Option<Status>,
     pub light: Light,
     /// The Thread chip's own pairing code. `None` = it hasn't said yet.
@@ -64,6 +66,7 @@ static SHARED: Mutex<RefCell<Shared>> = Mutex::new(RefCell::new(Shared {
     relearn: false,
     presence: 1.0,
     occupied: OCC_PEAK_MAX,
+    muted: 0,
     status: None,
     light: Light::None,
     matter: None,

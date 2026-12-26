@@ -4,6 +4,7 @@ use alloc::{borrow::Cow, string::String};
 use core::fmt;
 
 use crate::{
+    detector::Cells,
     door::Fault,
     doorway::State,
     settings::{Learned, Settings},
@@ -27,6 +28,7 @@ pub struct View {
     pub present: bool,
     /// The next close is the first since a cold start: heat doesn't stop it.
     pub first_close: bool,
+    pub cells: Cells,
 }
 
 impl View {
@@ -155,8 +157,8 @@ pub trait Board {
     fn arm_up(&mut self) -> Option<bool>;
     fn panel(&mut self, now: PanelNow);
     fn relearn(&mut self);
-    /// The detector's levels, from the settings.
-    fn levels(&mut self, presence: f32, occupied: f32);
+    /// The detector's levels and the cells it leaves out, from the settings.
+    fn levels(&mut self, presence: f32, occupied: f32, muted: u16);
 
     /// An update is coming in: nothing moves.
     fn updating(&mut self) -> bool;

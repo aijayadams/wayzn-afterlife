@@ -80,6 +80,8 @@ pub struct Params {
     pub w: Pixels,
     /// Occupied weights, 0..1.
     pub wo: Pixels,
+    /// \[5\] Bit c = cell c counts for nothing: it neither opens the door nor holds it open.
+    pub muted: u16,
 }
 
 impl Default for Params {
@@ -119,6 +121,7 @@ impl Default for Params {
             a_slower: 0.002,
             w: [1.0; 64],
             wo: [1.0; 64],
+            muted: 0,
         }
     }
 }
@@ -130,6 +133,21 @@ impl Params {
         self.on_score = 1.0 * f;
         self.off_score = 0.5 * f;
     }
+}
+
+/// The view as the owner sees and mutes it: 4 x 4 cells of 2 x 2 pixels, numbered like the pixels, row by row.
+pub const CELLS: usize = 16;
+
+pub fn cell_of(pixel: usize) -> usize {
+    pixel / 16 * 4 + pixel % 8 / 2
+}
+
+/// What `GET /api/status` says about the cells.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Cells {
+    /// `None` = the sensor isn't reading, or hasn't learned the doorway yet.
+    pub heat: Option<[f32; CELLS]>,
+    pub dogs: [u16; CELLS],
 }
 
 /// What is known about the panel when a frame is judged.
@@ -158,6 +176,8 @@ pub struct Reading {
     pub peak_i: Option<u8>,
     /// The largest raw rise this frame.
     pub max_delta: f32,
+    /// The largest normalised rise in each cell, without residue; also of muted cells.
+    pub heat: [f32; CELLS],
 }
 
 /// What the detector keeps about one pixel.
@@ -230,6 +250,8 @@ pub struct Detector {
     pub p: Params,
     /// \[8\] The panel moves in its first close since a cold start: it warms its pixels slowly, a dog at once.
     pub follow: bool,
+    /// How often each cell was warm when presence began. Kept over `reset`.
+    pub dogs: [u16; CELLS],
     px: [Pixel; 64],
     /// The background when the door last started to open.
     snapshot: Option<Pixels>,
@@ -261,6 +283,7 @@ impl Detector {
         Self {
             p,
             follow: false,
+            dogs: [0; CELLS],
             px: [Pixel { var, ..Pixel::default() }; 64],
             snapshot: None,
             cold_snapshot: false,
@@ -282,7 +305,7 @@ impl Detector {
     pub fn reset(&mut self, keep_snapshot: bool) {
         let snapshot = self.snapshot.filter(|_| keep_snapshot);
         let cold_snapshot = self.cold_snapshot && snapshot.is_some();
-        *self = Self { snapshot, cold_snapshot, ..Self::new(self.p.clone()) };
+        *self = Self { snapshot, cold_snapshot, dogs: self.dogs, ..Self::new(self.p.clone()) };
     }
 
     /// Whether the background has been learned.
@@ -355,6 +378,11 @@ impl Detector {
                 continue; // counts for nothing
             }
             dog[i] = warm;
+            let cell = cell_of(i);
+            r.heat[cell] = r.heat[cell].max(sn);
+            if p.muted >> cell & 1 != 0 {
+                continue;
+            }
             let e = if warm { sn - p.k } else { 0.0 };
             r.score += p.w[i] * e;
             r.occ_score += p.wo[i] * e;
@@ -436,6 +464,13 @@ impl Detector {
             self.present = self.off_run < p.off_frames;
         } else {
             self.present = self.on_run >= p.on_frames;
+            if self.present {
+                for (c, dogs) in self.dogs.iter_mut().enumerate() {
+                    if p.muted >> c & 1 == 0 && r.heat[c] > p.k {
+                        *dogs = dogs.saturating_add(1);
+                    }
+                }
+            }
         }
         // Thresholds capped: settings can't make the safety level blind.
         if r.peak >= p.occ_peak.min(OCC_PEAK_MAX) || r.occ_score >= p.occ_score.min(OCC_SCORE_MAX) {

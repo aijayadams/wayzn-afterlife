@@ -7,7 +7,7 @@ use libm::roundf;
 use serde::de::{Deserialize, Deserializer, MapAccess, Visitor};
 use serde_json::Value;
 
-use crate::detector::OCC_PEAK_MAX;
+use crate::detector::{CELLS, OCC_PEAK_MAX};
 
 pub const COUNTS_PER_INCH: f32 = 767.0;
 /// The fully open travel to check settings against before the closed door has been found.
@@ -30,7 +30,12 @@ pub struct Settings {
     pub stall_allowance: i32,
     pub presence: f32,
     pub occupied: f32,
+    /// Bit c = cell c of the doorway's sensor counts for nothing.
+    pub muted: u16,
 }
+
+/// Every cell muted: not allowed, the door would be blind.
+pub const ALL_CELLS: u32 = (1 << CELLS) - 1;
 
 impl Default for Settings {
     fn default() -> Self {
@@ -44,6 +49,7 @@ impl Default for Settings {
             stall_allowance: 0,
             presence: 1.0,
             occupied: OCC_PEAK_MAX,
+            muted: 0,
         }
     }
 }
@@ -106,6 +112,16 @@ impl Settings {
                 "stall_allowance_inches" => new.stall_allowance = roundf(num(0.0, 200.0 / inch)? * inch) as i32,
                 "presence_threshold" => new.presence = num(0.5, 10.0)?,
                 "occupied_threshold" => new.occupied = num(0.4, OCC_PEAK_MAX)?,
+                "muted_cells" => {
+                    let cells = num(0.0, ALL_CELLS as f32)?;
+                    if cells != libm::floorf(cells) {
+                        return Err("muted_cells must be a whole number".into());
+                    }
+                    if cells as u32 == ALL_CELLS {
+                        return Err("muted_cells: at least one cell has to stay on".into());
+                    }
+                    new.muted = cells as u16;
+                }
                 "noise_c" => _ = num(0.2, 2.0)?, // old clients send it
                 _ => return Err(format!("unknown setting {k}")),
             }
@@ -226,6 +242,16 @@ mod tests {
             assert_eq!(set(all).unwrap().open_counts, 0, "{all}");
         }
         assert_eq!(set("{}"), Ok(Settings::default()));
+    }
+
+    #[test]
+    fn muted_cells() {
+        for (body, muted) in [("0", 0), ("1", 1), ("768", 768), ("65534", 65534), ("32767.0", 32767)] {
+            assert_eq!(set(&format!("{{\"muted_cells\":{body}}}")).unwrap().muted, muted);
+        }
+        for bad in ["65535", "65536", "-1", "1.5", "\"1\"", "[1]", "true", "null"] {
+            assert!(set(&format!("{{\"muted_cells\":{bad}}}")).is_err(), "{bad}");
+        }
     }
 
     #[test]

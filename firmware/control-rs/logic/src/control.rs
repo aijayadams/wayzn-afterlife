@@ -229,7 +229,7 @@ impl<B: Board> Control<B> {
         self.door.auto_open = self.settings.auto_open;
         self.door.auto_close = self.settings.auto_close;
         self.door.hold_s = self.settings.hold_s;
-        self.board.levels(self.settings.presence, self.settings.occupied);
+        self.board.levels(self.settings.presence, self.settings.occupied, self.settings.muted);
     }
 
     fn set(&mut self, new: Settings) {
@@ -923,6 +923,7 @@ impl<B: Board> Control<B> {
             fault: self.door.fault,
             presence: view.present,
             occupied,
+            cells: view.cells,
             presence_age_ms: self.seen_present.map(|t| since(now, t)),
             occupied_age_ms: self.seen_occupied.map(|t| since(now, t)),
             hold: self.door.hold,

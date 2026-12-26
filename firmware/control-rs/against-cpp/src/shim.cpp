@@ -31,14 +31,15 @@ bool tilt_update(void *p, const float *a, uint32_t now, float *angle) {
   return t.up;
 }
 // ---- presence2.h, drift.h, doorway.h
-struct ReadingOut { bool present, occupied, has_ref; int warm, peak_i; uint64_t residue; float score, occ_score, peak, max_delta; };
+struct ReadingOut { bool present, occupied, has_ref; int warm, peak_i; uint64_t residue; float score, occ_score, peak, max_delta, heat[16]; uint16_t dogs[16]; };
 static void out(const ge2::Detector &d, const ge2::Result &r, ReadingOut *o, float *bg, float *var) {
-  *o = {r.present, r.occupied, d.hasRef(), r.warm, r.peak_i, r.residue_mask, r.score, r.occ_score, r.peak, r.max_delta};
+  *o = {r.present, r.occupied, d.hasRef(), r.warm, r.peak_i, r.residue_mask, r.score, r.occ_score, r.peak, r.max_delta, {}, {}};
+  memcpy(o->heat, r.heat, sizeof o->heat), memcpy(o->dogs, d.dogs, sizeof o->dogs);
   memcpy(bg, d.bg, sizeof d.bg), memcpy(var, d.var, sizeof d.var);
 }
-void *det_new(int res_frames, float occ_peak) {
+void *det_new(int res_frames, float occ_peak, uint16_t muted) {
   auto *d = new ge2::Detector;
-  d->p.res_frames = res_frames, d->p.occ_peak = occ_peak, d->p.occ_peak_off = 0.75f * occ_peak;
+  d->p.res_frames = res_frames, d->p.occ_peak = occ_peak, d->p.occ_peak_off = 0.75f * occ_peak, d->p.muted = muted;
   return d;
 }
 void det_free(void *p) { delete (ge2::Detector *)p; }

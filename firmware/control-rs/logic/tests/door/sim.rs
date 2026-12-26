@@ -11,7 +11,7 @@ use std::{
 use door_logic::{
     board::{Board, Command, Dir, Kept, Light, PanelNow, Reply, View},
     control::{Control, Install},
-    detector::Panel,
+    detector::{Cells, Panel},
     doorway::{Doorway, State},
     keep,
     settings::{Learned, Settings},
@@ -86,7 +86,7 @@ pub struct Sim {
     /// The real detector looks at a made-up picture of the doorway, instead of being told what is there.
     pub eye: Option<Box<Eye>>,
     /// The detector was told to use these.
-    pub levels: (f32, f32),
+    pub levels: (f32, f32, u16),
     /// Looks on every millisecond, and may change anything.
     pub every_ms: Option<Box<dyn FnMut(&mut Sim)>>,
 }
@@ -139,7 +139,7 @@ impl Sim {
             panel: None,
             memory: [0xA5A5_5A5A; keep::WORDS],
             eye: None,
-            levels: (0.0, 0.0),
+            levels: (0.0, 0.0, 0),
             every_ms: None,
             log: Vec::new(),
         }
@@ -269,6 +269,7 @@ impl Board for Sim {
             clear: state == State::Clear,
             present: self.reading && !warming && self.dog && near,
             first_close: self.reading && !warming && self.first_close,
+            cells: Cells { heat: self.reading.then_some([0.25; 16]), dogs: [3; 16] },
         }
     }
     fn arm_up(&mut self) -> Option<bool> {
@@ -279,8 +280,8 @@ impl Board for Sim {
         self.panel = Some(now);
     }
     fn relearn(&mut self) {}
-    fn levels(&mut self, presence: f32, occupied: f32) {
-        self.levels = (presence, occupied);
+    fn levels(&mut self, presence: f32, occupied: f32, muted: u16) {
+        self.levels = (presence, occupied, muted);
     }
     fn updating(&mut self) -> bool {
         self.updating
@@ -474,6 +475,7 @@ impl Eye {
             clear: self.doorway.clear(now),
             present: self.doorway.last.present && self.doorway.watching(now),
             first_close: self.doorway.first_close(now),
+            cells: self.doorway.cells(now),
         }
     }
 }

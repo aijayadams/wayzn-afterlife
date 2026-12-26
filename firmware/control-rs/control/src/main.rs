@@ -43,7 +43,7 @@ use core::sync::atomic::Ordering::Relaxed;
 
 use door_logic::{
     control::Install,
-    settings::{Learned, Settings},
+    settings::{ALL_CELLS, Learned, Settings},
     setup::ADDRESS,
 };
 use embassy_executor::Spawner;
@@ -149,6 +149,7 @@ fn stored() -> (Install, Settings, Option<[f32; 3]>) {
         stall_allowance: int("stallal").unwrap_or(d.stall_allowance),
         presence: float("on2", d.presence).clamp(0.5, 10.0),
         occupied: float("occ", d.occupied).clamp(0.4, d.occupied),
+        muted: storage::get::<u32>("door", "muted").filter(|m| *m < ALL_CELLS).unwrap_or(0) as u16,
     };
     let arm = bytes("arm_ref").filter(|b| b.len() == 12).map(|b| {
         let mut v = b.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b));

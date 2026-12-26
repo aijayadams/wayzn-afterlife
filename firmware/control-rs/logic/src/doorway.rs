@@ -5,7 +5,7 @@
 
 use crate::{
     Pixels,
-    detector::{Detector, Panel, Reading},
+    detector::{Cells, Detector, Panel, Reading},
     drift::DriftWatch,
     since,
 };
@@ -190,6 +190,11 @@ impl Doorway {
     /// Warm, and with fresh frames: what it says about dogs counts.
     pub fn watching(&self, now: u32) -> bool {
         !matches!(self.state(now), State::NotReading | State::WarmingUp)
+    }
+
+    pub fn cells(&self, now: u32) -> Cells {
+        let known = !matches!(self.state(now), State::NotReading | State::WarmingUp | State::Learning);
+        Cells { heat: known.then_some(self.last.heat), dogs: self.det.dogs }
     }
 
     /// The door hasn't been closed since a cold start: the sensor has never seen the panel arrive, so in the door's own

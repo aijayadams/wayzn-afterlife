@@ -295,6 +295,33 @@ static const std::vector<Scenario> kScenarios = {
        dogGoes();
        CHECK(until(40, closed));
      }}}},
+    {"muted cells: a dog there doesn't open the door or keep it open, also after a restart", [] {}, {
+       {true, [] {
+          firstTime();
+          CHECK(!ask(api::CMD_SETTINGS, "{\"muted_cells\":65535}") && !ask(api::CMD_SETTINGS, "{\"muted_cells\":1.5}"));
+          CHECK(ask(api::CMD_SETTINGS, "{\"muted_cells\":1536}"));  // where this dog stands
+          dogComes(), run(20);
+          CHECK(closed() && !api::snap.occupied && api::snap.cells.heat[9] > 1);
+          dogGoes(), run(60);
+          CHECK(ask(api::CMD_OPEN) && until(10, open));
+          dogComes(), run(3);
+          CHECK(ask(api::CMD_CLOSE) && !api::snap.close_pending);
+          W->on_dog = 0;
+          CHECK(until(20, closed));
+          W->on_dog = 0;  // it was asked to
+          dogGoes(), run(30);
+        }},
+       {false, [] {
+          run(5);
+          CHECK(closed() && api::snap.muted_cells == 1536);
+          dogComes(), run(20);
+          CHECK(closed());
+          CHECK(ask(api::CMD_SETTINGS, "{\"muted_cells\":0}"));
+          CHECK(until(8, open));  // the dog is still there
+          CHECK(api::snap.cells.dogs[9] == 1);
+          dogGoes();
+          CHECK(until(60, closed));
+        }}}},
     {"something in the way: three turns and it stays open", [] {}, {{true, [] {
        firstTime();
        ask(api::CMD_OPEN), until(10, open), run(3);

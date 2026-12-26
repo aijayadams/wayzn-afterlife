@@ -5,6 +5,7 @@ use core::fmt::Write;
 
 use crate::{
     board::Dir,
+    detector::Cells,
     door::Fault,
     settings::{COUNTS_PER_INCH, Settings},
 };
@@ -19,6 +20,7 @@ pub struct Status {
     pub fault: Option<Fault>,
     pub presence: bool,
     pub occupied: bool,
+    pub cells: Cells,
     /// Since each was last true. `None` = never.
     pub presence_age_ms: Option<u32>,
     pub occupied_age_ms: Option<u32>,
@@ -89,7 +91,7 @@ impl Status {
         let open = if s.open_counts == 0 { -closed } else { s.open_counts };
         let inches = |counts: i32| libm::roundf(counts as f32 * 100.0 / COUNTS_PER_INCH) / 100.0;
         let open_percent = if closed == 0 { 0.0 } else { tenth(-open as f32 * 100.0 / closed as f32) };
-        let mut o = String::with_capacity(1700);
+        let mut o = String::with_capacity(1900);
         // Writing to a String can't fail.
         let _ = write!(
             o,
@@ -129,12 +131,21 @@ impl Status {
             if peak < 0 { -1.0 } else { amps(peak) },
             if limit > 0 { amps(limit) } else { -1.0 },
         );
+        let mut list = |name: &str, items: &mut dyn Iterator<Item = String>| {
+            let _ = write!(o, "\"{name}\":[");
+            for (i, item) in items.enumerate() {
+                let _ = write!(o, "{}{item}", if i > 0 { "," } else { "" });
+            }
+            o.push_str("],");
+        };
+        list("cell_heat", &mut self.cells.heat.iter().flatten().map(|h| format!("{h:.2}")));
+        list("cell_dogs", &mut self.cells.dogs.iter().map(|n| format!("{n}")));
         let _ = write!(
             o,
             "\"settings\":{{\"auto_open\":{},\"auto_close\":{},\"obstruction_detection\":{},\"hold_s\":{},\
              \"open_percent\":{open_percent:.1},\"open_inches\":{:.1},\"open_counts\":{open},\"expected_travel\":{},\
              \"expected_travel_inches\":{:.2},\"stall_allowance\":{},\"stall_allowance_inches\":{:.3},\
-             \"presence_threshold\":{:.2},\"occupied_threshold\":{:.2}}}}}",
+             \"presence_threshold\":{:.2},\"occupied_threshold\":{:.2},\"muted_cells\":{}}}}}",
             s.auto_open,
             s.auto_close,
             s.obstruction,
@@ -146,6 +157,7 @@ impl Status {
             s.stall_allowance as f32 / COUNTS_PER_INCH,
             s.presence,
             s.occupied,
+            s.muted,
         );
         o
     }

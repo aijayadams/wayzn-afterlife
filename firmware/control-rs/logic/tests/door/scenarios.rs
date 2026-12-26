@@ -422,6 +422,8 @@ fn status_json() {
     assert_eq!((&json["state"], &json["p"]), (&"closed".into(), &0.into()));
     assert_eq!(json["settings"]["open_percent"], 100.0);
     assert_eq!(json["travel_inches"], 17.5);
+    assert_eq!((&json["cell_heat"][15], &json["cell_dogs"][15]), (&0.25.into(), &3.into()));
+    assert_eq!((json["cell_heat"].as_array().unwrap().len(), &json["settings"]["muted_cells"]), (16, &0.into()));
     // The loop has stopped: nobody knows any more.
     let late: serde_json::Value = serde_json::from_str(&status.json(about, d.board.now_ms() + 20_000)).unwrap();
     assert_eq!(late["state"], "unknown");
@@ -462,10 +464,12 @@ fn what_matter_hears() {
 #[test]
 fn settings_take_effect_at_once() {
     let mut d = door(40.0, true);
-    for body in [r#"{"auto_close": false}"#, r#"{"presence_threshold": 2.5, "occupied_threshold": 0.45}"#] {
+    for body in
+        [r#"{"auto_close": false}"#, r#"{"presence_threshold": 2.5, "occupied_threshold": 0.45, "muted_cells": 768}"#]
+    {
         assert!(ask(&mut d, Command::Settings(body.into())).ok);
     }
-    assert_eq!(d.board.levels, (2.5, 0.45), "the detector hears of it");
+    assert_eq!(d.board.levels, (2.5, 0.45, 768), "the detector hears of it");
     for_s(&mut d, 120);
     assert!(d.is_open(), "it doesn't close by itself");
     assert!(ask(&mut d, Command::Settings(r#"{"auto_close": true, "hold_s": 5}"#.into())).ok);

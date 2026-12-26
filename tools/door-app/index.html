@@ -88,6 +88,14 @@
   #toast.show { opacity: 1; }
   ul.help { margin: 8px 0 0; padding-left: 20px; font-size: 14px; color: var(--ink2); }
   ul.help li { margin-bottom: 4px; }
+  .cells { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; max-width: 320px; margin: 12px auto; }
+  .cells button { aspect-ratio: 1; padding: 2px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+                  font-variant-numeric: tabular-nums; font-weight: 600; line-height: 1.25; color: var(--ink);
+                  background: color-mix(in srgb, #e8590c calc(var(--heat, 0) * 1%), var(--bg)); transition: background .4s; }
+  .cells button small { font-size: 11px; font-weight: 400; }
+  .cells button.hot { border: 2px solid #e8590c; }
+  .cells button.muted { border: 2px dashed var(--ink2); color: var(--ink2);
+                        background: repeating-linear-gradient(45deg, var(--bg) 0 6px, var(--line) 6px 8px); }
   .small { font-size: 13px; color: var(--ink2); }
   [hidden] { display: none !important; }
 </style>
@@ -228,6 +236,19 @@
           <span class="what small" id="saveMsg">Changes not saved yet.</span>
           <span><button id="btnRevert">Undo</button> <button class="primary" id="btnSave">Save</button></span>
         </div>
+      </details>
+    </div>
+
+    <div class="card" id="cellsCard" hidden>
+      <details id="dCells">
+        <summary>What the thermal sensor sees</summary>
+        <p class="small">The sensor's view, live, in 16 cells. The number is how much warmer than the empty doorway a cell is,
+          in °C; an orange edge means warm enough to keep the door open. Walk around to find out which cell is where.</p>
+        <div class="cells" id="cells" role="group" aria-label="The sensor's view"></div>
+        <div class="banner warn" id="cellAsk" hidden><span id="cellAskMsg"></span><button id="btnMute">Mute it</button></div>
+        <p class="small" id="cellsMsg"></p>
+        <p class="small">Press a cell to mute it: heat there no longer opens the door or keeps it open. Mute only cells no dog
+          uses. The door doesn't see a dog in a muted cell, and only the motor's force limit would stop it closing on one.</p>
       </details>
     </div>
 
@@ -400,7 +421,8 @@ const sim = {
   s: { pos: 0, target: 0, moving: 0, known: true, fault: null, hold: false, auto: true, presence: false,
        cal: 0, t0: Date.now(),
        settings: { auto_open: true, auto_close: true, obstruction_detection: true, hold_s: 15, open_inches: 8.0,
-                   presence_threshold: 1.0, occupied_threshold: 0.6, expected_travel_inches: 17.72 } },
+                   presence_threshold: 1.0, occupied_threshold: 0.6, expected_travel_inches: 17.72,
+                   muted_cells: 0 } },
   tick() {
     const s = this.s, full = 17.72, step = 0.18;
     if (s.cal) { s.cal--; s.pos = s.cal > 45 ? Math.min(full, s.pos + 0.4) : Math.max(0, s.pos - 0.4);
@@ -419,7 +441,15 @@ const sim = {
              auto: s.settings.auto_open, hold: s.hold, close_pending: false, grideye_ok: true, status_age_ms: 400,
              uptime_s: Math.round((Date.now() - s.t0) / 1000), motor_current_a: s.moving ? 0.52 : 0.03,
              last_move_current_a: 0.41, last_move_effort: 43, travel_counts: 13588, travel_inches: 17.72,
+             cell_heat: this.heat(), cell_dogs: [0, 0, 0, 0, 0, 0, 0, 0, 7, 9, 0, 0, 1, 2, 0, 0],
              closed_end_drift_inches: 0.004, settings: Object.assign({}, s.settings) };
+  },
+  heat() {  // somebody walks across the view
+    const t = Date.now() / 1000, x = (t / 3) % 7 - 1, y = 2 + Math.sin(t / 5) * 0.8;
+    return Array.from({ length: 16 }, (_, c) => {
+      const d = Math.hypot((c & 3) - x, (c >> 2) - y);
+      return Math.round((Math.max(0, 2.2 - 1.8 * d) + 0.1 + 0.1 * Math.random()) * 100) / 100;
+    });
   },
   async call(path, method, body) {
     const s = this.s, ok = { status: 200, json: { ok: true } };
@@ -570,6 +600,8 @@ function render(s) {
     if (el.type === "checkbox") el.checked = !!v; else el.value = v;
   }
 
+  renderCells(s);
+
   const up = s.uptime_s, upTxt = up === undefined ? "–" : up < 3600 ? Math.round(up / 60) + " min"
     : up < 172800 ? (up / 3600).toFixed(1) + " h" : Math.round(up / 86400) + " days";
   const rows = [
@@ -585,6 +617,54 @@ function render(s) {
   const d = $("diag"); d.innerHTML = "";
   for (const [k, v] of rows) for (const t of [k, v]) { const e = document.createElement("span"); e.textContent = t; d.appendChild(e); }
 }
+
+// ------------------------------------------------------------------ the sensor's cells
+const CELLS = 16;
+let asking = null;       // the cell that waits for "Mute it"
+const cellName = c => `row ${(c >> 2) + 1}, column ${(c & 3) + 1}`;
+function renderCells(s) {
+  const muted = s.settings ? s.settings.muted_cells : undefined;
+  $("cellsCard").hidden = muted === undefined || !Array.isArray(s.cell_heat);  // older firmware
+  if ($("cellsCard").hidden) return;
+  const box = $("cells");
+  if (!box.children.length) for (let c = 0; c < CELLS; c++) {
+    const b = document.createElement("button");
+    b.append(document.createElement("span"), document.createElement("small"));
+    b.onclick = () => pressCell(c);
+    box.append(b);
+  }
+  const level = s.settings.occupied_threshold || 0.6, dogs = s.cell_dogs || [];
+  for (let c = 0; c < CELLS; c++) {
+    const b = box.children[c], off = !!(muted >> c & 1), heat = s.cell_heat[c];
+    b.className = off ? "muted" : heat >= level ? "hot" : "";
+    b.style.setProperty("--heat", heat === undefined ? 0 : Math.round(Math.max(0, Math.min(1, (heat - 0.3) / 1.7)) * 75));
+    b.children[0].textContent = heat === undefined ? "–" : heat.toFixed(1);
+    b.children[1].textContent = off ? "muted" : dogs[c] ? `dogs: ${dogs[c]}` : "";
+    b.setAttribute("aria-pressed", off);
+    b.setAttribute("aria-label", `${cellName(c)}: ${heat === undefined ? "no reading" : heat.toFixed(1) + " degrees warmer"}, `
+      + (off ? "muted" : `noticed a dog ${dogs[c] || 0} times`));
+  }
+  const n = muted.toString(2).replace(/0/g, "").length;
+  $("cellsMsg").textContent = (s.cell_heat.length ? "" : "The sensor isn't ready yet. ") + (n ? `${n} of 16 cells muted. ` : "")
+    + "“dogs” counts how often a cell was warm when the door noticed a dog, since the door last started.";
+}
+function pressCell(c) {
+  if (!last || !last.settings) return;
+  asking = null; $("cellAsk").hidden = true;
+  if (last.settings.muted_cells >> c & 1) return muteCell(c, false);
+  const seen = (last.cell_dogs || [])[c] || 0;
+  if (!seen) return muteCell(c, true);
+  asking = c;
+  $("cellAskMsg").textContent = `Dogs use this cell (${cellName(c)}): it was warm ${seen} ${seen === 1 ? "time" : "times"} when the door `
+    + "noticed one. Muted, the door may not open for them, and may close on them.";
+  $("cellAsk").hidden = false;
+}
+async function muteCell(c, on) {
+  const now = last.settings.muted_cells, next = on ? now | 1 << c : now & ~(1 << c);
+  if (next === (1 << CELLS) - 1) return toast("At least one cell has to stay on.");
+  if (await act("/api/settings", { muted_cells: next }, on ? "Muted" : "Back on")) { last.settings.muted_cells = next; renderCells(last); }
+}
+$("btnMute").onclick = () => { const c = asking; asking = null; $("cellAsk").hidden = true; if (c !== null) muteCell(c, true); };
 
 // ------------------------------------------------------------------ actions
 async function act(path, body, okMsg) {

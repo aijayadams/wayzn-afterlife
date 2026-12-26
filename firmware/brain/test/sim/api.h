@@ -2,6 +2,7 @@
 // Snapshot and Request have to match src/api.h; a field the door code sets and this lacks doesn't compile.
 #pragma once
 #include "Arduino.h"
+#include "presence2.h"
 namespace api {
 struct Snapshot {
   char state[12] = "unknown", detail[24] = "", position[10] = "unknown", fault[64] = "";
@@ -15,6 +16,8 @@ struct Snapshot {
   float travel_inches = -1, expected_travel_inches = 0;
   bool profile_stored = false;
   float open_percent = 0, open_inches = 0, presence_th = 0, occupied_th = 0;
+  uint16_t muted_cells = 0;
+  ge2::CellView cells;
   int p = 0;
   uint32_t status_age_ms = 0xFFFFFFFF, uptime_s = 0;
 };
