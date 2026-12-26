@@ -177,9 +177,9 @@ static void synthetic() {
   //     sees a dog, and only that one counts it. Unmuting takes effect at once.
   {
     ge2::Detector d; ge2::Result r;
-    CHECK(ge2::cellOf(0) == 0 && ge2::cellOf(9) == 0 && ge2::cellOf(34) == 9 && ge2::cellOf(63) == 15);
+    CHECK(ge2::cellOf(0, 0) == 0 && ge2::cellOf(9, 0) == 0 && ge2::cellOf(34, 0) == 9 && ge2::cellOf(63, 0) == 15);
     int size[ge2::kCells] = {};
-    for (int i = 0; i < 64; i++) size[ge2::cellOf(i)]++;
+    for (int i = 0; i < 64; i++) size[ge2::cellOf(i, 0)]++;
     for (int n : size) CHECK(n == 4);
     d.p.muted = 1 << 9;  // rows 4-5, columns 2-3
     for (int k = 0; k < 600; k++) { noisy(f, 17.0f); d.update(f, true); }
@@ -196,6 +196,21 @@ static void synthetic() {
     CHECK(r.present && r.occupied && d.dogs[9] == 1);
     d.reset();
     CHECK(d.dogs[8] == 1);  // learning the doorway again keeps the counts
+    // The cells over one half of the view: its pixels one by two, and nothing in the other half counts, warm as it is.
+    CHECK(ge2::cellOf(0, 1) == 0 && ge2::cellOf(11, 1) == 3 && ge2::cellOf(4, 1) == ge2::kCells && ge2::cellOf(35, 1) == 11);
+    CHECK(ge2::cellOf(4, 2) == 0 && ge2::cellOf(63, 2) == 15 && ge2::cellOf(3, 2) == ge2::kCells);
+    for (int view : {1, 2}) {
+      int n[ge2::kCells + 1] = {};
+      for (int i = 0; i < 64; i++) n[ge2::cellOf(i, view)]++;
+      for (int c = 0; c < ge2::kCells; c++) CHECK(n[c] == 2);
+      CHECK(n[ge2::kCells] == 32);
+    }
+    for (int k = 0; k < 100; k++) { noisy(f, 17.0f); r = d.update(f, true); }
+    d.p.view = 1;
+    for (int k = 0; k < 100; k++) { warm(37); r = d.update(f, true); CHECK(!r.present && !r.occupied); }
+    for (int n : d.dogs) CHECK(n == 0);  // counted anew
+    for (int k = 0; k < 10; k++) { warm(34); r = d.update(f, true); }
+    CHECK(r.present && r.occupied && r.heat[10] > 1 && r.heat[11] > 1 && r.heat[9] < 0.6f && d.dogs[10] == 1 && d.dogs[11] == 1);
     ge2::CellView v;
     char b[240];
     ge2::cellsJson(b, sizeof b, v);

@@ -17,6 +17,7 @@ struct Snapshot {
   bool profile_stored = false;
   float open_percent = 0, open_inches = 0, presence_th = 0, occupied_th = 0;
   uint16_t muted_cells = 0;
+  uint8_t cell_view = 0;
   ge2::CellView cells;
   int p = 0;
   uint32_t status_age_ms = 0xFFFFFFFF, uptime_s = 0;

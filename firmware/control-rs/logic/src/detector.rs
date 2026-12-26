@@ -82,6 +82,8 @@ pub struct Params {
     pub wo: Pixels,
     /// \[5\] Bit c = cell c counts for nothing: it neither opens the door nor holds it open.
     pub muted: u16,
+    /// What the cells cover ([`cell_of`]). The rest of the view counts for nothing either.
+    pub view: u8,
 }
 
 impl Default for Params {
@@ -122,6 +124,7 @@ impl Default for Params {
             w: [1.0; 64],
             wo: [1.0; 64],
             muted: 0,
+            view: 0,
         }
     }
 }
@@ -137,9 +140,17 @@ impl Params {
 
 /// The view as the owner sees and mutes it: 4 x 4 cells of 2 x 2 pixels, numbered like the pixels, row by row.
 pub const CELLS: usize = 16;
-
-pub fn cell_of(pixel: usize) -> usize {
-    pixel / 16 * 4 + pixel % 8 / 2
+/// What the cells can cover, see [`cell_of`].
+pub const VIEWS: u8 = 3;
+/// The cell a pixel is in, of 4 x 4 numbered row by row like the pixels. `None` = in none. View 0: the whole view, 2 x 2
+/// pixels a cell. Views 1 and 2: pixel columns 0-3 or 4-7 only, 1 wide and 2 high, for a sensor half of whose view the door
+/// fills.
+pub fn cell_of(pixel: usize, view: u8) -> Option<usize> {
+    let (row, col) = (pixel / 16 * 4, pixel % 8);
+    match view {
+        0 => Some(row + col / 2),
+        v => (col / 4 + 1 == usize::from(v)).then_some(row + col % 4),
+    }
 }
 
 /// What `GET /api/status` says about the cells.
@@ -252,6 +263,8 @@ pub struct Detector {
     pub follow: bool,
     /// How often each cell was warm when presence began. Kept over `reset`.
     pub dogs: [u16; CELLS],
+    /// The view they are of: another one starts them anew.
+    dogs_view: u8,
     px: [Pixel; 64],
     /// The background when the door last started to open.
     snapshot: Option<Pixels>,
@@ -284,6 +297,7 @@ impl Detector {
             p,
             follow: false,
             dogs: [0; CELLS],
+            dogs_view: 0,
             px: [Pixel { var, ..Pixel::default() }; 64],
             snapshot: None,
             cold_snapshot: false,
@@ -305,7 +319,8 @@ impl Detector {
     pub fn reset(&mut self, keep_snapshot: bool) {
         let snapshot = self.snapshot.filter(|_| keep_snapshot);
         let cold_snapshot = self.cold_snapshot && snapshot.is_some();
-        *self = Self { snapshot, cold_snapshot, dogs: self.dogs, ..Self::new(self.p.clone()) };
+        *self =
+            Self { snapshot, cold_snapshot, dogs: self.dogs, dogs_view: self.dogs_view, ..Self::new(self.p.clone()) };
     }
 
     /// Whether the background has been learned.
@@ -378,7 +393,7 @@ impl Detector {
                 continue; // counts for nothing
             }
             dog[i] = warm;
-            let cell = cell_of(i);
+            let Some(cell) = cell_of(i, p.view) else { continue };
             r.heat[cell] = r.heat[cell].max(sn);
             if p.muted >> cell & 1 != 0 {
                 continue;
@@ -453,6 +468,9 @@ impl Detector {
 
     fn judge(&mut self, r: &Reading) {
         let p = &self.p;
+        if p.view != self.dogs_view {
+            (self.dogs, self.dogs_view) = ([0; CELLS], p.view);
+        }
         if r.score >= if self.present { p.off_score } else { p.on_score } {
             self.on_run = self.on_run.saturating_add(1);
             self.off_run = 0;

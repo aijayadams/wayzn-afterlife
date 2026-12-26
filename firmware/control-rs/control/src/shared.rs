@@ -46,6 +46,7 @@ pub struct Shared {
     pub presence: f32,
     pub occupied: f32,
     pub muted: u16,
+    pub view: u8,
     pub status: Option<Status>,
     pub light: Light,
     /// The Thread chip's own pairing code. `None` = it hasn't said yet.
@@ -67,6 +68,7 @@ static SHARED: Mutex<RefCell<Shared>> = Mutex::new(RefCell::new(Shared {
     presence: 1.0,
     occupied: OCC_PEAK_MAX,
     muted: 0,
+    view: 0,
     status: None,
     light: Light::None,
     matter: None,

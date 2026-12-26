@@ -54,6 +54,7 @@ struct Snapshot {
   bool profile_stored = false;
   float open_percent = 0, open_inches = 0, presence_th = 0, occupied_th = 0;
   uint16_t muted_cells = 0;
+  uint8_t cell_view = 0;
   ge2::CellView cells;
   int p = 0;
   uint32_t ms = 0;  // when the door loop published this
@@ -221,7 +222,7 @@ static void handleStatus() {
            "\"closed_end_drift\":%d,\"closed_end_drift_inches\":%.3f,\"closed_end_limit\":%s,"
            "\"motor_current_a\":%.3f,\"last_move_current_a\":%.3f,\"last_move_current_limit_a\":%.3f,"
            "%s,\"settings\":{\"auto_open\":%s,\"auto_close\":%s,\"obstruction_detection\":%s,\"hold_s\":%lu,"
-           "\"open_percent\":%.1f,\"open_inches\":%.1f,\"open_counts\":%d,\"expected_travel\":%d,\"expected_travel_inches\":%.2f,\"stall_allowance\":%d,\"stall_allowance_inches\":%.3f,\"presence_threshold\":%.2f,\"occupied_threshold\":%.2f,\"muted_cells\":%u}}",
+           "\"open_percent\":%.1f,\"open_inches\":%.1f,\"open_counts\":%d,\"expected_travel\":%d,\"expected_travel_inches\":%.2f,\"stall_allowance\":%d,\"stall_allowance_inches\":%.3f,\"presence_threshold\":%.2f,\"occupied_threshold\":%.2f,\"muted_cells\":%u,\"cell_view\":%u}}",
            s.can_stow ? "\"stow\"" : "", s.engaged ? "true" : "false", s.state, s.detail, s.position, s.p, s.fault[0] ? "\"" : "", s.fault[0] ? jsonEscape(s.fault).c_str() : "null",
            s.fault[0] ? "\"" : "", s.presence ? "true" : "false", s.occupied ? "true" : "false", (long)s.presence_age_ms, (long)s.occupied_age_ms,
            s.auto_mode ? "true" : "false", s.hold ? "true" : "false", s.close_pending ? "true" : "false",
@@ -232,7 +233,7 @@ static void handleStatus() {
            s.motor_current / 1000.0f, s.last_move_peak < 0 ? -1.0f : s.last_move_peak / 1000.0f,
            s.effort_limit > 0 ? s.effort_limit / 1000.0f : -1.0f, cells,
            s.auto_mode ? "true" : "false", s.auto_close ? "true" : "false", s.obst ? "true" : "false",
-           (unsigned long)s.hold_s, s.open_percent, s.open_inches, s.open_counts, s.expected_travel, s.expected_travel_inches, s.stall_allowance, s.stall_allowance / 767.0f, s.presence_th, s.occupied_th, (unsigned)s.muted_cells);
+           (unsigned long)s.hold_s, s.open_percent, s.open_inches, s.open_counts, s.expected_travel, s.expected_travel_inches, s.stall_allowance, s.stall_allowance / 767.0f, s.presence_th, s.occupied_th, (unsigned)s.muted_cells, (unsigned)s.cell_view);
   reply(200, "application/json", b);
 }
 

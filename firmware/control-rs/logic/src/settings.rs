@@ -7,7 +7,7 @@ use libm::roundf;
 use serde::de::{Deserialize, Deserializer, MapAccess, Visitor};
 use serde_json::Value;
 
-use crate::detector::{CELLS, OCC_PEAK_MAX};
+use crate::detector::{CELLS, OCC_PEAK_MAX, VIEWS};
 
 pub const COUNTS_PER_INCH: f32 = 767.0;
 /// The fully open travel to check settings against before the closed door has been found.
@@ -32,6 +32,8 @@ pub struct Settings {
     pub occupied: f32,
     /// Bit c = cell c of the doorway's sensor counts for nothing.
     pub muted: u16,
+    /// What the cells cover ([`crate::detector::cell_of`]).
+    pub view: u8,
 }
 
 /// Every cell muted: not allowed, the door would be blind.
@@ -50,6 +52,7 @@ impl Default for Settings {
             presence: 1.0,
             occupied: OCC_PEAK_MAX,
             muted: 0,
+            view: 0,
         }
     }
 }
@@ -94,6 +97,7 @@ impl Settings {
         let inch = COUNTS_PER_INCH;
         let mut new = self.clone();
         let mut open = self.open_counts as f32;
+        let mut mutes = false;
         for (key, v) in &entries {
             let k = key.as_str();
             let num = |lo, hi| number(k, v, lo, hi);
@@ -121,6 +125,14 @@ impl Settings {
                         return Err("muted_cells: at least one cell has to stay on".into());
                     }
                     new.muted = cells as u16;
+                    mutes = true;
+                }
+                "cell_view" => {
+                    let view = num(0.0, f32::from(VIEWS - 1))?;
+                    if view != libm::floorf(view) {
+                        return Err("cell_view must be a whole number".into());
+                    }
+                    new.view = view as u8;
                 }
                 "noise_c" => _ = num(0.2, 2.0)?, // old clients send it
                 _ => return Err(format!("unknown setting {k}")),
@@ -131,6 +143,9 @@ impl Settings {
                 }
                 new.expected_travel = roundf(t) as i32;
             }
+        }
+        if new.view != self.view && !mutes {
+            new.muted = 0; // the cells are other places now
         }
         new.open_counts = if open <= -full + 40.0 { 0 } else { roundf(open) as i32 };
         Ok(new)
@@ -251,6 +266,19 @@ mod tests {
         }
         for bad in ["65535", "65536", "-1", "1.5", "\"1\"", "[1]", "true", "null"] {
             assert!(set(&format!("{{\"muted_cells\":{bad}}}")).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn cell_view() {
+        let had = Settings { muted: 5, view: 1, ..Settings::default() };
+        let set = |body: &str| had.changed(body, Some(CLOSED)).map(|s| (s.view, s.muted));
+        assert_eq!(set("{\"cell_view\":1}"), Ok((1, 5)));
+        assert_eq!(set("{\"cell_view\":2}"), Ok((2, 0)), "the cells are other places");
+        assert_eq!(set("{\"cell_view\":0,\"muted_cells\":9}"), Ok((0, 9)));
+        assert_eq!(set("{\"muted_cells\":9,\"cell_view\":0}"), Ok((0, 9)));
+        for bad in ["3", "-1", "0.5", "\"1\"", "null"] {
+            assert!(set(&format!("{{\"cell_view\":{bad}}}")).is_err(), "{bad}");
         }
     }
 

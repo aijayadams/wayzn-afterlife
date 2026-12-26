@@ -44,6 +44,10 @@ If something keeps warming one part of the view (a chair, a heater, a sunny spot
 into 4 x 4 cells of 2 x 2 pixels, and the [door page](https://aijayadams.github.io/wayzn-afterlife/door/) shows them live: walk
 around to see which cell is where, and press one to mute it. Heat in a muted cell neither opens the door nor keeps it open.
 
+**If the door fills half of the view,** put all 16 cells on the other half (**Put all 16 cells on the other half** on the door
+page). The cells are then half as wide, so muting is finer, and the half that only sees the door is ignored. In the recordings
+below every dog showed in the half away from the door: ignoring the other half loses none of the 5,993 dog frames caught.
+
 **Mute only cells that no dog uses.** The door doesn't see a dog there: it may not open, and only the motor's force limit
 stops it closing on one. The page counts how often each cell was warm when the door noticed a dog, and warns before muting one
 of those.

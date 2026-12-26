@@ -127,8 +127,8 @@ impl Board for Real {
     fn relearn(&mut self) {
         shared(|s| s.relearn = true);
     }
-    fn levels(&mut self, presence: f32, occupied: f32, muted: u16) {
-        shared(|s| (s.presence, s.occupied, s.muted) = (presence, occupied, muted));
+    fn levels(&mut self, presence: f32, occupied: f32, muted: u16, view: u8) {
+        shared(|s| (s.presence, s.occupied, s.muted, s.view) = (presence, occupied, muted, view));
     }
     fn updating(&mut self) -> bool {
         net::UPDATING.load(Relaxed)

@@ -145,7 +145,7 @@ impl Status {
             "\"settings\":{{\"auto_open\":{},\"auto_close\":{},\"obstruction_detection\":{},\"hold_s\":{},\
              \"open_percent\":{open_percent:.1},\"open_inches\":{:.1},\"open_counts\":{open},\"expected_travel\":{},\
              \"expected_travel_inches\":{:.2},\"stall_allowance\":{},\"stall_allowance_inches\":{:.3},\
-             \"presence_threshold\":{:.2},\"occupied_threshold\":{:.2},\"muted_cells\":{}}}}}",
+             \"presence_threshold\":{:.2},\"occupied_threshold\":{:.2},\"muted_cells\":{},\"cell_view\":{}}}}}",
             s.auto_open,
             s.auto_close,
             s.obstruction,
@@ -158,6 +158,7 @@ impl Status {
             s.presence,
             s.occupied,
             s.muted,
+            s.view,
         );
         o
     }

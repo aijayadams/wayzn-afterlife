@@ -124,6 +124,8 @@ static void loadSettings(ge2::Detector &d) {
   setOccupiedThreshold(d.p, clampSetting("occupied_threshold", prefs.getFloat("occ", 0.6f), OCC_MIN, OCC_MAX));
   const uint32_t muted = prefs.getUInt("muted", 0);
   d.p.muted = muted < ALL_CELLS ? muted : 0;
+  const uint32_t view = prefs.getUInt("cellview", 0);
+  d.p.view = view < ge2::kViews ? view : 0;
   setPresenceThreshold(d.p, clampSetting("presence_threshold", prefs.getFloat("on2", 1.0f), PRES_MIN, PRES_MAX));
   // Settings of the original detector, removed with it (presence off level, noise floor, pixel mask).
   for (const char *k : {"off2", "noise", "mask"}) if (prefs.isKey(k)) prefs.remove(k);
@@ -138,6 +140,7 @@ static void saveSettings(const ge2::Detector &d) {
   prefs.putInt("stallal", s_stall_allow);
   prefs.putFloat("occ", d.p.occ_peak);
   prefs.putUInt("muted", d.p.muted);
+  prefs.putUInt("cellview", d.p.view);
   prefs.putFloat("on2", d.p.on_score);
 }
 
@@ -953,7 +956,8 @@ static bool applySettings(const char *body, String &err) {
   bool auto_open = s_auto, auto_close = s_auto_close, obst = s_obst;
   uint32_t hold = s_hold_s;
   int32_t open_counts = s_open_counts, etravel = s_expected_travel, stall_allow = s_stall_allow;
-  float pres = det2.p.on_score, occ = det2.p.occ_peak, muted = det2.p.muted, noise = 0;
+  float pres = det2.p.on_score, occ = det2.p.occ_peak, muted = det2.p.muted, view = det2.p.view, noise = 0;
+  bool mutes = false;
   bool noise_given = false;
   auto num = [&](JsonVariant v, const char *k, float lo, float hi, float &out) {
     if (!v.is<float>() && !v.is<int>()) { err = String(k) + " must be a number"; return false; }
@@ -1004,9 +1008,13 @@ static bool applySettings(const char *body, String &err) {
     else if (!strcmp(k, "presence_threshold")) ok = num(v, k, PRES_MIN, PRES_MAX, pres);
     else if (!strcmp(k, "occupied_threshold")) ok = num(v, k, OCC_MIN, OCC_MAX, occ);
     else if (!strcmp(k, "muted_cells")) {
-      ok = num(v, k, 0, ALL_CELLS, muted);
+      ok = mutes = num(v, k, 0, ALL_CELLS, muted);
       if (ok && muted != floorf(muted)) { err = "muted_cells must be a whole number"; ok = false; }
       if (ok && muted == ALL_CELLS) { err = "muted_cells: at least one cell has to stay on"; ok = false; }
+    }
+    else if (!strcmp(k, "cell_view")) {
+      ok = num(v, k, 0, ge2::kViews - 1, view);
+      if (ok && view != floorf(view)) { err = "cell_view must be a whole number"; ok = false; }
     }
     // The original detector's noise floor: still accepted so an older Home Assistant integration's
     // write goes through, but nothing uses it (the detector learns each pixel's noise itself).
@@ -1027,6 +1035,8 @@ static bool applySettings(const char *body, String &err) {
   logChange("stall_allowance", String(s_stall_allow), String(stall_allow));
   logChange("presence_threshold", String(det2.p.on_score, 2), String(pres, 2));
   logChange("occupied_threshold", String(det2.p.occ_peak, 2), String(occ, 2));
+  if (view != det2.p.view && !mutes) muted = 0;  // the cells are other places now
+  logChange("cell_view", String((unsigned)det2.p.view), String((unsigned)view));
   logChange("muted_cells", String((unsigned)det2.p.muted), String((unsigned)muted));
   if (noise_given) OUT.printf("# setting noise_c %.2f ignored: unused since the v2 detector (it learns the pixel noise)\n", noise);
   if (s_obst && !obst) OUT.println("# WARNING: obstruction detection OFF: only the STM's own effort detection stops a close");
@@ -1036,7 +1046,7 @@ static bool applySettings(const char *body, String &err) {
   s_stall_allow = stall_allow;
   setPresenceThreshold(det2.p, pres);
   setOccupiedThreshold(det2.p, occ);
-  det2.p.muted = lroundf(muted);
+  det2.p.muted = lroundf(muted), det2.p.view = lroundf(view);
   saveSettings(det2);
   if (open_changed && tx_on) send(String("set_open_to ") + s_open_counts);  // takes effect on the next open
   return true;
@@ -1212,7 +1222,7 @@ static void apiPoll() {
   sn.last_move_peak = last_move_peak;
   sn.presence_th = det2.p.on_score;
   sn.occupied_th = det2.p.occ_peak;
-  sn.muted_cells = det2.p.muted;
+  sn.muted_cells = det2.p.muted, sn.cell_view = det2.p.view;
   sn.cells.ok = ge_ok && !ge_warming && det2.ready;
   memcpy(sn.cells.heat, g2.heat, sizeof sn.cells.heat);
   memcpy(sn.cells.dogs, det2.dogs, sizeof sn.cells.dogs);

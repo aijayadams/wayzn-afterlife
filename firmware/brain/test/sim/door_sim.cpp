@@ -321,6 +321,21 @@ static const std::vector<Scenario> kScenarios = {
           CHECK(api::snap.cells.dogs[9] == 1);
           dogGoes();
           CHECK(until(60, closed));
+          // The cells over one half: the mutes of the whole view go, unless new ones come with it.
+          CHECK(!ask(api::CMD_SETTINGS, "{\"cell_view\":3}") && !ask(api::CMD_SETTINGS, "{\"cell_view\":0.5}"));
+          CHECK(ask(api::CMD_SETTINGS, "{\"muted_cells\":5}") && ask(api::CMD_SETTINGS, "{\"cell_view\":0}"));
+          run(1);
+          CHECK(api::snap.muted_cells == 5);
+          CHECK(ask(api::CMD_SETTINGS, "{\"cell_view\":1}"));
+          run(1);
+          CHECK(api::snap.muted_cells == 0 && api::snap.cell_view == 1);
+          CHECK(ask(api::CMD_SETTINGS, "{\"muted_cells\":6,\"cell_view\":2}"));
+          run(1);
+          CHECK(api::snap.muted_cells == 6 && api::snap.cell_view == 2);
+        }},
+       {false, [] {
+          run(5);
+          CHECK(api::snap.muted_cells == 6 && api::snap.cell_view == 2);
         }}}},
     {"something in the way: three turns and it stays open", [] {}, {{true, [] {
        firstTime();

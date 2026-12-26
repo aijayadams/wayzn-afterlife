@@ -158,7 +158,7 @@ pub trait Board {
     fn panel(&mut self, now: PanelNow);
     fn relearn(&mut self);
     /// The detector's levels and the cells it leaves out, from the settings.
-    fn levels(&mut self, presence: f32, occupied: f32, muted: u16);
+    fn levels(&mut self, presence: f32, occupied: f32, muted: u16, view: u8);
 
     /// An update is coming in: nothing moves.
     fn updating(&mut self) -> bool;

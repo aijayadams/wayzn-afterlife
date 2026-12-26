@@ -42,7 +42,7 @@ Commands are acknowledged in 0.1-0.2 s, before the door has moved. Poll `/api/st
  "presence":false,"occupied":false,"auto":true,"hold":false,"grideye_ok":true,
  "status_age_ms":6847,"uptime_s":14,
  "settings":{"auto_open":true,"auto_close":true,"obstruction_detection":true,"hold_s":15,
-  "open_percent":45.2,"open_inches":8.0,"open_counts":-6136,"presence_threshold":1.00,"occupied_threshold":0.60,"muted_cells":0},
+  "open_percent":45.2,"open_inches":8.0,"open_counts":-6136,"presence_threshold":1.00,"occupied_threshold":0.60,"muted_cells":0,"cell_view":0},
  "cell_heat":[0.05,0.11,0.00,0.08,0.02,0.10,0.07,0.00,1.32,0.84,0.09,0.03,0.12,0.06,0.00,0.04],
  "cell_dogs":[0,0,0,0,0,0,0,0,7,9,0,0,1,2,0,0]}
 ```
@@ -93,7 +93,8 @@ In `/api/status` under `settings`; written with `POST /api/settings`:
 | `open_counts` | -12908..-2038 | the same, in encoder counts (exact) |
 | `presence_threshold` | 0.5..10 | detector score (summed smoothed rise over the per-pixel floor, in reference-pixel °C) that means "a dog wants out" (lower = more sensitive); presence drops at half of it. Default 1.0: dogs at the door score 1.5-7, a person 9-17, the empty doorway <= 0.25 (hence the 0.5 floor: noise must not open the door) |
 | `occupied_threshold` | 0.4..0.6 | the safety level: the smoothed rise of a single pixel (reference-pixel °C) that means the doorway is not clear; cleared at 3/4 of it after 3 s quiet. Default **and maximum** 0.6: it can only be made more sensitive. Other values are rejected ([why](DETECTION.md#the-two-levels)) |
-| `muted_cells` | whole number, 0..65534 | cells of the thermal sensor's view that count for nothing: heat there neither opens the door nor holds back or reverses a close ([what to know first](DETECTION.md#muted-cells)). Bit c = cell c; the cells are 2 x 2 pixels, 4 to a row, numbered row by row like the pixels, the first of each row by the door. 0 = none. All 16 (65535) is rejected |
+| `muted_cells` | whole number, 0..65534 | cells of the thermal sensor's view that count for nothing: heat there neither opens the door nor holds back or reverses a close ([what to know first](DETECTION.md#muted-cells)). Bit c = cell c, 4 to a row, numbered row by row like the pixels. 0 = none. All 16 (65535) is rejected |
+| `cell_view` | 0, 1 or 2 | what the 16 cells cover. 0: the whole view, 2 x 2 pixels a cell. 1 or 2: only the sensor's pixel columns 0-3 or 4-7, 1 wide and 2 high, and the other half counts for nothing, for a sensor half of whose view the door fills. A change turns every cell back on unless `muted_cells` comes with it, and starts `cell_dogs` anew |
 | `noise_c` | 0.2..2 | accepted for old clients and ignored |
 | `expected_travel` | 0, or 2000..40000 | the door's full travel in encoder counts: a calibration measuring more than 2 % off is rejected and retried, and the travel used to zero as closed when the STM restarts at the closed end mid-calibration (0 = none: no check, and that zero isn't inferred) |
 | `expected_travel_inches` | 0, or 2.6..52.1 | the same, in inches (767 counts per inch) |

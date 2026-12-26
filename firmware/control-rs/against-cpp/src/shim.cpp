@@ -37,9 +37,9 @@ static void out(const ge2::Detector &d, const ge2::Result &r, ReadingOut *o, flo
   memcpy(o->heat, r.heat, sizeof o->heat), memcpy(o->dogs, d.dogs, sizeof o->dogs);
   memcpy(bg, d.bg, sizeof d.bg), memcpy(var, d.var, sizeof d.var);
 }
-void *det_new(int res_frames, float occ_peak, uint16_t muted) {
+void *det_new(int res_frames, float occ_peak, uint16_t muted, uint8_t view) {
   auto *d = new ge2::Detector;
-  d->p.res_frames = res_frames, d->p.occ_peak = occ_peak, d->p.occ_peak_off = 0.75f * occ_peak, d->p.muted = muted;
+  d->p.res_frames = res_frames, d->p.occ_peak = occ_peak, d->p.occ_peak_off = 0.75f * occ_peak, d->p.muted = muted, d->p.view = view;
   return d;
 }
 void det_free(void *p) { delete (ge2::Detector *)p; }

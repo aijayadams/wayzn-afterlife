@@ -89,7 +89,11 @@
   ul.help { margin: 8px 0 0; padding-left: 20px; font-size: 14px; color: var(--ink2); }
   ul.help li { margin-bottom: 4px; }
   .view { display: flex; gap: 8px; max-width: 360px; margin: 12px auto; }
-  .view.left { flex-direction: row-reverse; }
+  .view.right { flex-direction: row-reverse; }
+  .unused { flex: 1; border-radius: 10px; display: flex; align-items: center; justify-content: center; text-align: center;
+    padding: 6px; font-size: 13px; border: 1px solid #c9ced6;
+    background: repeating-linear-gradient(45deg, transparent 0 6px, #c9ced6 6px 7px); }
+  .unused span { background: var(--card, #fff); border-radius: 6px; padding: 4px 6px; }
   .doorside { flex: none; width: 32px; border-radius: 8px; background: #1e3a5f; color: #fff; display: flex; align-items: center;
               justify-content: center; writing-mode: vertical-rl; font-weight: 700; letter-spacing: .3em; border: 2px solid #f4c542; }
   .cells { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
@@ -249,10 +253,13 @@
         <p class="small">The sensor's view, live, in 16 cells. The number is how much warmer than the empty doorway a cell is,
           in °C; an orange edge means warm enough to keep the door open. Walk around to find out which cell is where.</p>
         <div class="view" id="view">
-          <div class="cells" id="cells" role="group" aria-label="The sensor's view"></div>
           <div class="doorside">DOOR</div>
+          <div class="unused" id="unusedDoor" hidden><span>The door fills this half: ignored</span></div>
+          <div class="cells" id="cells" role="group" aria-label="The sensor's view"></div>
+          <div class="unused" id="unusedFar" hidden><span>Ignored</span></div>
         </div>
         <p class="small">Drawn as you see it from inside, facing the door. <button class="link small" id="btnFlip">Door on the other side?</button></p>
+        <p class="small" id="viewRow"><span id="viewMsg"></span> <button class="link small" id="btnView"></button></p>
         <div class="banner warn" id="cellAsk" hidden><span id="cellAskMsg"></span><button id="btnMute">Mute it</button></div>
         <p class="small" id="cellsMsg"></p>
         <p class="small">Press a cell to mute it: heat there no longer opens the door or keeps it open. Mute only cells no dog
@@ -430,7 +437,7 @@ const sim = {
        cal: 0, t0: Date.now(),
        settings: { auto_open: true, auto_close: true, obstruction_detection: true, hold_s: 15, open_inches: 8.0,
                    presence_threshold: 1.0, occupied_threshold: 0.6, expected_travel_inches: 17.72,
-                   muted_cells: 0 } },
+                   muted_cells: 0, cell_view: 0 } },
   tick() {
     const s = this.s, full = 17.72, step = 0.18;
     if (s.cal) { s.cal--; s.pos = s.cal > 45 ? Math.min(full, s.pos + 0.4) : Math.max(0, s.pos - 0.4);
@@ -479,6 +486,7 @@ const sim = {
     if (path === "/api/settings") {
       if ("hold_s" in body && (body.hold_s < 3 || body.hold_s > 600))
         return { status: 400, json: { ok: false, reason: "hold_s out of range" } };
+      if ("cell_view" in body && body.cell_view !== s.settings.cell_view) s.settings.muted_cells = 0;
       Object.assign(s.settings, body); return ok;
     }
     return { status: 404, json: { ok: false, reason: "not found" } };
@@ -629,12 +637,12 @@ function render(s) {
 // ------------------------------------------------------------------ the sensor's cells
 const CELLS = 16;
 let asking = null;       // the cell that waits for "Mute it"
-// The sensor's first column is the one by the door. Seen from inside, facing the door, that is on the right, unless the
+// The sensor's last column is the one by the door. Seen from inside, facing the door, that is on the left, unless the
 // door is fitted the other way round (kept in this browser only; the cells' numbers on the door stay the same).
 const SIDE = KEY + "-doorside";
-let doorLeft = false;
-try { doorLeft = localStorage.getItem(SIDE) === "left"; } catch (e) { /* private window */ }
-const atColumn = c => doorLeft ? c & 3 : 3 - (c & 3);
+let doorLeft = true;
+try { doorLeft = localStorage.getItem(SIDE) !== "right"; } catch (e) { /* private window */ }
+const atColumn = c => doorLeft ? 3 - (c & 3) : c & 3;
 const cellName = c => `row ${(c >> 2) + 1}, column ${atColumn(c) + 1}`;
 const cellButtons = [];
 $("btnFlip").onclick = () => {
@@ -648,7 +656,13 @@ function renderCells(s) {
   $("cellsCard").hidden = muted === undefined || !Array.isArray(s.cell_heat);  // older firmware
   if ($("cellsCard").hidden) return;
   const box = $("cells");
-  $("view").className = doorLeft ? "view left" : "view";
+  const view = s.settings.cell_view;
+  $("view").className = doorLeft ? "view" : "view right";
+  $("unusedDoor").hidden = view !== 1; $("unusedFar").hidden = view !== 2;
+  $("viewRow").hidden = view === undefined;
+  $("viewMsg").textContent = view ? "All 16 cells cover one half of the view; the other half counts for nothing."
+    : "Half of the view only sees the door itself?";
+  $("btnView").textContent = view ? "Use the whole view" : "Put all 16 cells on the other half";
   if (!cellButtons.length) for (let c = 0; c < CELLS; c++) {
     const b = document.createElement("button");
     b.append(document.createElement("span"), document.createElement("small"));
@@ -687,6 +701,13 @@ async function muteCell(c, on) {
   if (next === (1 << CELLS) - 1) return toast("At least one cell has to stay on.");
   if (await act("/api/settings", { muted_cells: next }, on ? "Muted" : "Back on")) { last.settings.muted_cells = next; renderCells(last); }
 }
+$("btnView").onclick = async () => {
+  const view = last.settings.cell_view ? 0 : 1;
+  asking = null; $("cellAsk").hidden = true;
+  if (await act("/api/settings", { cell_view: view }, "Changed. All cells are on.")) {
+    last.settings.cell_view = view; last.settings.muted_cells = 0; renderCells(last);
+  }
+};
 $("btnMute").onclick = () => { const c = asking; asking = null; $("cellAsk").hidden = true; if (c !== null) muteCell(c, true); };
 
 // ------------------------------------------------------------------ actions

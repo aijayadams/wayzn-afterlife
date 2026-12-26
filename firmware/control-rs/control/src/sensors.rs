@@ -101,12 +101,12 @@ pub async fn sensors(
     let mut tick = Ticker::every(Duration::from_millis(100));
     loop {
         tick.next().await;
-        let (panel, relearn, presence, occupied, muted) =
-            shared(|s| (s.panel, core::mem::take(&mut s.relearn), s.presence, s.occupied, s.muted));
+        let (panel, relearn, presence, occupied, muted, view) =
+            shared(|s| (s.panel, core::mem::take(&mut s.relearn), s.presence, s.occupied, s.muted, s.view));
         let p = &mut doorway.det.p;
         (p.on_score, p.off_score) = (presence, presence / 2.0);
         (p.occ_peak, p.occ_peak_off) = (occupied, occupied * 0.75);
-        p.muted = muted;
+        (p.muted, p.view) = (muted, view);
         if relearn {
             doorway.relearn();
         }

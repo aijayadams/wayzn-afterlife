@@ -42,6 +42,7 @@ use alloc::{format, string::String, vec::Vec};
 use core::sync::atomic::Ordering::Relaxed;
 
 use door_logic::{
+    detector::VIEWS,
     control::Install,
     settings::{ALL_CELLS, Learned, Settings},
     setup::ADDRESS,
@@ -150,6 +151,7 @@ fn stored() -> (Install, Settings, Option<[f32; 3]>) {
         presence: float("on2", d.presence).clamp(0.5, 10.0),
         occupied: float("occ", d.occupied).clamp(0.4, d.occupied),
         muted: storage::get::<u32>("door", "muted").filter(|m| *m < ALL_CELLS).unwrap_or(0) as u16,
+        view: storage::get::<u32>("door", "cellview").filter(|v| *v < VIEWS.into()).unwrap_or(0) as u8,
     };
     let arm = bytes("arm_ref").filter(|b| b.len() == 12).map(|b| {
         let mut v = b.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b));

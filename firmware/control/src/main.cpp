@@ -1201,7 +1201,7 @@ static constexpr float COUNTS_PER_INCH = 767.0f;
 static int32_t s_open_counts = 0;
 static int32_t s_stall_allow = 0;  // The ESP32 Add-on's stall_allowance: kept and reported for the integration, not used here
 static float s_presence = 1.0f, s_occupied = 0.6f;
-static uint32_t s_muted = 0;  // muted cells, bit c = cell c (presence2.h [5])
+static uint32_t s_muted = 0, s_view = 0;  // muted cells, bit c = cell c, and what the cells cover (presence2.h [5])
 static constexpr uint32_t ALL_CELLS = (1u << ge2::kCells) - 1;
 static int open_target() { return s_open_counts ? constrain(door_closed + (int)s_open_counts, END_NEAR, door_closed) : END_NEAR; }
 static int open_counts() { return s_open_counts ? (int)s_open_counts : -door_closed; }
@@ -1221,9 +1221,11 @@ static void settings_load() {
   s_occupied = constrain(prefs.getFloat("occ", 0.6f), 0.4f, ge2::kOccPeakMax);
   s_muted = prefs.getUInt("muted", 0);
   if (s_muted >= ALL_CELLS) s_muted = 0;
+  s_view = prefs.getUInt("cellview", 0);
+  if (s_view >= ge2::kViews) s_view = 0;
   dw.det.p.on_score = s_presence, dw.det.p.off_score = s_presence / 2;
   dw.det.p.occ_peak = s_occupied, dw.det.p.occ_peak_off = s_occupied * 0.75f;
-  dw.det.p.muted = s_muted;
+  dw.det.p.muted = s_muted, dw.det.p.view = s_view;
   if (prefs.getBytesLength("arm_ref") == sizeof tilt.ref) prefs.getBytes("arm_ref", tilt.ref, sizeof tilt.ref);
 }
 // Settings take effect at once; they are written to flash only with the motor at rest: a flash write stalls the CPU
@@ -1234,21 +1236,22 @@ static void settings_write() {
   prefs.putBool("auto", door.auto_open), prefs.putBool("aclose", door.auto_close), prefs.putUInt("hold", door.hold_s);
   prefs.putBool("obst", use_doorway), prefs.putInt("opento", s_open_counts), prefs.putInt("etravel", s_expected_travel);
   prefs.putInt("stallal", s_stall_allow), prefs.putFloat("on2", s_presence), prefs.putFloat("occ", s_occupied);
-  prefs.putUInt("muted", s_muted);
+  prefs.putUInt("muted", s_muted), prefs.putUInt("cellview", s_view);
 }
 static void settings_save() {
   if (dw_still) settings_write();
   else settings_dirty = true;
   dw.det.p.on_score = s_presence, dw.det.p.off_score = s_presence / 2;
   dw.det.p.occ_peak = s_occupied, dw.det.p.occ_peak_off = s_occupied * 0.75f;
-  dw.det.p.muted = s_muted;
+  dw.det.p.muted = s_muted, dw.det.p.view = s_view;
 }
 // The ESP32 Add-on's rules and ranges (docs/API.md): every key is checked first, then all are applied, or none.
 static bool settings_apply(const char *body, String &err) {
   JsonDocument doc;
   if (deserializeJson(doc, body) || !doc.is<JsonObject>()) { err = "body must be a JSON object"; return false; }
   bool a = door.auto_open, ac = door.auto_close, ob = use_doorway;
-  float hold = door.hold_s, open = s_open_counts, et = s_expected_travel, st = s_stall_allow, pr = s_presence, oc = s_occupied, mu = s_muted, unused;
+  float hold = door.hold_s, open = s_open_counts, et = s_expected_travel, st = s_stall_allow, pr = s_presence, oc = s_occupied, mu = s_muted, vi = s_view, unused;
+  bool mutes = false;
   const float full = door_closed ? door_closed : 13424, inch = COUNTS_PER_INCH;
   for (JsonPair kv : doc.as<JsonObject>()) {
     const char *k = kv.key().c_str();
@@ -1280,18 +1283,23 @@ static bool settings_apply(const char *body, String &err) {
     else if (!strcmp(k, "presence_threshold")) ok = num(0.5f, 10, pr);
     else if (!strcmp(k, "occupied_threshold")) ok = num(0.4f, ge2::kOccPeakMax, oc);
     else if (!strcmp(k, "muted_cells")) {
-      ok = num(0, ALL_CELLS, mu);
+      ok = mutes = num(0, ALL_CELLS, mu);
       if (ok && mu != floorf(mu)) err = "muted_cells must be a whole number", ok = false;
       if (ok && mu == ALL_CELLS) err = "muted_cells: at least one cell has to stay on", ok = false;
+    }
+    else if (!strcmp(k, "cell_view")) {
+      ok = num(0, ge2::kViews - 1, vi);
+      if (ok && vi != floorf(vi)) err = "cell_view must be a whole number", ok = false;
     }
     else if (!strcmp(k, "noise_c")) ok = num(0.2f, 2, unused);
     else { err = String("unknown setting ") + k; return false; }
     if (ok && et != 0 && et < 2000) { err = String(k) + ": 0 (no check) or at least 2000 counts"; ok = false; }
     if (!ok) return false;
   }
+  if (vi != s_view && !mutes) mu = 0;  // the cells are other places now
   door.auto_open = a, door.auto_close = ac, use_doorway = ob, door.hold_s = lroundf(hold);
   s_open_counts = open <= -full + 40 ? 0 : lroundf(open);
-  s_expected_travel = lroundf(et), s_stall_allow = lroundf(st), s_presence = pr, s_occupied = oc, s_muted = lroundf(mu);
+  s_expected_travel = lroundf(et), s_stall_allow = lroundf(st), s_presence = pr, s_occupied = oc, s_muted = lroundf(mu), s_view = lroundf(vi);
   settings_save();
   say("setting: %s\n", body);
   if (!ob) say("setting: obstruction detection is OFF: only the motor current stops a close\n");
@@ -1455,7 +1463,7 @@ static void api_publish(char dir) {
   s.motor_current = now_ma, s.last_move_peak = move_top_ma;
   s.last_move_effort = move_effort, s.effort_current = move_ma, s.effort_limit = move_limit_ma;
   s.profile_stored = learned.magic == LEARNED_MAGIC;
-  s.presence_th = s_presence, s.occupied_th = s_occupied, s.muted_cells = s_muted, s.cells = d.cells;
+  s.presence_th = s_presence, s.occupied_th = s_occupied, s.muted_cells = s_muted, s.cell_view = s_view, s.cells = d.cells;
   s.p = homed ? pos_x() - door_closed : 0;  // as the ESP32 Add-on: about 0 closed, negative towards open
   s.uptime_s = t / 1000, s.ms = t ? t : 1;
   strlcpy(s.matter_qr, matter_qr, sizeof s.matter_qr), strlcpy(s.matter_manual, matter_manual, sizeof s.matter_manual);

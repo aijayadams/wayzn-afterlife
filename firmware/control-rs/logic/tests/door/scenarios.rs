@@ -464,12 +464,13 @@ fn what_matter_hears() {
 #[test]
 fn settings_take_effect_at_once() {
     let mut d = door(40.0, true);
-    for body in
-        [r#"{"auto_close": false}"#, r#"{"presence_threshold": 2.5, "occupied_threshold": 0.45, "muted_cells": 768}"#]
-    {
+    for body in [
+        r#"{"auto_close": false}"#,
+        r#"{"presence_threshold": 2.5, "occupied_threshold": 0.45, "muted_cells": 768, "cell_view": 1}"#,
+    ] {
         assert!(ask(&mut d, Command::Settings(body.into())).ok);
     }
-    assert_eq!(d.board.levels, (2.5, 0.45, 768), "the detector hears of it");
+    assert_eq!(d.board.levels, (2.5, 0.45, 768, 1), "the detector hears of it");
     for_s(&mut d, 120);
     assert!(d.is_open(), "it doesn't close by itself");
     assert!(ask(&mut d, Command::Settings(r#"{"auto_close": true, "hold_s": 5}"#.into())).ok);

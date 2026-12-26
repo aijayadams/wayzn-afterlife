@@ -72,7 +72,7 @@ unsafe extern "C" {
     fn tilt_new(reference: *const f32) -> Ptr;
     fn tilt_free(p: Ptr);
     fn tilt_update(p: Ptr, a: *const f32, now: u32, angle: *mut f32) -> bool;
-    fn det_new(res_frames: i32, occ_peak: f32, muted: u16) -> Ptr;
+    fn det_new(res_frames: i32, occ_peak: f32, muted: u16, view: u8) -> Ptr;
     fn det_free(p: Ptr);
     fn det_reset(p: Ptr, keep_ref: bool);
     fn det_update(
@@ -290,9 +290,9 @@ struct Pair {
     cpp: Ptr,
 }
 impl Pair {
-    fn new(res_frames: u16, occ_peak: f32, muted: u16) -> Self {
-        let p = Params { res_frames, occ_peak, occ_peak_off: 0.75 * occ_peak, muted, ..Params::default() };
-        Self { rs: Detector::new(p), cpp: unsafe { det_new(res_frames.into(), occ_peak, muted) } }
+    fn new(res_frames: u16, occ_peak: f32, muted: u16, view: u8) -> Self {
+        let p = Params { res_frames, occ_peak, occ_peak_off: 0.75 * occ_peak, muted, view, ..Params::default() };
+        Self { rs: Detector::new(p), cpp: unsafe { det_new(res_frames.into(), occ_peak, muted, view) } }
     }
     fn reset(&mut self) {
         self.rs.reset(false);
@@ -339,10 +339,12 @@ fn recordings() {
     for path in files {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let mut pairs = [
-            Pair::new(900, 0.6, 0),
-            Pair::new(0, 0.6, 0),
-            Pair::new(900, 0.4, 0),
-            Pair::new(900, 0.6, 1 << 9 | 1 << 4),
+            Pair::new(900, 0.6, 0, 0),
+            Pair::new(0, 0.6, 0, 0),
+            Pair::new(900, 0.4, 0, 0),
+            Pair::new(900, 0.6, 1 << 9 | 1 << 4, 0),
+            Pair::new(900, 0.6, 1 << 9, 1),
+            Pair::new(900, 0.6, 1 << 6, 2),
         ];
         let (mut closed, mut known, mut last) = (false, false, None::<i64>);
         for line in BufReader::new(flate2::read::GzDecoder::new(File::open(&path).unwrap())).lines() {

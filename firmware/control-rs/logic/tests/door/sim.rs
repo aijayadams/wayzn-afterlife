@@ -86,7 +86,7 @@ pub struct Sim {
     /// The real detector looks at a made-up picture of the doorway, instead of being told what is there.
     pub eye: Option<Box<Eye>>,
     /// The detector was told to use these.
-    pub levels: (f32, f32, u16),
+    pub levels: (f32, f32, u16, u8),
     /// Looks on every millisecond, and may change anything.
     pub every_ms: Option<Box<dyn FnMut(&mut Sim)>>,
 }
@@ -139,7 +139,7 @@ impl Sim {
             panel: None,
             memory: [0xA5A5_5A5A; keep::WORDS],
             eye: None,
-            levels: (0.0, 0.0, 0),
+            levels: (0.0, 0.0, 0, 0),
             every_ms: None,
             log: Vec::new(),
         }
@@ -280,8 +280,8 @@ impl Board for Sim {
         self.panel = Some(now);
     }
     fn relearn(&mut self) {}
-    fn levels(&mut self, presence: f32, occupied: f32, muted: u16) {
-        self.levels = (presence, occupied, muted);
+    fn levels(&mut self, presence: f32, occupied: f32, muted: u16, view: u8) {
+        self.levels = (presence, occupied, muted, view);
     }
     fn updating(&mut self) -> bool {
         self.updating
