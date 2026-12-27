@@ -1,0 +1,50 @@
+# Puts the door page (tools/door-app) on the website: https://aijayadams.github.io/wayzn-afterlife/door/
+# release.yml runs it after every release, so that the page can do what the firmware can. For the page alone:
+#   gh workflow run door-page.yml
+name: Door page
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: door-page
+
+jobs:
+  publish:
+    name: Put the door page on the website
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PAGE: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/door/
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          ref: gh-pages
+          path: site
+      - name: Copy it to gh-pages
+        run: |
+          cp tools/door-app/index.html site/door/index.html
+          cd site
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git diff --quiet || git commit -am "Door page: as on main at ${GITHUB_SHA::7}"
+          git push origin HEAD:gh-pages
+      - name: Build the website
+        # A push made with the workflow's own token doesn't start a build by itself.
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds"
+      - name: The live page is this one
+        run: |
+          for i in $(seq 1 30); do
+            curl -sf "$PAGE?$GITHUB_RUN_ID-$i" -o live.html && cmp -s live.html tools/door-app/index.html && exit 0
+            sleep 10
+          done
+          echo "::error::$PAGE is not the page on main"; exit 1

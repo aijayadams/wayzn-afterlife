@@ -78,4 +78,5 @@ gh workflow run release.yml -f version=2026.12.21 -f notes="What changed"
 
 or on GitHub: **Actions → Release → Run workflow**. The version is the date, with `.1` added for a second release that day. It
 tests and builds everything again with the version in it, then tags `main` and publishes the files
-([release.yml](../.github/workflows/release.yml)). If anything fails, nothing is tagged or published.
+([release.yml](../.github/workflows/release.yml)). If anything fails, nothing is tagged or published. Last, it puts the
+[door page](../tools/door-app/) on the website; `gh workflow run door-page.yml` does only that.

@@ -62,3 +62,11 @@ jobs:
           [ "$(ls dist/wayzn-*-"$VERSION"* | wc -l)" = 7 ] || { echo "::error::expected 7 files"; exit 1; }
           { [ -z "$NOTES" ] || printf '%s\n\n' "$NOTES"; sed "s/VERSION/$VERSION/g" .github/release-notes.md; } > notes.md
           gh release create "$VERSION" dist/* --target "$GITHUB_SHA" --title "$VERSION" --notes-file notes.md --generate-notes
+
+  door-page:
+    name: Door page
+    needs: publish
+    permissions:
+      contents: write
+      pages: write
+    uses: ./.github/workflows/door-page.yml
