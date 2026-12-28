@@ -75,7 +75,7 @@ fn tenth(v: f32) -> f32 {
 }
 
 impl Status {
-    /// Compact JSON, with the same fields in the same order as the C++ firmware's.
+    /// Compact JSON, with the fields of docs/API.md.
     pub fn json(&self, about: About, now_ms: u32) -> String {
         let age = crate::since(now_ms, self.at_ms);
         let state = if age > OLD_MS { "unknown" } else { self.state };
@@ -95,7 +95,7 @@ impl Status {
         // Writing to a String can't fail.
         let _ = write!(
             o,
-            "{{\"device\":\"control-board\",\"build\":\"board-swap-c5-rust\",\"version\":\"{}\",\"firmware\":\"{}\",\"features\":[{}],\"engaged\":{},\
+            "{{\"device\":\"control-board\",\"build\":\"board-swap-c5\",\"version\":\"{}\",\"firmware\":\"{}\",\"features\":[{}],\"engaged\":{},\
              \"state\":\"{state}\",\"detail\":\"{}\",\"position\":\"{position}\",\"p\":{},\"fault\":{fault},",
             about.version,
             about.built,

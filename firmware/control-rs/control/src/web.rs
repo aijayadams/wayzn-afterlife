@@ -1,4 +1,4 @@
-//! The local API (docs/API.md): the same answers as the C++ firmware's.
+//! The local API (docs/API.md).
 
 use alloc::{collections::VecDeque, format, string::String, vec, vec::Vec};
 use core::{cell::RefCell, sync::atomic::Ordering::Relaxed};
@@ -24,7 +24,7 @@ use embassy_net::{
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 
 const HEAD_MAX: usize = 2048;
-/// The longest body it takes, as in the C++ firmware.
+/// The longest body it takes.
 const BODY_MAX: usize = 399;
 /// The same encrypted, as text.
 /// A part of an update is the longest.

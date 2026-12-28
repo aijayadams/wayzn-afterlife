@@ -1,4 +1,4 @@
-//! What the C++ firmware keeps in flash (NVS), read from a copy in RAM: nothing here can change the original.
+//! What the firmware keeps in flash (NVS), read from a copy in RAM: nothing here can change the original.
 
 use alloc::{vec, vec::Vec};
 

@@ -1,5 +1,5 @@
-//! The status light: the door's own signals first, then the network's. The colours are the C++ firmware's
-//! (firmware/control/README.md, "The light").
+//! The status light: the door's own signals first, then the network's. What the colours mean:
+//! firmware/control-rs/README.md, "The light".
 
 use core::sync::atomic::Ordering::Relaxed;
 

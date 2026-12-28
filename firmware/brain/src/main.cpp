@@ -1110,7 +1110,7 @@ static bool doorCalibrate(const char *who, String &why) {
 
 #ifdef WAYZN_MATTER
 // Matter (matter_glue.h): the door's state for it, its commands, and what it says, all from the door loop. The state
-// line is the Board swap's (firmware/control, matter_sync), so both doors show the same in Apple Home.
+// line is the Board swap's (firmware/control-rs, logic/src/matter.rs), so both doors show the same in Apple Home.
 static void matterPoll() {
   char w[120];
   while (mglue::said(w, sizeof w)) OUT.println(w[0] == '#' ? w : (String("# matter: ") + w).c_str());

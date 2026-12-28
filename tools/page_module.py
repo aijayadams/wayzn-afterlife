@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the browser's encryption (firmware/control-rs/setup-page) and puts it where it is needed ready-made:
-the door page (tools/door-app/index.html) and the C++ firmware (firmware/noise/page.h, with the setup page's script).
-The Rust firmware builds its own. Run it after a change there; needs Rust with the wasm32-unknown-unknown target.
+the door page (tools/door-app/index.html) and the ESP32 Add-on (firmware/noise/page.h, with the setup page's script).
+The Board swap's firmware builds its own. Run it after a change there; needs Rust with the wasm32-unknown-unknown target.
 With --check it changes nothing, and fails if what is there isn't what it would make.
 """
 import base64
@@ -25,7 +25,7 @@ if "--check" in sys.argv:
     unpacked = zlib.decompress(bytes(int(b) for b in packed.replace("\n", "").replace(" ", "").split(",") if b), -15)
     if there != text or unpacked != module + script:
         sys.exit("The door page or firmware/noise/page.h is out of date: run tools/page_module.py")
-    sys.exit(print("The door page and the C++ firmware have the module of this source"))
+    sys.exit(print("The door page and the ESP32 Add-on have the module of this source"))
 
 page = root / "tools/door-app/index.html"
 html, n = re.subn(r'const MODULE = "[^"]*";', lambda _: f'const MODULE = "{text}";', page.read_text())

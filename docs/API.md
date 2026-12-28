@@ -48,7 +48,7 @@ Commands are acknowledged in 0.1-0.2 s, before the door has moved. Poll `/api/st
 ```
 
 - `version`: the release this firmware is, such as `2026.12.21`; empty if it was built from source.
-- `build`: which firmware this is, as its release files are named: `esp32-addon`, `board-swap-c5` or `board-swap-c5-rust`. A door that
+- `build`: which firmware this is, as its release files are named: `esp32-addon` or `board-swap-c5` (up to 2026.12.28 also `board-swap-c5-rust`). A door that
   says it takes [updates from a web page](#updates-from-a-web-page).
 - `state`: `open` | `closed` | `opening` | `closing` | `unknown`. `unknown` when there is
   no STM status in the last 15 s, or the STM is unconfigured/calibrating/failed: never a guess.

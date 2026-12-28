@@ -1,4 +1,4 @@
-//! Whole-scene drift watch. (`drift.h`)
+//! Whole-scene drift watch.
 //!
 //! A dog or a person warms a patch; drift warms the whole field. While the doorway reads occupied, three quarters of
 //! the pixels warmer than they were when it last read clear can only be drift: the caller then relearns the background.

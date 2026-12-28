@@ -178,7 +178,7 @@ motor normally works), so it doesn't need calibrating again. A reset is refused 
 
 | Do this | Board swap light | What happens |
 |---|---|---|
-| Press (under 3 s) | | Open, close or stop: see the [firmware README](../firmware/control/README.md#the-button) |
+| Press (under 3 s) | | Open, close or stop: see the [firmware README](../firmware/control-rs/README.md#the-button) |
 | Hold 5 s, let go | Cyan while held | Claiming opens for 2 minutes, and Matter pairing for 15. If the door can't reach its Wi-Fi, its own network comes up too |
 | Hold 15 s, let go | Red while held | Factory reset: Wi-Fi, key and Matter pairings forgotten |
 | | Blinks yellow | On your Wi-Fi but not claimed yet |

@@ -1,4 +1,4 @@
-//! Receives an update as the C++ firmware does (ArduinoOTA's protocol, sent by `espota.py`).
+//! Receives an update (ArduinoOTA's protocol, sent by `espota.py`).
 //!
 //! This check puts it in the `spiffs` partition, which nothing uses, behind the report, and never starts it: an update
 //! into the other program slot would overwrite the firmware the board returns to.

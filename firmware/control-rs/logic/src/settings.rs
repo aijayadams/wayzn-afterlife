@@ -161,7 +161,7 @@ impl Learned {
     const MAGIC: u32 = 0x4C52_4E31;
     pub const SIZE: usize = 4 + 2 * 2 * 2 * SLOTS;
 
-    /// As the C++ firmware stores it.
+    /// As it is stored.
     pub fn from_bytes(b: &[u8]) -> Option<Self> {
         if b.len() != Self::SIZE || b[..4] != Self::MAGIC.to_le_bytes() {
             return None;
@@ -311,7 +311,7 @@ mod tests {
     #[test]
     fn learned_as_bytes() {
         let bytes = ramp().to_bytes();
-        assert_eq!(bytes.len(), 260, "what the C++ firmware stores");
+        assert_eq!(bytes.len(), 260, "what doors have stored");
         assert_eq!(Learned::from_bytes(&bytes), Some(ramp()));
         assert_eq!((&bytes[..4], &bytes[4..8]), (&b"1NRL"[..], &[100, 0, 110, 0][..]));
         assert_eq!(Learned::from_bytes(&bytes[..259]), None);

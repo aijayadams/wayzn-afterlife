@@ -1,5 +1,5 @@
 //! The door's key. Only its hashes are stored: SHA-256 for the API and the console, MD5 for updates in plain (what that
-//! protocol starts from). Both are where the C++ firmware keeps them.
+//! protocol starts from). Both keep their place in flash, so that an update finds them.
 //!
 //! Keys are only given out encrypted, and such a key is only taken encrypted. One from older firmware goes on working in
 //! plain until it is replaced.

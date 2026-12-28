@@ -1,7 +1,7 @@
 # Board swap Matter firmware
 
 Runs on the control board's ESP32-H2 and presents the door over Thread as a Matter device. It owns no door logic and
-moves nothing: the C5 runs the door ([../control](../control/)) and sends its state here on every change and every
+moves nothing: the C5 runs the door ([../control-rs](../control-rs/)) and sends its state here on every change and every
 5 s, and each Matter command goes back to the C5 as one line, which the C5 checks and carries out like an API
 command. It works with Home Assistant and Apple Home.
 

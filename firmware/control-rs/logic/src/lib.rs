@@ -1,5 +1,5 @@
-//! The door's logic without any hardware, ported from `firmware/control/src`. The C++ stays the reference:
-//! the `against-cpp` crate runs both on the same inputs and compares every output.
+//! The door's logic without any hardware. The detector is also in the ESP32 Add-on's firmware, in C++: the `against-cpp`
+//! crate runs both on the same inputs and compares every output.
 #![no_std]
 #![forbid(unsafe_code)]
 

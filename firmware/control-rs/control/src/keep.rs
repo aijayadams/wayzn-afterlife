@@ -17,7 +17,7 @@ const ALL: usize = OTHER + WORDS + CRASH;
 /// The last crash, in words: a mark, how long the text is, and the text.
 const CRASH: usize = 2 + 60;
 const CRASHED: u32 = 0x4352_5331;
-/// The start of it: the C++ firmware keeps the same things there, for its own restarts.
+/// The start of it: the firmware up to 2026.12.28 written in C++ kept the same things there.
 const OTHER: usize = 256;
 
 /// The door may move from here on, so what the C++ firmware knew about its place is no longer true. A build that can't

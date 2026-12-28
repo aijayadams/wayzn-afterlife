@@ -1,4 +1,4 @@
-//! What a run found, kept in flash for the C++ firmware to print (console: `rust log`), and the way back to it.
+//! What a run found, said on the serial port (J1) and kept in flash, and the way back to the firmware before it.
 //!
 //! The image arrives as an over-the-air update and never confirms itself, so the bootloader returns to the firmware
 //! that was there before at the next restart, whatever the reason for it: the end of the run, a panic or the watchdog.
@@ -141,8 +141,8 @@ pub fn watchdog_ticks(ticks: u32) {
     }
 }
 
-/// Restarts the board through the RTC watchdog, which resets the whole chip. After `software_reset` the C++ firmware
-/// did not come back on the network.
+/// Restarts the board through the RTC watchdog, which resets the whole chip. After `software_reset` the
+/// Arduino firmware did not come back on the network.
 pub fn restart() -> ! {
     watchdog_ticks(SLOW_CLOCK_HZ / 5);
     loop {

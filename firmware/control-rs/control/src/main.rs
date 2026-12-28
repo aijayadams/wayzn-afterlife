@@ -389,9 +389,8 @@ async fn main(spawner: Spawner) -> ! {
     spawner.spawn(alive().unwrap());
     spawner.spawn(light::light(p.RMT, p.RMT_CH0, p.GPIO25).unwrap());
 
-    spawner.spawn(h2::h2(p.UART1, p.GPIO13, p.GPIO14).unwrap());
-
     let network = start_network(spawner, p.WIFI);
+    spawner.spawn(h2::h2(p.UART1, p.GPIO13, p.GPIO14, p.GPIO3, p.GPIO2, network.ok()).unwrap());
     if let Err(why) = network {
         say!("FAILED: {why}");
     }

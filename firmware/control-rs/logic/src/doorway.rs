@@ -1,4 +1,4 @@
-//! Is the doorway clear? (`doorway.h`)
+//! Is the doorway clear?
 //!
 //! Wraps the detector with what surrounds it: warm-up after a cold start, a sensor that stops answering or freezes, and
 //! whole-scene drift. Anything uncertain counts as "not clear": that only keeps the door open.

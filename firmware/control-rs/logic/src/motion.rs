@@ -1,4 +1,4 @@
-//! One leg of a move: speed profile, speed control and the decision to stop. (`motion.h`)
+//! One leg of a move: speed profile, speed control and the decision to stop.
 //!
 //! Distances are encoder counts in the direction of the move; speeds are counts/s. At either end of its travel the
 //! drive cuts its own current, so "stopped with no current" is an end (or a loose motor wire: the caller must check

@@ -94,7 +94,7 @@ pub struct Motor {
     _signals: [Input<'static>; 2],
 }
 
-/// Every edge of both signals counts. Up while the door opens, as in the C++ firmware. The door's whole travel is
+/// Every edge of both signals counts. Up while the door opens. The door's whole travel is
 /// under 16000 counts, so 16 bits hold any place it can get to.
 fn encoder(unit: PCNT0_UNIT0<'static>, a: &Input<'static>, b: &Input<'static>) -> Unit<'static> {
     let unit = Unit::new(unit);

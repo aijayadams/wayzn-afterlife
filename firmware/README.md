@@ -3,8 +3,7 @@
 | Folder | For | Runs on | What it does |
 |---|---|---|---|
 | [brain/](brain/) | ESP32 Add-on | A classic ESP32 dev board wired to Wayzn's control board | Door logic, dog detection, Wi-Fi API. Sends commands to Wayzn's STM32, which runs the motor |
-| [control/](control/) | Board swap | The ESP32-C5 on [our control board](../hardware/control-board/) | The same, and drives the motor itself |
-| [control-rs/](control-rs/) | Board swap | The same ESP32-C5 | The same as control/, written in Rust |
+| [control-rs/](control-rs/) | Board swap | The ESP32-C5 on [our control board](../hardware/control-board/) | The same, and drives the motor itself. In Rust |
 | [h2-door/](h2-door/) | Board swap | The ESP32-H2 on the same board | Matter over Thread. Passes commands to the C5 and reports the door's state |
 | [matter-door/](matter-door/) | Both | | The Matter pairing code, shared with h2-door, and the Matter door used by the Add-on's experimental build |
 
@@ -16,7 +15,7 @@ flowchart LR
   end
   subgraph B["Board swap"]
     direction TB
-    H2["ESP32-H2 (h2-door)<br/>Matter over Thread"] <-- serial --> C5["ESP32-C5 (control)<br/>door logic, detector, API,<br/>motor control"] --> DRV["DRV8876<br/>motor driver"]
+    H2["ESP32-H2 (h2-door)<br/>Matter over Thread"] <-- serial --> C5["ESP32-C5 (control-rs)<br/>door logic, detector, API,<br/>motor control"] --> DRV["DRV8876<br/>motor driver"]
   end
 ```
 
@@ -24,7 +23,7 @@ flowchart LR
 - No build needs settings. Each door gets its Wi-Fi from a phone and makes its own key ([setup guide](../docs/PAIRING.md)).
 - For development, an optional `secrets.ini` at the top of the repo (copy [`secrets.ini.example`](../secrets.ini.example);
   never committed) can preset the Wi-Fi, key, update password and a syslog host.
-- [noise/](noise/) is the encryption both C++ firmwares share.
+- [noise/](noise/) is the ESP32 Add-on's encryption; the Board swap's is in [control-rs/noise/](control-rs/noise/).
 
 ## Ready-made firmware
 
@@ -55,8 +54,6 @@ export WAYZN_DOOR_KEY=<the door key>
 python3 tools/door.py wayzn-esp.local update wayzn-esp32-addon-<version>-update.bin
 python3 tools/door.py wayzn-control.local update wayzn-board-swap-c5-<version>-update.bin
 ```
-
-The `rust` file is the same firmware [written in Rust](control-rs/README.md); it is sent the same way.
 
 **From firmware 2026.12.23 or older,** which can't do that yet, the first update takes
 [espota.py](https://github.com/espressif/arduino-esp32/blob/4.0.0/tools/espota.py):

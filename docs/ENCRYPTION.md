@@ -99,8 +99,8 @@ doesn't get it. Home Assistant shows which it is under **Connection** on the doo
 
 | | |
 |---|---|
-| Rust firmware, and the module for browsers | [`firmware/control-rs/noise`](../firmware/control-rs/noise), with [`snow`](https://github.com/mcginty/snow); [`setup-page`](../firmware/control-rs/setup-page) makes the WebAssembly from it |
-| C++ firmware, both doors | [`firmware/noise`](../firmware/noise): the two handshakes on top of libsodium, with its own X25519, which is faster on these chips |
+| Board swap firmware (Rust), and the module for browsers | [`firmware/control-rs/noise`](../firmware/control-rs/noise), with [`snow`](https://github.com/mcginty/snow); [`setup-page`](../firmware/control-rs/setup-page) makes the WebAssembly from it |
+| ESP32 Add-on firmware (C++) | [`firmware/noise`](../firmware/noise): the two handshakes on top of libsodium, with its own X25519, which is faster on this chip |
 | Home Assistant and `tools/door.py` | [`noiseprotocol`](https://pypi.org/project/noiseprotocol/) for Python |
 
 The tests check that the versions understand each other, that changed, repeated and mixed-up messages are refused, and the C++ X25519

@@ -1,5 +1,5 @@
-//! What stays over a power cut: the same store, names and types as the C++ firmware's (NVS), so either firmware finds
-//! what the other one left.
+//! What stays over a power cut: in NVS, under the names and types the Arduino firmware before this one used, so
+//! an update from it finds everything.
 //!
 //! A flash write stops the whole program for up to tens of ms, so nothing is written while the door moves.
 

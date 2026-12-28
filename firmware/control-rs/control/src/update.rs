@@ -1,5 +1,5 @@
 //! Receives an update: encrypted, over the console's connection (`tools/door.py update`) or from a web page, or, on a door whose key still
-//! works in plain, as the C++ firmware does (ArduinoOTA's protocol, sent by `espota.py`).
+//! works in plain (ArduinoOTA's protocol, sent by `espota.py`).
 //!
 //! It goes into the program slot that isn't running, and overwrites what was there. So only a program that has confirmed
 //! itself may receive one: otherwise a broken update could leave nothing to start. The new program has to confirm

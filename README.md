@@ -101,7 +101,7 @@ WAYZN_DOOR_KEY=<the door key> python3 tools/door.py wayzn-esp.local update wayzn
 You need the board ([hardware/control-board](hardware/control-board/): order it, then fit the parts the fab
 doesn't), a 3.3 V USB-serial adapter for the very first flash, a 12 V bench supply,
 and Home Assistant or a web browser. To build the firmware yourself you also need
-[PlatformIO](https://platformio.org/install/cli) and [ESP-IDF](firmware/h2-door/README.md#build-and-flash).
+[Rust](firmware/control-rs/README.md#build-it) and [ESP-IDF](firmware/h2-door/README.md#build-and-flash).
 
 1. **On the bench, flash the ESP32-C5 once over serial:** 12 V from the bench supply, the adapter on the board's J1
    header, nothing else plugged in ([how](docs/CONTROL-BOARD.md#first-flash)). Build it, or use the
@@ -113,7 +113,7 @@ and Home Assistant or a web browser. To build the firmware yourself you also nee
    ([details](firmware/h2-door/README.md#build-and-flash)), or its
    [ready-made firmware](firmware/README.md#ready-made-firmware).
 4. **Power off, take out Wayzn's board and fit ours** with the same cables: 12 V, motor, thermal sensor, encoder.
-5. **Power the door, stand clear and teach it the door once** from the [console](firmware/control/README.md#build-and-flash):
+5. **Power the door, stand clear and teach it the door once** from the [console](firmware/control-rs/README.md#put-it-on-a-door):
    the ends of its travel, the closed position and the normal motor current. After that, a power cut only makes it touch
    the open end.
 6. **Optional: add it to Apple Home, Google Home or another Matter app** by scanning the code Home Assistant or the
@@ -126,9 +126,9 @@ commands and the tests to run first.
 
 | | |
 |---|---|
-| **Using it** | [Pairing guide](docs/PAIRING.md) · [Button and light (Board swap)](firmware/control/README.md#the-button) · [API and settings](docs/API.md) · [Encryption](docs/ENCRYPTION.md) |
+| **Using it** | [Pairing guide](docs/PAIRING.md) · [Button and light (Board swap)](firmware/control-rs/README.md#the-button) · [API and settings](docs/API.md) · [Encryption](docs/ENCRYPTION.md) |
 | **ESP32 Add-on** | [Wiring and design](docs/ADD-ON.md) · [Firmware](firmware/brain/README.md) |
-| **Board swap** | [The control board](docs/CONTROL-BOARD.md) · [Parts, pins and ordering](hardware/control-board/README.md) · [Firmware](firmware/control/README.md) · [Matter firmware](firmware/h2-door/README.md) |
+| **Board swap** | [The control board](docs/CONTROL-BOARD.md) · [Parts, pins and ordering](hardware/control-board/README.md) · [Firmware](firmware/control-rs/README.md) · [Matter firmware](firmware/h2-door/README.md) |
 | **Both** | [Dog detection](docs/DETECTION.md) · [Firmware overview](firmware/README.md) |
 | **Wayzn's hardware** | [Control board](docs/hardware/WYP-BC-100.md) · [Dimensions](docs/hardware/WYP-BC-100-MECHANICAL.md) · [Pin map](docs/hardware/STM32-PINMAP.md) · [Thermal sensor board](docs/hardware/ir-sensor-board.md) · [Motor controller firmware](docs/STM-FIRMWARE.md) · [Its protocol](docs/STM-PROTOCOL.md) |
 

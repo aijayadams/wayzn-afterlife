@@ -1,4 +1,4 @@
-//! Checks what the door needs to be on the network, with the motor driver asleep: the settings the C++ firmware stored,
+//! Checks what the door needs to be on the network, with the motor driver asleep: the settings the firmware stored,
 //! a Wi-Fi scan, joining the stored network, an address, answering requests, and receiving an update (into spare flash,
 //! never started).
 //!

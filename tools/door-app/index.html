@@ -729,7 +729,7 @@ $("btnMute").onclick = () => { const c = asking; asking = null; $("cellAsk").hid
 // A page may not load files from a GitHub release, so each release also puts them on a branch (door-page.yml).
 const LATEST = "https://raw.githubusercontent.com/aijayadams/wayzn-afterlife/latest-firmware/";
 const HOWTO = "https://github.com/aijayadams/wayzn-afterlife/blob/main/firmware/README.md#ready-made-firmware";
-const BUILDS = { "esp32-addon": "ESP32 Add-on", "board-swap-c5": "Board swap", "board-swap-c5-rust": "Board swap, in Rust" };
+const BUILDS = { "esp32-addon": "ESP32 Add-on", "board-swap-c5": "Board swap", "board-swap-c5-rust": "Board swap" };
 let latest = null;       // {version, files: {build: {name, size, md5}}}; false = couldn't ask
 let updating = false, installed = null;  // installed: what was last sent, and the version before it
 async function askLatest() {

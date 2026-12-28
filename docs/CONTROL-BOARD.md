@@ -7,7 +7,7 @@ board stays intact: going back means moving the connectors.
 <p align="center"><img src="images/board-swap-in-door.jpg" width="760" alt="The control board in the door unit, cover off, with the motor, thermal sensor, encoder and antennas connected"></p>
 
 - Design files, parts, pin map and ordering: [hardware/control-board](../hardware/control-board/README.md)
-- Firmware, button, light and console: [firmware/control](../firmware/control/README.md)
+- Firmware, button, light and console: [firmware/control-rs](../firmware/control-rs/README.md)
 - Matter radio firmware: [firmware/h2-door](../firmware/h2-door/README.md)
 
 <img src="control-board-blocks.svg#gh-light-mode-only" alt="The blocks of our control board, roughly where they sit: 12 V input, motor output, 3.3 V supply, motor driver, status LED, door button, ESP32-C5 for the door logic, motor control and Wi-Fi, ESP32-H2 for Matter over Thread, programming pins, accelerometer, thermal sensor and encoder connectors">
@@ -129,18 +129,19 @@ One board has been built, by hand. It has run a door in daily use since December
 
 Ordering and assembly: [ORDER.md](../hardware/control-board/fab/ORDER.md). Test a new board in this order:
 
-1. **Bench, current-limited 12 V supply, motor unplugged:** check 3.3 V, flash the C5, then run `status`, `i2c scan`, `acc`
-   and `enc` on the [console](../firmware/control/README.md#console).
-2. **Motor connected, arm off the panel:** `motor jog` for short moves, then `measure` for both ends.
-3. **In the door, panel on, doorway clear:** `closed`, `learn`, then `door on`.
+1. **Bench, current-limited 12 V supply, motor unplugged:** check 3.3 V, flash the C5, then run `status`, `ge`
+   (thermal sensor) and `arm` (accelerometer) on the [console](../firmware/control-rs/README.md#console).
+2. **Motor connected, arm off the panel:** `door measure` finds both ends. It checks the motor and the encoder too.
+3. **In the door, panel on, doorway clear:** `door set up`, then `arm ref`.
 
 ### First flash
 
 The first flash needs a 3.3 V USB-serial adapter on J1: GND to GND, adapter RX to TXO, adapter TX to RXI. Hold BOOT, tap
-RESET, release BOOT, then from `firmware/control`:
+RESET, release BOOT, then write the [ready-made](../firmware/README.md#ready-made-firmware) `factory` file, or
+[your own](../firmware/control-rs/README.md#build-it):
 
 ```
-pio run -e control -t upload --upload-port <port>
+esptool --port <port> write-flash 0x0 wayzn-board-swap-c5-<version>-factory.bin
 ```
 
 Later updates go over Wi-Fi.
@@ -149,9 +150,5 @@ Later updates go over Wi-Fi.
 
 - **Status LED (WS2812B-2020):** needs a "0" pulse of 220-380 ns. Arduino's `rgbLedWrite()` sends 400 ns, which shows wrong
   colours; the firmware sends its own 300/800/1250 ns frames.
-- **PlatformIO board:** `esp32-c5-devkitc1-n8r4` with 8 MB flash and DIO mode. `esp32-c5-devkitc-1` is a 4 MB board and
-  boot-loops with an 8 MB partition table.
-- **UART to the H2 (GPIO13/14):** `Serial1.begin()` in `setup()` leaves it unattached, so the firmware starts it on first
-  use.
-- **`psram_mspi: Failed to allocate dummy cacheline`** at boot is harmless; the PSRAM works.
+- **Flash:** 8 MB, DIO mode.
 - **Low currents:** the current reading is 15-30 % low around 10 mA.

@@ -4,8 +4,8 @@
 //! 2. Only if all of that passed, and only with the `load` feature: the motor driver awake, into a resistor (1 kOhm) in
 //!    place of the motor. It stops above [`MOST_MA`].
 //!
-//! Load it over the air; at the end the board restarts into the firmware it had (see `report`), whose console prints
-//! the results: `rust log`.
+//! Load it over the air; at the end the board restarts into the firmware it had (see `report`). The results come over
+//! the serial port on J1.
 
 #![no_std]
 #![no_main]
@@ -29,7 +29,7 @@ use esp_hal::{
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
-/// As the C++ firmware drives the motor.
+/// As the firmware drives the motor.
 const FREQUENCY: Rate = Rate::from_khz(20);
 const BITS: u8 = 10;
 /// Far more than a 1 kOhm resistor takes (12 mA at 12 V), far less than a motor.

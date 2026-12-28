@@ -1,4 +1,4 @@
-//! Grid-EYE (AMG88xx, 8x8, 10 Hz, 0.25 C/LSB) doorway detector. (`presence2.h`)
+//! Grid-EYE (AMG88xx, 8x8, 10 Hz, 0.25 C/LSB) doorway detector. The Add-on's is `firmware/brain/src/presence2.h`.
 //!
 //! `present` drives auto-open; `occupied` is the safety level (never close, reverse a close). The findings and the
 //! numbers behind every threshold are in `docs/DETECTION.md` and in `presence2.h`; the steps below carry its numbers.

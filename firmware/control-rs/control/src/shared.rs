@@ -150,6 +150,17 @@ pub fn answer(to: Ticket, reply: Reply) {
 pub static HOLD_MS: AtomicU32 = AtomicU32::new(0);
 /// A line for the Thread chip: open its pairing, or forget everybody.
 pub static TELL_THREAD: Signal<CriticalSectionRawMutex, &'static str> = Signal::new();
+/// For the Thread chip, from the console.
+pub enum ForThread {
+    /// A line for its shell.
+    Line(String),
+    Restart,
+    /// Its log on the consoles.
+    Watch(bool),
+    /// Open or close the way to flash it.
+    Bridge(bool),
+}
+pub static FOR_THREAD: Channel<CriticalSectionRawMutex, ForThread, 4> = Channel::new();
 /// The door has been claimed: updates have a new password.
 pub static NEW_KEY: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 

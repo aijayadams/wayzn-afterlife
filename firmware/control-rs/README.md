@@ -1,30 +1,116 @@
-# The Board swap's firmware in Rust
+# Board swap firmware
 
-It does the same as the C++ firmware in [control/](../control/): the same door logic and dog detection, [API](../../docs/API.md),
-door page, Wi-Fi setup, Matter through the H2, and updates over Wi-Fi. It keeps its settings in the same place, so a door can
-go from one to the other and back.
+Runs on the ESP32-C5 of our [control board](../../hardware/control-board/). It drives the motor, watches the doorway, answers
+the button and serves the same [API](../../docs/API.md) as the ESP32 Add-on. How it moves and what stops it:
+[CONTROL-BOARD.md](../../docs/CONTROL-BOARD.md#motor-control). It is written in Rust.
 
 | Folder | What it is |
 |---|---|
 | [logic/](logic/) | Everything the door decides, without any hardware: detector, motion, door rules, settings, network packets |
 | [control/](control/) | The firmware: motor, sensors, light, Wi-Fi and storage around that logic |
-| [noise/](noise/), [setup-page/](setup-page/) | The [encryption](../../docs/API.md#encrypted), and the same for browsers |
-| [against-cpp/](against-cpp/) | Runs the C++ and the Rust logic on the same inputs and compares every output |
-| [pwm-check/](pwm-check/), [net-check/](net-check/) | Programs that check a board, or the network, on their own |
+| [noise/](noise/), [setup-page/](setup-page/) | The [encryption](../../docs/ENCRYPTION.md), and the same for browsers |
+| [against-cpp/](against-cpp/) | Checks that both kinds of door see dogs the same way: this detector against the ESP32 Add-on's |
+| [pwm-check/](pwm-check/), [net-check/](net-check/) | Programs that check a board, or the network, on their own. They report over the serial port on J1 |
 
 ## Put it on a door
 
-Send the `rust` file of a [release](https://github.com/aijayadams/wayzn-afterlife/releases/latest) to a Board swap that is already set
-up, with the door still:
+[Ready-made firmware](../README.md#ready-made-firmware) has the files and how to send them. Then set the door up with the
+[setup guide](../../docs/PAIRING.md).
 
-```
-WAYZN_DOOR_KEY=<the door key> python3 tools/door.py wayzn-control.local update wayzn-board-swap-c5-rust-<version>-update.bin
-```
+**First time in a door,** on the [console](#console), with the doorway clear. Both commands move the door at once, so stand
+clear:
 
-It confirms itself once it has been on the network for 20 s; until then a restart brings back the firmware before it. `go back` on
-the [console](../../docs/API.md) does that later too. After a crash, `status` there says what happened.
+1. `door measure`, with the arm off the panel: finds how far the arm goes.
+2. `door set up`, with the arm on the panel: finds where the door is closed and what motor current is normal, and turns the
+   door on.
+3. `arm ref`, with the arm on the panel: stores how the board hangs, so it knows when the arm is swung up.
 
-A new board takes the `rust` `factory` file, [over J1](../README.md#ready-made-firmware) like the C++ one.
+Turn opening for a dog on with `door auto on` or from Home Assistant.
+
+**After an update** the new firmware confirms itself once it has been on the network for 20 s; until then a restart brings back
+the one before it. `go back` on the console does that later too. After a crash, `status` there says what happened.
+
+A door with the firmware in C++ (releases up to 2026.12.28) takes this one as an ordinary update, and keeps its settings and key.
+
+## What it does
+
+- **For a dog** (auto-open on): opens, then closes once the doorway has been clear for the hold time (15 s by default).
+- **A close waits** for 3 clear seconds, for up to 5 minutes.
+- **A close that meets warmth** opens again. If somebody asked for it, it tries again once the doorway is clear.
+- **A close that meets something solid** opens again and stays open until asked to close.
+- **Faults hold the door open** until cleared by the button or Home Assistant: it couldn't open in 3 tries, 3 reversals in
+  2 minutes, 3 closes stopped by something solid in 10 minutes, or 10 openings for a dog in 15 minutes.
+- **After a power cut** it touches the open end to find its position, and doesn't close until the sensor has warmed up for
+  90 s. After an update it keeps its position, hold and faults.
+
+## The button
+
+One button, on the front of the case. It acts when you let go.
+
+| When you press it | What happens |
+|---|---|
+| The door is closed | It opens |
+| The door is open | It closes, once the doorway has been clear for 3 seconds. The light blinks amber while it waits |
+| The door is moving | It stops where it is, and stays there until somebody asks for something |
+| A close is waiting (light blinking amber) | The close is cancelled and the door stays open |
+| There is a fault (light blinking red) | The fault is cleared, and the door opens if it isn't open |
+| The arm is back down after being swung up (light blinking white) | The door is back in use. It doesn't move; the next press does that |
+| The arm is swung up (light steady white) | The arm retracts again, if it didn't get all the way |
+| Held 3 to 5 seconds | Nothing |
+| Held 5 seconds (light turns cyan), let go | The door can be claimed again for 2 minutes ([setup guide](../../docs/PAIRING.md)) |
+| Held 15 seconds (light turns red), let go | Factory reset: Wi-Fi and key forgotten, the door's learned travel kept |
+
+## The light
+
+The light shows through the case. The first row that applies wins.
+
+| Light | Meaning | What to do |
+|---|---|---|
+| Blinking red, about once a second | A fault: the door stays open and won't close until it is cleared | Look at the doorway, then press the button |
+| Steady white, dim | The arm is swung up and stowed. The door ignores Home Assistant and dogs; move the panel by hand | Swing the arm back onto the panel when you want the door to work again |
+| Blinking white | The arm is back down and the board waits for you | Press the button once the arm is on the panel and your hands are clear |
+| Blinking amber | It wants to close and is waiting for a clear doorway | Step away, or press the button to keep it open |
+| Steady amber | The door is moving | |
+| Steady purple | New firmware is being installed | Leave it powered |
+| Blinking blue | Connecting to Wi-Fi, or waiting to be set up on its own `wayzn-door-…` network. The button and the doorway sensor work without it | |
+| Steady red, dim | No Wi-Fi for over a minute. The button and the doorway sensor still work | Check the network |
+| Steady green, dim | All is well | |
+
+## Swinging the arm up
+
+Swing the arm up off the panel to use the door by hand. After a second the arm retracts and stays there: Home Assistant,
+dogs and the button can't extend it. Home Assistant shows "Arm engaged" off and the door as unknown.
+
+To use the door again, swing the arm down onto the panel and press the button. That press doesn't move the door. An open from
+Home Assistant works too.
+
+The board learns what "down" looks like once, after the case is mounted: with the arm on the panel, send `arm ref` on the
+console. Until then this feature is off.
+
+## Recordings of the doorway
+
+The [log](../../docs/API.md#the-console-updates-and-the-log) has the thermal frames behind every decision, each time the door moves, and each time the doorway stops being clear while it is closed, from 10 seconds before until the
+door has been closed and the doorway clear for 3 seconds. The lines read `frame e=<capture> t=<ms> ph=<door> p=<position>
+o=<presence, occupied> <64 pixels>`. [`../brain/tools/close_frames.py`](../brain/tools/close_frames.py) turns them into
+files the detector tests replay. Presence is also logged as it starts and ends, with the highest score it reached.
+
+## Console
+
+`WAYZN_DOOR_KEY=<the door key> python3 tools/door.py wayzn-control.local`, encrypted (`pip install noiseprotocol`). `?` lists everything.
+
+| Command | |
+|---|---|
+| `status` | Firmware, memory, the door's whole state, and the last crash if there was one |
+| `door open\|close\|stop`, `calibrate` | **Moves the door** |
+| `door on\|off`, `door auto on\|off`, `door clear` | Door logic, opening for a dog, clear a fault |
+| `door measure`, `door set up` | For a new door, above. **Moves the door** |
+| `ge`, `relearn` | What the doorway's sensor sees; learn the empty doorway again |
+| `arm`, `arm ref`, `arm ref clear` | How the board hangs; store or forget how it hangs with the arm down |
+| `h2 watch on\|off`, `h2 send <line>`, `h2 reset` | The Thread radio: its log, its shell, restart it |
+| `h2 bridge on\|off` | Open port 3334 for 10 minutes to flash the radio ([how](../README.md#ready-made-firmware)) |
+| `log to <address>`, `log off` | A log in plain, on a door whose key still works in plain |
+| `go back`, `reboot` | To the firmware before this one; restart |
+| `wifi drop`, `setup hold <ms>`, `web` | For tests: off the network for 40 s, act as a hold of the button, the last connections |
 
 ## Build it
 
@@ -34,22 +120,22 @@ It takes [Rust](https://rustup.rs) with the targets `riscv32imac-unknown-none-el
 ```
 cargo build --release --features motor
 espflash save-image --chip esp32c5 --flash-size 8mb --flash-mode dio target/riscv32imac-unknown-none-elf/release/control update.bin
+cat boot/boot.bin update.bin > factory.bin      # only for a new board
 ```
 
-Without `--features motor` the motor driver stays asleep, whatever is asked for. The PWM for the ESP32-C5 and two network fixes come
-from forks of esp-hal and smoltcp, named in [control/Cargo.toml](control/Cargo.toml).
-
-`tools/door.py <door address> log` reads the log, encrypted. On a door whose key still works in plain, `log to <address>` on the
-console sends it to a syslog server from the next restart on; `log off` ends it.
-
-`tools/page_module.py` puts a change of [setup-page/](setup-page/), [noise/](noise/) or the setup page's script into the door page
-and the C++ firmware.
+- Without `--features motor` the motor driver stays asleep, whatever is asked for.
+- `control/boot/boot.bin` is the first 64 KB of flash: the ESP-IDF bootloader ([Apache 2.0](https://github.com/espressif/esp-idf/blob/master/LICENSE),
+  as built for Arduino-ESP32 4.0), the flash layout and empty settings.
+- The PWM for the ESP32-C5 and two network fixes come from forks of esp-hal and smoltcp, named in [control/Cargo.toml](control/Cargo.toml).
+- `tools/page_module.py` puts a change of [setup-page/](setup-page/), [noise/](noise/) or the setup page's script into the door page
+  and the ESP32 Add-on.
 
 ## Tests
 
-`cargo test` runs all of these in about half a minute:
+`cargo test` runs all of these in about half a minute. Run it before every flash.
 
-- **Against the C++:** both on the same random inputs, and the detector on the recorded doorway captures.
+- **Recorded on a real door:** cold mornings, a cold start and whole moves, with and without something in the way.
+- **Against the Add-on's detector:** both on the same recordings and made-up scenes, bit for bit.
 - **One thing at a time:** what the door does about a dog, a pillow, a power cut, the button, a loose wire and so on, with a
   simulated motor, panel and frame.
 - **Random days:** hours in which anything happens at any moment: dogs, things in the way, power cuts, a hung program, a dead

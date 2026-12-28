@@ -1,4 +1,4 @@
-//! What the door does by itself. (`door.h`)
+//! What the door does by itself.
 //!
 //! It finds its position after a power-up, answers the button and Home Assistant, opens for a dog and closes after it,
 //! and reacts when a move ends early. It only decides; the firmware makes the moves and reports back.

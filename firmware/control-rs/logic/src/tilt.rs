@@ -1,4 +1,4 @@
-//! Is the arm swung up, off the panel? (`tilt.h`)
+//! Is the arm swung up, off the panel?
 
 use libm::{acosf, sqrtf};
 

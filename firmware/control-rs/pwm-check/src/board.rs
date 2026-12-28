@@ -145,7 +145,7 @@ fn main() -> ! {
     let moved = encoder.value();
     c.check(moved == 0, format_args!("encoder: {moved} edges in 500 ms, A {:?} B {:?}", a.level(), b.level()));
 
-    // The I2C bus, as the C++ firmware runs it.
+    // The I2C bus, as the firmware runs it.
     let config = Config::default().with_frequency(Rate::from_khz(100));
     let mut i2c = I2c::new(p.I2C0, config).unwrap().with_sda(p.GPIO27).with_scl(p.GPIO24);
     let (mut found, mut others) = ([false; 2], 0);

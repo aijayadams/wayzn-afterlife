@@ -17,7 +17,7 @@ use embassy_time::{Duration, Instant, Timer, with_timeout};
 
 use crate::{
     claim, memory, report,
-    shared::{self, net, now_ms, shared},
+    shared::{self, ForThread, net, now_ms, shared},
     storage, syslog, talks,
     update::{self, Incoming},
     web,
@@ -224,6 +224,25 @@ fn arm(new: Option<bool>) -> String {
     format!("arm: {place}; now {:.0?} mg{bad}\n", tilt.g.unwrap_or_default())
 }
 
+/// For the Thread radio. What comes of it is said by its own task.
+fn thread(what: &str) -> String {
+    let ask = match what {
+        // `mon` and `watch` are the same: tools/h2-pairing/h2test.py says `mon`.
+        "mon on" | "watch on" => ForThread::Watch(true),
+        "mon off" | "watch off" => ForThread::Watch(false),
+        "reset" => ForThread::Restart,
+        "bridge on" if net::UPDATING.load(Relaxed) => return "an update is coming in\n".into(),
+        "bridge on" => ForThread::Bridge(true),
+        "bridge off" => ForThread::Bridge(false),
+        _ => match what.strip_prefix("send ") {
+            Some(line) => ForThread::Line(line.into()),
+            None => return "h2 watch on|off | h2 send <line> | h2 reset | h2 bridge on|off\n".into(),
+        },
+    };
+    let taken = shared::FOR_THREAD.try_send(ask).is_ok();
+    if taken { String::new() } else { "the radio's task is busy\n".into() }
+}
+
 async fn command(line: &str) -> String {
     if let Some(ms) = line.strip_prefix("setup hold ") {
         return match ms.parse() {
@@ -246,6 +265,9 @@ async fn command(line: &str) -> String {
         let stored = storage::save_log(to);
         return if stored { "stored: from the next restart on (reboot)\n" } else { "NOT stored\n" }.into();
     }
+    if let Some(what) = line.strip_prefix("h2 ") {
+        return thread(what);
+    }
     let ask = match line {
         "" => return String::new(),
         "?" | "help" => {
@@ -254,6 +276,7 @@ async fn command(line: &str) -> String {
                     ge (what the doorway's sensor sees) | arm | arm ref | arm ref clear (how the arm hangs with the panel on it)\n\
                     go back (to the firmware before this one) | reboot\n\
                     log to <address>[:<port>] | log off (syslog, over UDP; port 5514 if not said)\n\
+                    h2 watch on|off | h2 send <line> | h2 reset | h2 bridge on|off (the Thread radio: its log, its shell, to flash it)\n\
                     wifi drop (for 40 s) | setup hold <ms> (as the button: 5000 claim, 15000 factory reset) | web (the last connections)\n"
                 .into();
         }

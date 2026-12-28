@@ -28,11 +28,6 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - name: The detector is the same in both firmwares
-        run: |
-          cmp firmware/brain/src/presence2.h firmware/control/src/presence2.h
-          cmp firmware/brain/src/drift.h firmware/control/src/drift.h
-          cmp firmware/brain/src/provision.h firmware/control/src/provision.h
       - name: Encryption tests
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq libsodium-dev
@@ -45,27 +40,15 @@ jobs:
           c++ -std=c++17 -O2 -I src test/host_test.cpp -o /tmp/host_test && /tmp/host_test
           git clone -q --depth 1 -b v7.2.0 https://github.com/bblanchon/ArduinoJson /tmp/json
           ARDUINOJSON=/tmp/json/src test/sim/run.sh
-      - name: Board swap tests
-        working-directory: firmware/control
-        run: |
-          c++ -std=c++17 -O2 -Wall -I src test/motion_test.cpp -o /tmp/motion_test && /tmp/motion_test
-          c++ -std=c++17 -O2 -Wall -I src test/door_test.cpp -o /tmp/door_test && /tmp/door_test
-          c++ -std=c++17 -O2 -I src ../brain/test/detector_test.cpp -o /tmp/det && cd ../brain && /tmp/det
       - name: Links in the docs
         run: python3 tools/check_docs.py
       - name: Python tools compile
         run: git ls-files -z '*.py' | xargs -0 python3 -m py_compile
 
   esp32:
-    name: Build ${{ matrix.name }}
+    name: Build ESP32 Add-on
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: ESP32 Add-on, dir: brain, file: esp32-addon }
-          - { name: Board swap C5, dir: control, file: board-swap-c5 }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -74,27 +57,27 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ~/.platformio
-          key: pio-${{ matrix.dir }}-${{ hashFiles(format('firmware/{0}/platformio.ini', matrix.dir)) }}
+          key: pio-brain-${{ hashFiles('firmware/brain/platformio.ini') }}
       - name: Install PlatformIO  # pioarduino's, which its platform needs
         run: pip install https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.2.1.zip
       - name: Build
-        run: pio run -d firmware/${{ matrix.dir }} -e ${{ matrix.dir }}
+        run: pio run -d firmware/brain -e brain
       - name: Collect
         run: |
           mkdir dist
-          name=dist/wayzn-${{ matrix.file }}-${WAYZN_VERSION:-dev}
-          out=firmware/${{ matrix.dir }}/.pio/build/${{ matrix.dir }}
+          name=dist/wayzn-esp32-addon-${WAYZN_VERSION:-dev}
+          out=firmware/brain/.pio/build/brain
           cp $out/firmware.factory.bin $name-factory.bin
           cp $out/firmware.bin $name-update.bin
           ls -l dist
       - uses: actions/upload-artifact@v7
         with:
-          name: firmware-${{ matrix.file }}
+          name: firmware-esp32-addon
           path: dist
           if-no-files-found: error
 
   rust-test:
-    name: Rust tests
+    name: Board swap tests
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -110,15 +93,15 @@ jobs:
           key: rust-test-${{ hashFiles('firmware/control-rs/Cargo.lock') }}
       - name: Install Rust
         run: rustup toolchain install $RUST --profile minimal --target wasm32-unknown-unknown && rustup default $RUST
-      - name: The same as the C++ firmware on the same inputs
+      - name: It sees dogs exactly as the ESP32 Add-on does
         run: cargo test --locked -p against-cpp
       - name: Its own tests, and random days with a simulated door
         run: cargo test --locked -p door-logic -p door-noise
-      - name: The door page and the C++ firmware have the encryption of this source
+      - name: The door page and the ESP32 Add-on have the encryption of this source
         run: python3 ../../tools/page_module.py --check
 
   rust-proofs:
-    name: Rust proofs
+    name: Board swap proofs
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -139,8 +122,7 @@ jobs:
         run: cargo kani -p door-logic -j 4 --output-format terse
 
   rust-build:
-    name: Build Board swap C5 in Rust
-    needs: esp32  # its bootloader and flash layout
+    name: Build Board swap C5
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -167,22 +149,17 @@ jobs:
           mkdir "$GITHUB_WORKSPACE/dist"
           espflash save-image --chip esp32c5 --flash-size 8mb --flash-mode dio \
             target/riscv32imac-unknown-none-elf/release/control \
-            "$GITHUB_WORKSPACE/dist/wayzn-board-swap-c5-rust-${WAYZN_VERSION:-dev}-update.bin"
-      - uses: actions/download-artifact@v8
-        with:
-          name: firmware-board-swap-c5
-          path: cpp
+            "$GITHUB_WORKSPACE/dist/wayzn-board-swap-c5-${WAYZN_VERSION:-dev}-update.bin"
       - name: Make the factory file
-        working-directory: .
         run: |
-          name=dist/wayzn-board-swap-c5-rust-${WAYZN_VERSION:-dev}
-          # Bootloader, flash layout and empty settings, then the program at 0x10000.
-          head -c 65536 cpp/*-factory.bin | cat - $name-update.bin > $name-factory.bin
-          cmp -n 65536 cpp/*-factory.bin $name-factory.bin
-          ls -l dist
+          name=$GITHUB_WORKSPACE/dist/wayzn-board-swap-c5-${WAYZN_VERSION:-dev}
+          # Bootloader, flash layout and empty settings (control/boot), then the program at 0x10000.
+          [ "$(stat -c %s boot/boot.bin)" = 65536 ]
+          cat boot/boot.bin "$name-update.bin" > "$name-factory.bin"
+          ls -l "$GITHUB_WORKSPACE/dist"
       - uses: actions/upload-artifact@v7
         with:
-          name: firmware-board-swap-c5-rust
+          name: firmware-board-swap-c5
           path: dist
           if-no-files-found: error
 
