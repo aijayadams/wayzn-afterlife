@@ -294,6 +294,10 @@
           <span class="what">Pairing<span class="hint" id="matterState"></span></span>
           <button id="btnMatterOpen">Open for 15 minutes</button>
         </div>
+        <div class="row">
+          <span class="what">Start over<span class="hint">If pairing gets stuck: every Matter app loses the door, then pairing opens with the same code</span></span>
+          <button class="danger" id="btnMatterForget" data-confirm="Press again to forget them">Forget all pairings</button>
+        </div>
         <p class="small">QR payload (for apps that take it as text): <code id="matterQr"></code></p>
       </details>
     </div>
@@ -494,8 +498,9 @@ const sim = {
     if (path === "/api/calibrate") { s.cal = 90; s.known = false; s.hold = false; return ok; }
     if (path === "/api/relearn") return ok;
     if (path === "/api/matter") return { status: 200, json: { ok: true, qr: "MT:Y.K9042C00KA0648G00", manual: "34970112332",
-                                                              window_open: !!s.matter_open, fabrics: 1 } };
+                                                              window_open: !!s.matter_open, fabrics: s.matter_forgot ? 0 : 1 } };
     if (path === "/api/matter/open") { s.matter_open = true; return ok; }
+    if (path === "/api/matter/forget") { s.matter_open = s.matter_forgot = true; return ok; }
     if (path === "/api/auto") { s.settings.auto_open = !!body.on; return ok; }
     if (path === "/api/settings") {
       if ("hold_s" in body && (body.hold_s < 3 || body.hold_s > 600))
@@ -729,7 +734,7 @@ $("btnMute").onclick = () => { const c = asking; asking = null; $("cellAsk").hid
 // A page may not load files from a GitHub release, so each release also puts them on a branch (door-page.yml).
 const LATEST = "https://raw.githubusercontent.com/aijayadams/wayzn-afterlife/latest-firmware/";
 const HOWTO = "https://github.com/aijayadams/wayzn-afterlife/blob/main/firmware/README.md#ready-made-firmware";
-const BUILDS = { "esp32-addon": "ESP32 Add-on", "board-swap-c5": "Board swap", "board-swap-c5-rust": "Board swap, in Rust" };
+const BUILDS = { "esp32-addon": "ESP32 Add-on", "board-swap-c5": "Board swap", "board-swap-c5-rust": "Board swap" };
 let latest = null;       // {version, files: {build: {name, size, md5}}}; false = couldn't ask
 let updating = false, installed = null;  // installed: what was last sent, and the version before it
 async function askLatest() {
@@ -1008,12 +1013,13 @@ $("btnClearFault").onclick = () => act("/api/clear_fault", undefined, "Fault cle
 $("swAuto").onchange = e => act("/api/auto", { on: e.target.checked }, "Auto open " + (e.target.checked ? "on" : "off"));
 
 // Buttons that move the door or change what it has learned take two presses.
-for (const b of [$("btnCal"), $("btnRelearn")]) {
+for (const b of [$("btnCal"), $("btnRelearn"), $("btnMatterForget")]) {
   const label = b.textContent;
   b.onclick = () => {
     if (b.dataset.armed) {
       delete b.dataset.armed; b.textContent = label; clearTimeout(b.t);
       if (b === $("btnCal")) act("/api/calibrate", undefined, "Calibrating: the door will move");
+      else if (b === $("btnMatterForget")) act("/api/matter/forget", undefined, "Forgetting the pairings, then opening pairing: about 10 seconds");
       else act("/api/relearn", undefined, "Relearning the empty doorway");
     } else {
       b.dataset.armed = "1"; b.textContent = b.dataset.confirm;
