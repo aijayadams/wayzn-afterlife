@@ -61,9 +61,6 @@ python ../../tools/h2-pairing/h2test.py flash build              # through the C
 python ../../tools/h2-pairing/h2test.py flash build --erase-nvs  # also forget pairings and Thread
 ```
 
-The way through the C5 is for flashing. Reading long pieces of the H2's flash back through it (`esptool read_flash`) loses
-bytes and fails; short answers and the checksum after flashing come through.
-
 Then pair it with the [setup guide](../../docs/PAIRING.md). `h2test.py pair` follows a pairing step by step.
 
 ## Good to know
