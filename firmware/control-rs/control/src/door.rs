@@ -24,7 +24,7 @@ use crate::{
     claim, keep, memory,
     motor::{FAILSAFE_MS, Motor, Parts},
     report, setup,
-    shared::{self, Ticket, count, log, net, now_ms, shared},
+    shared::{self, ForThread, Ticket, count, log, net, now_ms, shared},
     storage,
 };
 
@@ -148,6 +148,9 @@ impl Board for Real {
             shared::TELL_THREAD.signal(OPEN_PAIRING);
         }
         ready
+    }
+    fn forget_matter(&mut self) -> bool {
+        shared(|s| s.matter.is_some()) && shared::FOR_THREAD.try_send(ForThread::Forget).is_ok()
     }
     fn held(&mut self, ms: u32) {
         if ms >= button::RESET_MS {

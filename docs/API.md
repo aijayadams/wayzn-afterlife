@@ -194,6 +194,9 @@ page may not load them from a release. `latest.json` there says which release th
   has no Matter: `404` (its experimental Matter build answers the same as the Board swap).
 - `POST /api/matter/open`: opens pairing for 15 minutes (as a 5 s hold of the door's button does). Over Bluetooth
   and the network while unpaired; over the network (Thread) once paired, for a second controller.
+- `POST /api/matter/forget`: forgets every Matter pairing, restarts the Thread radio and opens pairing for 15 minutes, over
+  Bluetooth too. The pairing code stays the same. It answers at once and takes some seconds: `GET /api/matter` then says
+  `"fabrics":0`. `409` until the radio has said its code; `404` on older firmware and on the ESP32 Add-on.
 
 ## Differences on the Board swap
 

@@ -43,7 +43,7 @@ forgets the code and every pairing (the door's 15 s factory reset sends it). It 
 product IDs (0xFFF1, 0x8000) and test attestation, so apps call it uncertified.
 
 **Pairing diagnostics** (also `matter esp door ...`): `fabrics` lists the controllers it is paired with, and
-`fabrics remove <index>` drops one a controller left behind; `net` lists the IPv6 addresses Matter's IP stack holds;
+`fabrics remove <index>` drops one a controller left behind (`POST /api/matter/forget` has the C5 drop them all); `net` lists the IPv6 addresses Matter's IP stack holds;
 `coex <idle> <txrx> <txrx_at>` sets how Thread shares the radio with Bluetooth (1 high, 2 middle, 3 low, 4 idle). The
 H2 starts with Thread listening at LOW rather than ESP-IDF's IDLE: at IDLE, a phone's open Bluetooth link during
 pairing makes Thread lose frames, and Apple's final connection never arrives (inferred). `matter esp ot_cli <command>`

@@ -10,6 +10,7 @@ use crate::{
 };
 
 pub const ASK_PAIRING: &str = "matter esp door pairing";
+const LIST_PAIRINGS: &str = "matter esp door fabrics";
 pub const OPEN_PAIRING: &str = "matter esp door pairing open";
 /// Forgets everybody it is paired with.
 pub const RESET_PAIRING: &str = "matter esp door pairing reset";
@@ -31,6 +32,63 @@ pub enum Said {
     Unknown(String),
     /// `None` = it has no code yet.
     Pairing(Option<Pairing>),
+}
+
+/// What to do next to forget every pairing.
+#[derive(Debug, PartialEq)]
+pub enum Next {
+    Ask(String),
+    /// None is left. A restart ends what was still going on with them; with none it also takes Bluetooth again.
+    Restart,
+    GiveUp,
+}
+
+/// Forgets everybody the chip is paired with, one at a time, and keeps its code. Its answers can get lost, so it is asked
+/// again after a while.
+#[derive(Default)]
+pub struct Forget {
+    first: Option<u32>,
+    asked_ms: u64,
+    asked: u32,
+}
+
+impl Forget {
+    const AGAIN_MS: u64 = 2000;
+    /// It has room for far fewer.
+    const ASK_MAX: u32 = 30;
+
+    fn ask(&mut self, now_ms: u64, line: String) -> Next {
+        self.first = None;
+        self.asked_ms = now_ms;
+        self.asked += 1;
+        if self.asked > Self::ASK_MAX { Next::GiveUp } else { Next::Ask(line) }
+    }
+
+    pub fn start(&mut self, now_ms: u64) -> Next {
+        self.ask(now_ms, LIST_PAIRINGS.into())
+    }
+
+    pub fn wait(&mut self, now_ms: u64) -> Option<Next> {
+        (now_ms.saturating_sub(self.asked_ms) >= Self::AGAIN_MS).then(|| self.start(now_ms))
+    }
+
+    /// Each answer lists the pairings, and ends with how many there are.
+    pub fn hear(&mut self, now_ms: u64, line: &str) -> Option<Next> {
+        if let Some((_, fabric)) = line.split_once("door: fabric index=") {
+            let index = fabric.split_whitespace().next().and_then(|n| n.parse().ok());
+            self.first = self.first.or(index);
+            return None;
+        }
+        let (_, pairing) = line.split_once("door: pairing ")?;
+        match word(pairing, "fabrics=").parse() {
+            Ok(0) => Some(Next::Restart),
+            Ok(1..=u32::MAX) => {
+                let index = self.first?;
+                Some(self.ask(now_ms, format!("{LIST_PAIRINGS} remove {index}")))
+            }
+            _ => None,
+        }
+    }
 }
 
 impl Status {
@@ -146,6 +204,8 @@ impl Lines {
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec;
+
     use super::*;
 
     fn lines(text: &[u8]) -> Vec<String> {
@@ -164,6 +224,53 @@ mod tests {
             lines(&[&long[..], b"\ndoor: hello\n"].concat()),
             [String::from_utf8(long[..160].into()).unwrap(), "door: hello".into()]
         );
+    }
+
+    /// A chip with these pairings. This many lines of 100 get lost, by chance. Returns what is left, and how it ended.
+    fn forget(mut paired: Vec<u32>, lose: u32, mut chance: u32) -> (Vec<u32>, Next) {
+        let (mut forget, mut now) = (Forget::default(), 0);
+        let mut next = forget.start(now);
+        loop {
+            let Next::Ask(line) = next else { return (paired, next) };
+            assert!(line.starts_with("matter esp door fabrics"), "{line}");
+            let mut answer = vec![format!("> {line}")];
+            if let Some((_, index)) = line.split_once(" remove ") {
+                let index: u32 = index.parse().unwrap();
+                paired.retain(|p| *p != index);
+                answer.push(format!("door: fabric {index}: removed"));
+            }
+            answer.extend(paired.iter().map(|p| format!("door: fabric index={p} id=00AB node=00CD vendor=0x1349")));
+            let end = format!("door: pairing qr=MT:EXAMPLE manual=12345678901 window=open fabrics={}", paired.len());
+            // It says this once more by itself after each removal.
+            answer.extend([end.clone(), end]);
+            let mut then = None;
+            for line in answer {
+                chance = chance.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                now += 5;
+                if (chance >> 16) % 100 >= lose && then.is_none() {
+                    then = forget.hear(now, &line);
+                }
+            }
+            next = match then {
+                Some(next) => next,
+                None => {
+                    assert_eq!(forget.wait(now), None);
+                    now += 2000;
+                    forget.wait(now).unwrap()
+                }
+            };
+        }
+    }
+
+    #[test]
+    fn forgets_every_pairing() {
+        for paired in [vec![], vec![1], vec![4, 5], vec![2, 7, 19, 200, 254]] {
+            for (lose, chance) in [0, 5, 20, 40].into_iter().flat_map(|lose| (0..50).map(move |c| (lose, c))) {
+                assert_eq!(forget(paired.clone(), lose, chance), (vec![], Next::Restart), "{paired:?}, {lose} % lost");
+            }
+        }
+        // It says nothing at all: not for ever.
+        assert_eq!(forget(vec![3], 100, 0), (vec![3], Next::GiveUp));
     }
 
     #[test]

@@ -107,6 +107,7 @@ files the detector tests replay. Presence is also logged as it starts and ends, 
 | `ge`, `relearn` | What the doorway's sensor sees; learn the empty doorway again |
 | `arm`, `arm ref`, `arm ref clear` | How the board hangs; store or forget how it hangs with the arm down |
 | `h2 watch on\|off`, `h2 send <line>`, `h2 reset` | The Thread radio: its log, its shell, restart it |
+| `h2 forget` | Forget every Matter pairing, restart the radio and open pairing |
 | `h2 bridge on\|off` | Open port 3334 for 10 minutes to flash the radio ([how](../README.md#ready-made-firmware)) |
 | `log to <address>`, `log off` | A log in plain, on a door whose key still works in plain |
 | `go back`, `reboot` | To the firmware before this one; restart |

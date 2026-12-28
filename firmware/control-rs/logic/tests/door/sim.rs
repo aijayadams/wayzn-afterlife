@@ -302,6 +302,9 @@ impl Board for Sim {
     fn open_matter(&mut self) -> bool {
         false
     }
+    fn forget_matter(&mut self) -> bool {
+        false
+    }
     fn held(&mut self, ms: u32) {
         self.held.push(ms);
     }

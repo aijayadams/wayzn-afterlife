@@ -99,6 +99,7 @@ pub fn wanted(request: &Request, body: &str, right: bool, claimed: bool) -> Resu
         ("POST", "/api/calibrate") => Ok(Wanted::Command(Command::Calibrate)),
         ("POST", "/api/relearn") => Ok(Wanted::Command(Command::Relearn)),
         ("POST", "/api/matter/open") => Ok(Wanted::Command(Command::MatterOpen)),
+        ("POST", "/api/matter/forget") => Ok(Wanted::Command(Command::MatterForget)),
         ("POST", "/api/settings") => Ok(Wanted::Command(Command::Settings(body.into()))),
         ("POST", "/api/auto") => {
             let packed: String = body.chars().filter(|c| *c != ' ').collect();
@@ -189,6 +190,7 @@ mod tests {
             ("POST", "/api/calibrate", "", command(Calibrate)),
             ("POST", "/api/relearn", "", command(Relearn)),
             ("POST", "/api/matter/open", "", command(MatterOpen)),
+            ("POST", "/api/matter/forget", "", command(MatterForget)),
             ("POST", "/api/settings", "{\"hold_s\":9}", command(Settings("{\"hold_s\":9}".into()))),
             ("POST", "/api/auto", on, command(Auto(true))),
             ("POST", "/api/auto", "{\"on\":false}", command(Auto(false))),

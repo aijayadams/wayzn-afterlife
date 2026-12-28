@@ -112,6 +112,15 @@ door's settings there.
 **Adding it again after removing it?** Open pairing first, as in step 1. The door can still count itself as paired,
 because Apple keeps a second pairing of its own, and then the code does nothing until pairing is open.
 
+**Pairing gets stuck, or an old app still holds the door?** Make it forget every Matter pairing. It then pairs over
+Bluetooth again, like a new door, with the same code. Every Matter app loses the door and has to add it again; the
+Wayzn integration in Home Assistant isn't affected.
+
+- Door page: open **Matter pairing** and press **Forget all pairings**, twice.
+- Home Assistant: the gear on your door → **Show the Matter pairing code**, tick **Forget every Matter pairing**, submit.
+
+Remove the old "Matter Accessory" from the app as well.
+
 <br clear="right">
 
 ## Finding your key later

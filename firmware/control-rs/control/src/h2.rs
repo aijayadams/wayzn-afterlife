@@ -6,12 +6,13 @@
 
 use alloc::{format, vec};
 
-use door_logic::matter::{ASK_PAIRING, Lines, Said, understand};
+use door_logic::matter::{ASK_PAIRING, Forget, Lines, Next, OPEN_PAIRING, Said, understand};
 use embassy_futures::select::{Either4, select, select4};
 use embassy_net::{Stack, tcp::TcpSocket};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, pipe::Pipe};
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use esp_hal::{
-    Async,
+    Async, Blocking,
     gpio::{DriveMode, Level, Output, OutputConfig},
     peripherals::{GPIO2, GPIO3, GPIO13, GPIO14, UART1},
     uart::{Config, RxConfig, Uart, UartRx, UartTx},
@@ -23,6 +24,36 @@ const AGAIN: Duration = Duration::from_secs(5);
 const ASK_AGAIN: Duration = Duration::from_secs(30);
 const BRIDGE_PORT: u16 = 3334;
 const BRIDGE_OPEN: Duration = Duration::from_secs(600);
+
+/// What the chip says, as it comes in. Its serial port holds 11 ms of it, and the rest of this program can be busy for
+/// longer than that.
+static HEARD: Pipe<CriticalSectionRawMutex, 4096> = Pipe::new();
+
+/// Runs above everything but the door.
+#[embassy_executor::task]
+pub async fn listen(from: UartRx<'static, Blocking>) {
+    let mut from = from.into_async();
+    let mut part = [0; 128];
+    loop {
+        match from.read_async(&mut part).await {
+            // What doesn't fit is lost: nobody has come for 4 KB of it.
+            Ok(n) => _ = HEARD.try_write(&part[..n]),
+            // Noise, or too much at once: the next line is good again.
+            Err(_) => Timer::after_millis(1).await,
+        }
+    }
+}
+
+/// The serial line to the chip. RX = the chip's TX.
+pub fn line(
+    uart: UART1<'static>,
+    rx: GPIO13<'static>,
+    tx: GPIO14<'static>,
+) -> Option<(UartRx<'static, Blocking>, UartTx<'static, Blocking>)> {
+    // Half of what it can hold: there is time to come and get it.
+    let config = Config::default().with_rx(RxConfig::default().with_fifo_full_threshold(64));
+    Some(Uart::new(uart, config).ok()?.with_rx(rx).with_tx(tx).split())
+}
 
 /// Its two pins that decide how it starts. Low = pulled; otherwise let go, and its own resistors hold them high.
 struct Start {
@@ -45,7 +76,7 @@ impl Start {
 }
 
 /// Everything between a computer and the chip's bootloader, until one of them is gone.
-async fn carry(socket: &mut TcpSocket<'_>, from: &mut UartRx<'static, Async>, to: &mut UartTx<'static, Async>) {
+async fn carry(socket: &mut TcpSocket<'_>, to: &mut UartTx<'static, Async>) {
     let (mut net_from, mut net_to) = socket.split();
     let there = async {
         let mut part = [0; 512];
@@ -56,8 +87,7 @@ async fn carry(socket: &mut TcpSocket<'_>, from: &mut UartRx<'static, Async>, to
     let back = async {
         let mut part = [0; 256];
         loop {
-            // Noise as it starts: esptool asks again.
-            let Ok(n) = from.read_async(&mut part).await else { continue };
+            let n = HEARD.read(&mut part).await;
             let mut rest = &part[..n];
             while !rest.is_empty() {
                 let Ok(n @ 1..) = net_to.write(rest).await else { return };
@@ -70,12 +100,7 @@ async fn carry(socket: &mut TcpSocket<'_>, from: &mut UartRx<'static, Async>, to
 
 /// The way to flash it, until it is closed or its time is over. Meanwhile it gets no word of the door, and says so itself
 /// after 15 s.
-async fn bridge(
-    stack: Stack<'static>,
-    from: &mut UartRx<'static, Async>,
-    to: &mut UartTx<'static, Async>,
-    start: &mut Start,
-) {
+async fn bridge(stack: Stack<'static>, to: &mut UartTx<'static, Async>, start: &mut Start) {
     to_console(format!(
         "h2 bridge on, port {BRIDGE_PORT}, for 10 minutes: connecting puts the radio in its bootloader"
     ));
@@ -99,9 +124,10 @@ async fn bridge(
                 Timer::after_millis(100).await;
                 continue;
             }
+            HEARD.clear();
             start.again(true).await;
             to_console("h2 bridge: connected, the radio is in its bootloader".into());
-            carry(&mut socket, from, to).await;
+            carry(&mut socket, to).await;
             socket.close();
             let _ = with_timeout(Duration::from_secs(1), socket.flush()).await;
             start.again(false).await;
@@ -155,62 +181,78 @@ async fn hear(line: &str) -> bool {
     false
 }
 
-/// RX = the chip's TX.
 #[embassy_executor::task]
 pub async fn h2(
-    uart: UART1<'static>,
-    rx: GPIO13<'static>,
-    tx: GPIO14<'static>,
+    to: UartTx<'static, Blocking>,
     enable: GPIO3<'static>,
     boot: GPIO2<'static>,
     stack: Option<Stack<'static>>,
 ) {
+    let mut to = to.into_async();
     let pulled = OutputConfig::default().with_drive_mode(DriveMode::OpenDrain);
     let mut start =
         Start { enable: Output::new(enable, Level::High, pulled), boot: Output::new(boot, Level::High, pulled) };
-    // Half of what it can hold: there is time to come and get it.
-    let config = Config::default().with_rx(RxConfig::default().with_fifo_full_threshold(64));
-    let Ok(uart) = Uart::new(uart, config) else { return };
-    let (mut from, mut to) = uart.with_rx(rx).with_tx(tx).into_async().split();
     let (mut lines, mut part) = (Lines::default(), [0; 64]);
     let (mut told, mut told_at) = (None, Instant::now());
     let mut asked: Option<Instant> = None;
     let mut watched = false;
+    let mut forget: Option<Forget> = None;
+    let mut open_next = false;
     loop {
-        let heard = select4(
-            from.read_async(&mut part),
-            shared::TELL_THREAD.wait(),
-            FOR_THREAD.receive(),
-            Timer::after_millis(100),
-        );
+        let heard =
+            select4(HEARD.read(&mut part), shared::TELL_THREAD.wait(), FOR_THREAD.receive(), Timer::after_millis(100));
+        let mut next = None;
         match heard.await {
-            Either4::First(Ok(n)) => {
+            Either4::First(n) => {
                 for byte in &part[..n] {
                     let Some(line) = lines.add(*byte) else { continue };
                     // Not what repeats every 5 s, and not its pairing code.
                     if watched && !line.contains("door set ") && !line.contains("door: pairing ") {
                         to_console(format!("h2| {line}"));
                     }
+                    if let Some(f) = &mut forget
+                        && next.is_none()
+                    {
+                        next = f.hear(Instant::now().as_millis(), &line);
+                    }
                     if hear(&line).await {
                         told = None;
+                        if core::mem::take(&mut open_next) {
+                            send(&mut to, OPEN_PAIRING).await;
+                        }
                     }
                 }
             }
-            // Noise, or too much at once: the next line is good again.
-            Either4::First(Err(_)) => Timer::after_millis(1).await,
             Either4::Second(line) => send(&mut to, line).await,
             Either4::Third(ForThread::Line(line)) => send(&mut to, &line).await,
             Either4::Third(ForThread::Restart) => start.again(false).await,
             Either4::Third(ForThread::Watch(on)) => watched = on,
+            Either4::Third(ForThread::Forget) => {
+                log("matter: forgetting every pairing".into());
+                next = Some(forget.insert(Forget::default()).start(Instant::now().as_millis()));
+            }
             Either4::Third(ForThread::Bridge(true)) => match stack {
                 Some(stack) => {
-                    bridge(stack, &mut from, &mut to, &mut start).await;
-                    (lines, told, asked) = (Lines::default(), None, None);
+                    bridge(stack, &mut to, &mut start).await;
+                    (lines, told, asked, forget) = (Lines::default(), None, None, None);
                 }
                 None => to_console("h2 bridge: no network".into()),
             },
             Either4::Third(ForThread::Bridge(false)) => to_console("h2 bridge: it isn't open".into()),
-            Either4::Fourth(()) => {}
+            Either4::Fourth(()) => next = forget.as_mut().and_then(|f| f.wait(Instant::now().as_millis())),
+        }
+        match next {
+            None => {}
+            Some(Next::Ask(line)) => send(&mut to, &line).await,
+            Some(Next::Restart) => {
+                log("matter: every pairing is forgotten".into());
+                (forget, open_next) = (None, true);
+                start.again(false).await;
+            }
+            Some(Next::GiveUp) => {
+                log("matter: the pairings are NOT all forgotten: the Thread radio doesn't answer".into());
+                forget = None;
+            }
         }
         if shared(|s| s.matter.is_none()) && asked.is_none_or(|t| t.elapsed() > ASK_AGAIN) {
             asked = Some(Instant::now());

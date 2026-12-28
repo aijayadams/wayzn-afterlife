@@ -813,6 +813,11 @@ impl<B: Board> Control<B> {
                     return Err("the Thread radio hasn't answered yet".into());
                 }
             }
+            Command::MatterForget => {
+                if !self.board.forget_matter() {
+                    return Err("the Thread radio hasn't answered yet".into());
+                }
+            }
             Command::On(_) | Command::Measure | Command::SetUp if dir.is_some() => {
                 return Err("door is moving".into());
             }

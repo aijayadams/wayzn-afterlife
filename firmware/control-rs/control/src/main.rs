@@ -5,9 +5,9 @@
 //! itself once the door's loop runs and it has been on the network for [`CONFIRM_S`]; if that doesn't happen within
 //! [`GIVE_UP_S`], it restarts, and the board is back at the firmware before it.
 //!
-//! Three threads, so nothing the network does holds up the door: the door's loop and the motor (priority 31, the
-//! highest), the sensors (1), and everything else (0): the web API, the report. The radio's own threads run in between:
-//! joining a network keeps one of them busy for 0.7 s. The motor's failsafe timer is an interrupt.
+//! Four threads, so nothing the network does holds up the door: the door's loop and the motor (priority 31, the
+//! highest), listening to the Thread chip (30), the sensors (1), and everything else (0): the web API, the report. The
+//! Wi-Fi's own threads run between the last two and the first two: joining a network keeps one of them busy for 0.7 s. The motor's failsafe timer is an interrupt.
 
 #![no_std]
 #![no_main]
@@ -390,7 +390,10 @@ async fn main(spawner: Spawner) -> ! {
     spawner.spawn(light::light(p.RMT, p.RMT_CH0, p.GPIO25).unwrap());
 
     let network = start_network(spawner, p.WIFI);
-    spawner.spawn(h2::h2(p.UART1, p.GPIO13, p.GPIO14, p.GPIO3, p.GPIO2, network.ok()).unwrap());
+    if let Some((from, to)) = h2::line(p.UART1, p.GPIO13, p.GPIO14) {
+        thread!("Thread radio", 30, h2::listen(from));
+        spawner.spawn(h2::h2(to, p.GPIO3, p.GPIO2, network.ok()).unwrap());
+    }
     if let Err(why) = network {
         say!("FAILED: {why}");
     }

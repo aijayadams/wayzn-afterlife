@@ -87,6 +87,8 @@ pub enum Command {
     Relearn,
     /// Open Matter pairing.
     MatterOpen,
+    /// Forget everybody it is paired with over Matter, then open pairing.
+    MatterForget,
     /// Move by itself: at power-up, for the button, for dogs.
     On(bool),
     /// A new door, before the panel is on the arm: how far the arm goes.
@@ -108,6 +110,7 @@ impl Command {
             Command::Calibrate => "calibrate",
             Command::Relearn => "relearn",
             Command::MatterOpen => "matter_open",
+            Command::MatterForget => "matter_forget",
             Command::On(true) => "door on",
             Command::On(false) => "door off",
             Command::Measure => "measure",
@@ -168,6 +171,8 @@ pub trait Board {
     fn publish(&mut self, status: Status);
     /// False = the Thread radio hasn't answered yet.
     fn open_matter(&mut self) -> bool;
+    /// As above.
+    fn forget_matter(&mut self) -> bool;
     /// The button was held for 5 s (claim again) or 15 s (factory reset) and let go.
     fn held(&mut self, ms: u32);
     fn light(&mut self, light: Light);

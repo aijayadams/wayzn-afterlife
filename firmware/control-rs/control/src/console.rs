@@ -233,10 +233,11 @@ fn thread(what: &str) -> String {
         "reset" => ForThread::Restart,
         "bridge on" if net::UPDATING.load(Relaxed) => return "an update is coming in\n".into(),
         "bridge on" => ForThread::Bridge(true),
+        "forget" => ForThread::Forget,
         "bridge off" => ForThread::Bridge(false),
         _ => match what.strip_prefix("send ") {
             Some(line) => ForThread::Line(line.into()),
-            None => return "h2 watch on|off | h2 send <line> | h2 reset | h2 bridge on|off\n".into(),
+            None => return "h2 watch on|off | h2 send <line> | h2 reset | h2 forget | h2 bridge on|off\n".into(),
         },
     };
     let taken = shared::FOR_THREAD.try_send(ask).is_ok();
@@ -276,7 +277,7 @@ async fn command(line: &str) -> String {
                     ge (what the doorway's sensor sees) | arm | arm ref | arm ref clear (how the arm hangs with the panel on it)\n\
                     go back (to the firmware before this one) | reboot\n\
                     log to <address>[:<port>] | log off (syslog, over UDP; port 5514 if not said)\n\
-                    h2 watch on|off | h2 send <line> | h2 reset | h2 bridge on|off (the Thread radio: its log, its shell, to flash it)\n\
+                    h2 watch on|off | h2 send <line> | h2 reset | h2 forget | h2 bridge on|off (the Thread radio: its log, its shell, its pairings, to flash it)\n\
                     wifi drop (for 40 s) | setup hold <ms> (as the button: 5000 claim, 15000 factory reset) | web (the last connections)\n"
                 .into();
         }
