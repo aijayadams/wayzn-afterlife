@@ -344,7 +344,8 @@ async function rawFetch(path, method, body, key, opts) {
     const init = Object.assign({ method, signal: ctl.signal, cache: "no-store", headers: {} }, opts || {});
     if (key) init.headers.Authorization = "Bearer " + key;
     if (body !== undefined) { init.body = body; init.headers["Content-Type"] = key ? "application/json" : "text/plain"; }
-    return await fetch(baseUrl(cfg.host) + path, init);
+    const r = await fetch(baseUrl(cfg.host) + path, init);
+    return { status: r.status, text: await r.text() };  // within the same time: a door that restarts can stop half way
   } finally { clearTimeout(t); }
 }
 
@@ -403,7 +404,7 @@ async function plain(path, method, body, key) {
     r = await rawFetch(path, method, body, key, { targetAddressSpace: "local" });
     extraFetchOpts = { targetAddressSpace: "local" };
   }
-  return { status: r.status, text: await r.text() };
+  return r;
 }
 
 // Encrypted if the door's firmware can. Once a door has been, never in plain again (cfg.secure).
@@ -831,7 +832,7 @@ $("btnUpdate").onclick = async () => {
       await sendFirmware(file, image, done => { bar.value = done * 100; fwSay(`Sending ${to} to the door: ${Math.floor(done * 100)} %`); });
     }
     sent = true; bar.removeAttribute("value");
-    fwSay("Sent. The door restarts…");
+    fwSay("Sent. The door restarts and joins the network again. Usually under a minute, sometimes 2 or 3…");
     let now = null;
     if (cfg.demo) { await wait(2000); sim.s.version = to; now = sim.status(); }
     patience = 5000;
