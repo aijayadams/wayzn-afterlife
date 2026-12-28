@@ -37,7 +37,15 @@ pub async fn listen(from: UartRx<'static, Blocking>) {
     loop {
         match from.read_async(&mut part).await {
             // What doesn't fit is lost: nobody has come for 4 KB of it.
-            Ok(n) => _ = HEARD.try_write(&part[..n]),
+            Ok(n) => {
+                let mut rest = &part[..n];
+                // It takes only as much at once as fits before the end of its ring.
+                while !rest.is_empty()
+                    && let Ok(n) = HEARD.try_write(rest)
+                {
+                    rest = &rest[n..];
+                }
+            }
             // Noise, or too much at once: the next line is good again.
             Err(_) => Timer::after_millis(1).await,
         }
