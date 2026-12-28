@@ -12,6 +12,7 @@
 //   POST /api/claim    -> {"ok":true,"token":"..."} (no auth, only encrypted): open while the door is unclaimed, or 2 min after a
 //                         5 s BOOT hold; else 403 (docs/API.md)
 //   GET  /             -> the setup page on the setup network; elsewhere where to claim the door
+//   POST /api/update, /api/update/part -> new firmware, only encrypted (web_update.h)
 //   POST /noise/...    -> the same requests encrypted (docs/API.md, "Encrypted"; ../noise)
 // Every other request needs `Authorization: Bearer <the door's token>`; an unclaimed door answers 401 with
 // "not claimed". A key that was given out encrypted is only
@@ -33,6 +34,7 @@
 
 #include "provision.h"
 #include "talks.h"
+#include "web_update.h"
 #include "page.h"
 #include <miniz.h>  // in the ROM
 
@@ -184,12 +186,12 @@ static void handleStatus() {
   portENTER_CRITICAL(&mux);
   s = snap;
   portEXIT_CRITICAL(&mux);
-  static char *b = (char *)malloc(1900);  // net task only; kept off its 6 KB stack (heap, not static RAM)
+  static char *b = (char *)malloc(1950);  // net task only; kept off its 6 KB stack (heap, not static RAM)
   if (!b) { cors(); reply(503, "application/json", "{\"error\":\"no memory\"}"); return; }
   static char cells[240];
   ge2::cellsJson(cells, sizeof cells, s.cells);
-  snprintf(b, 1900,
-           "{\"version\":\"" FW_VERSION "\",\"state\":\"%s\",\"detail\":\"%s\",\"position\":\"%s\",\"p\":%d,\"fault\":%s%s%s,"
+  snprintf(b, 1950,
+           "{\"build\":\"esp32-addon\",\"version\":\"" FW_VERSION "\",\"state\":\"%s\",\"detail\":\"%s\",\"position\":\"%s\",\"p\":%d,\"fault\":%s%s%s,"
            "\"presence\":%s,\"occupied\":%s,\"presence_age_ms\":%ld,\"occupied_age_ms\":%ld,\"auto\":%s,\"hold\":%s,\"close_pending\":%s,\"grideye_ok\":%s,"
            "\"status_age_ms\":%lu,\"uptime_s\":%lu,\"motor_current\":%d,\"last_move_peak_current\":%d,\"travel_counts\":%d,"
            "\"travel_inches\":%.2f,\"last_move_effort\":%d,\"effort_current\":%d,\"effort_limit\":%d,\"profile_stored\":%s,"
@@ -241,6 +243,14 @@ static void handleCmd(Cmd c, bool arg = false, const String *body = nullptr) {
   reply(r.ok ? 200 : (c == CMD_SETTINGS ? 400 : 409), "application/json", resp);
 }
 
+// New firmware, only encrypted.
+template <typename F> static void handleUpdate(F take) {
+  if (!sealed) { cors(); reply(403, "application/json", "{\"ok\":false,\"reason\":\"only encrypted\"}"); return; }
+  String answer;
+  const int code = take(sealed->body, answer);
+  reply(code, "application/json", answer);
+}
+
 struct Route {
   const char *path;
   HTTPMethod method;
@@ -283,6 +293,8 @@ static const Route kRoutes[] = {
     String b = body();
     handleCmd(CMD_SETTINGS, false, &b);
     }},
+    {"/api/update", HTTP_POST, [] { handleUpdate(web_update::begin); }},
+    {"/api/update/part", HTTP_POST, [] { handleUpdate(web_update::part); }},
     {"/api/auto", HTTP_POST, [] {
     // Body {"on":true} / {"on":false}. Anything else is rejected rather than guessed.
     String b = body();
@@ -418,6 +430,13 @@ static void handleJoin() {
 // Called from the net task once Wi-Fi is up, and then every pass.
 static void begin() {
   web = new WebServer(80);
+  // The door still opens for a dog during an update: the STM32 moves it, and the restart waits for that.
+  web_update::moving = [] { return (bool)net::armed; };
+  web_update::hold = [](String &) {
+    if (!net::armed) net::out.println("# update: coming in from a web page");
+    return !net::armed;
+  };
+  web_update::release = [] { net::out.println("# update: over, not installed"); };
   prov::on_new_key = talks::endAll;
   const char *hdrs[] = {"Authorization"};
   web->collectHeaders(hdrs, 1);
@@ -477,6 +496,7 @@ static void begin() {
 }
 static void poll() {
   if (!web) return;
+  web_update::poll();
   // WebServer waits for the rest of a half-sent request in a loop that only yields, for up to 5 s. Above idle priority
   // that starves the idle task and the watchdog restarts the board (one incomplete request did it, 2026-12-21), so
   // requests are served at idle priority.

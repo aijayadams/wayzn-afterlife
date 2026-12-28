@@ -42,8 +42,8 @@ use alloc::{format, string::String, vec::Vec};
 use core::sync::atomic::Ordering::Relaxed;
 
 use door_logic::{
-    detector::VIEWS,
     control::Install,
+    detector::VIEWS,
     settings::{ALL_CELLS, Learned, Settings},
     setup::ADDRESS,
 };
@@ -230,6 +230,7 @@ fn start_network(spawner: Spawner, wifi: esp_hal::peripherals::WIFI<'static>) ->
     for n in 0..shared::CONSOLES {
         spawner.spawn(console::console(stack, n).map_err(|_| "no room for the console")?);
     }
+    spawner.spawn(update::page_updates().map_err(|_| "no room for updates from a page")?);
     spawner.spawn(mdns::mdns(stack).map_err(|_| "no room for mDNS")?);
     spawner.spawn(clock::clock(stack).map_err(|_| "no room for the clock")?);
     spawner.spawn(syslog::syslog(stack).map_err(|_| "no room for the log")?);

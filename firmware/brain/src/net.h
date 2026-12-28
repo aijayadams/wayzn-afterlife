@@ -164,7 +164,7 @@ static void task(void *) {
       if (on_up) on_up();
     }
     if (up) {
-      if (!armed && (dev_ota || prov::claimed) && !prov::onlyEncrypted()) ArduinoOTA.handle();  // no updates until the owner has claimed the door
+      if (!armed && !Update.isRunning() && (dev_ota || prov::claimed) && !prov::onlyEncrypted()) ArduinoOTA.handle();  // no updates until the owner has claimed the door
       if (server.hasClient()) {
         connected = false;  // no output and no commands until it has shown the door's key
         console.attach(server.accept());
@@ -191,8 +191,8 @@ static void task(void *) {
           break;
         } else if (console.encrypted() && said.startsWith("update ")) {
           connected = false;
-          if (armed) {
-            console.write("update: failed: the door is moving\n");
+          if (armed || Update.isRunning()) {
+            console.write(armed ? "update: failed: the door is moving\n" : "update: failed: another update is coming in\n");
             console.end();
           } else {
             // The door still opens for a dog meanwhile: the STM32 moves it, and the restart waits for that.

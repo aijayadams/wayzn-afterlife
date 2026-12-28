@@ -1,4 +1,4 @@
-//! Receives an update: encrypted, over the console's connection (`tools/door.py update`), or, on a door whose key still
+//! Receives an update: encrypted, over the console's connection (`tools/door.py update`) or from a web page, or, on a door whose key still
 //! works in plain, as the C++ firmware does (ArduinoOTA's protocol, sent by `espota.py`).
 //!
 //! It goes into the program slot that isn't running, and overwrites what was there. So only a program that has confirmed
@@ -6,15 +6,20 @@
 //! itself too, or the board comes back to this one.
 
 use alloc::{format, string::String, vec};
-use core::sync::atomic::Ordering::Relaxed;
+use core::{cell::RefCell, sync::atomic::Ordering::Relaxed};
 
-use door_logic::key::{hex, reply_to, same};
+use critical_section::Mutex;
+use door_logic::{
+    http::for_this_chip,
+    key::{hex, reply_to, same},
+};
 use embassy_futures::select::{Either, select};
 use embassy_net::{
     IpEndpoint, Stack,
     tcp::TcpSocket,
     udp::{PacketMetadata, UdpSocket},
 };
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use esp_bootloader_esp_idf::{
     ota::OtaImageState,
@@ -290,6 +295,92 @@ async fn receive(stack: Stack<'static>, password: &str) -> Result<usize, Failed>
     tcp.close();
     let _ = with_timeout(Duration::from_secs(1), tcp.flush()).await;
     result.map(|()| invite.size)
+}
+
+/// From a web page, over the encrypted requests (docs/API.md): each part is a request of its own.
+struct FromPage {
+    incoming: Incoming,
+    md5: String,
+    heard: Instant,
+}
+
+/// Of the program, in one request.
+pub const PAGE_PART: usize = 2048;
+/// Without a part for this long, whoever sent it is gone.
+const PATIENCE: Duration = Duration::from_secs(20);
+/// While a request works on it, it isn't here: another one then finds none.
+static FROM_PAGE: Mutex<RefCell<Option<FromPage>>> = Mutex::new(RefCell::new(None));
+static RECEIVED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+fn from_page<T>(f: impl FnOnce(&mut Option<FromPage>) -> T) -> T {
+    critical_section::with(|cs| f(&mut FROM_PAGE.borrow_ref_mut(cs)))
+}
+
+impl FromPage {
+    fn at(&self) -> usize {
+        self.incoming.size - self.incoming.left()
+    }
+}
+
+/// Where it is to go on. The same one again goes on where it was; another one takes its place.
+pub async fn page_begins(size: usize, md5: String) -> Result<usize, Failed> {
+    let same = from_page(|p| {
+        let p = p.as_mut().filter(|p| p.incoming.size == size && p.md5 == md5)?;
+        p.heard = Instant::now();
+        Some(p.at())
+    });
+    if let Some(at) = same {
+        return Ok(at);
+    }
+    drop(from_page(Option::take));
+    if shared(|s| s.panel.is_some_and(|p| p.moving.is_some())) {
+        return Err("the door is moving");
+    }
+    let incoming = Incoming::begin(size).await?;
+    shared::log("update: coming in from a web page".into());
+    from_page(|p| *p = Some(FromPage { incoming, md5, heard: Instant::now() }));
+    Ok(0)
+}
+
+/// One part: how far it is now, and whether that was all. An error with a place = go on there.
+pub fn page_part(at: usize, bytes: &[u8]) -> Result<(usize, bool), (Option<usize>, Failed)> {
+    let Some(mut p) = from_page(Option::take) else { return Err((None, "no update is coming in")) };
+    p.heard = Instant::now();
+    if p.at() != at {
+        let at = p.at();
+        from_page(|there| *there = Some(p));
+        return Err((Some(at), "not the next part"));
+    }
+    if at == 0 && !for_this_chip(bytes) {
+        return Err((None, "this firmware isn't for this board"));
+    }
+    p.incoming.take(bytes).map_err(|why| (None, why))?;
+    let at = p.at();
+    if p.incoming.left() == 0 {
+        p.incoming.finish(&p.md5).map_err(|why| (None, why))?;
+        shared::log("update: received from a web page, restarting".into());
+        RECEIVED.signal(());
+        // Nothing moves until the restart.
+        core::mem::forget(p);
+        return Ok((at, true));
+    }
+    from_page(|there| *there = Some(p));
+    Ok((at, false))
+}
+
+/// Restarts with what a page has sent, and gives up on a page that has gone.
+#[embassy_executor::task]
+pub async fn page_updates() {
+    loop {
+        if with_timeout(Duration::from_secs(1), RECEIVED.wait()).await.is_ok() {
+            Timer::after_millis(500).await; // the answer goes out first
+            report::restart()
+        }
+        let gone = from_page(|p| p.take_if(|p| p.heard.elapsed() > PATIENCE));
+        if gone.is_some() {
+            shared::log("update: the web page has gone: over, not installed".into());
+        }
+    }
 }
 
 /// The way in plain. No updates until the door is claimed: never one without a password.

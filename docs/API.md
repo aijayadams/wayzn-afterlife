@@ -48,6 +48,8 @@ Commands are acknowledged in 0.1-0.2 s, before the door has moved. Poll `/api/st
 ```
 
 - `version`: the release this firmware is, such as `2026.12.21`; empty if it was built from source.
+- `build`: which firmware this is, as its release files are named: `esp32-addon`, `board-swap-c5` or `board-swap-c5-rust`. A door that
+  says it takes [updates from a web page](#updates-from-a-web-page).
 - `state`: `open` | `closed` | `opening` | `closing` | `unknown`. `unknown` when there is
   no STM status in the last 15 s, or the STM is unconfigured/calibrating/failed: never a guess.
   An obstruction reversal reads `opening`.
@@ -167,6 +169,22 @@ tools/door.py <door address> log --to 127.0.0.1    # its log, passed on to a sys
 - `log`: the door says `log: go`, and then sends every event as a line of syslog (RFC 5424). One reader at a time.
 - With a key that still works in plain, `nc <door address> 23` and `auth <the door key>` is the console too, ArduinoOTA's
   `espota.py` can update it, and the log can go to a syslog server over UDP.
+
+## Updates from a web page
+
+A browser can't open the console's connection, so an update can also come in [encrypted](#encrypted) requests. In plain they get `403`.
+
+- `POST /api/update` body `{"size":<bytes>,"md5":"<32 digits>"}`: `200 {"ok":true,"part":2048,"at":0}`, or `409` with a reason, as while the
+  door moves. The same update again goes on where it was (`at`); another one takes its place.
+- `POST /api/update/part`, the body: where the part begins, a line break, and up to `part` bytes of the file as they are. `200` with the new
+  `at`. After the last one the door checks everything, says `"done":true`, and restarts with it. `409` with `at` = go on there; `409`
+  without = it is over, and `reason` says why.
+- A door that hears nothing for 20 s forgets it, and goes on with the firmware it has.
+- On the Board swap nothing moves meanwhile, also not for a dog. On the ESP32 Add-on the door goes on working, and the restart waits for
+  it to be still.
+
+The files for this are on the branch [`latest-firmware`](https://github.com/aijayadams/wayzn-afterlife/tree/latest-firmware), as a web
+page may not load them from a release. `latest.json` there says which release they are, and each file's size and MD5 by `build`.
 
 ## Matter pairing (Board swap)
 

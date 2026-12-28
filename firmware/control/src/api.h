@@ -13,6 +13,7 @@
 //   POST /api/claim    -> {"ok":true,"token":"..."} (no auth, only encrypted): open while the door is unclaimed, or 2 min after a
 //                         5 s hold of the door's button; else 403 (docs/API.md)
 //   GET  /             -> the setup page on the setup network; elsewhere where to claim the door
+//   POST /api/update, /api/update/part -> new firmware, only encrypted (web_update.h)
 //   POST /noise/...    -> the same requests encrypted (docs/API.md, "Encrypted"; ../noise)
 // Every other request needs `Authorization: Bearer <the door's key>`; an unclaimed door answers 401 with
 // "not claimed". A key that was given out encrypted is only
@@ -31,6 +32,7 @@
 
 #include "provision.h"
 #include "talks.h"
+#include "web_update.h"
 #include "page.h"
 #include <miniz.h>  // in the ROM
 
@@ -69,7 +71,7 @@ struct Snapshot {
 };
 
 enum Cmd : uint8_t { CMD_OPEN, CMD_CLOSE, CMD_STOP, CMD_AUTO, CMD_SETTINGS, CMD_CLEAR_FAULT, CMD_CALIBRATE, CMD_RELEARN,
-                    CMD_MATTER_OPEN };
+                    CMD_MATTER_OPEN, CMD_UPDATE };  // CMD_UPDATE: arg = nothing moves from now on; or it is over
 struct Request {
   Cmd cmd;
   bool arg;
@@ -214,7 +216,7 @@ static void handleStatus() {
   static char cells[240];
   ge2::cellsJson(cells, sizeof cells, s.cells);
   snprintf(b, sizeof b,
-           "{\"device\":\"control-board\",\"version\":\"" FW_VERSION "\",\"firmware\":\"" __DATE__ " " __TIME__ "\",\"features\":[%s],\"engaged\":%s,"
+           "{\"device\":\"control-board\",\"build\":\"board-swap-c5\",\"version\":\"" FW_VERSION "\",\"firmware\":\"" __DATE__ " " __TIME__ "\",\"features\":[%s],\"engaged\":%s,"
            "\"state\":\"%s\",\"detail\":\"%s\",\"position\":\"%s\",\"p\":%d,\"fault\":%s%s%s,"
            "\"presence\":%s,\"occupied\":%s,\"presence_age_ms\":%ld,\"occupied_age_ms\":%ld,\"auto\":%s,\"hold\":%s,\"close_pending\":%s,\"grideye_ok\":%s,"
            "\"status_age_ms\":%lu,\"uptime_s\":%lu,\"motor_current\":%d,\"last_move_peak_current\":%d,\"travel_counts\":%d,"
@@ -268,6 +270,25 @@ static void handleCmd(Cmd c, bool arg = false, const String *body = nullptr) {
   reply(r.ok ? 200 : (c == CMD_SETTINGS ? 400 : 409), "application/json", resp);
 }
 
+// For the door loop, from this task but not from a request.
+static bool tell(Cmd c, bool arg, String *why) {
+  Request r;
+  r.matter = false, r.cmd = c, r.arg = arg, r.body[0] = 0, r.done = false, r.ok = false, r.reason[0] = 0;
+  Request *rp = &r;
+  if (xQueueSend(reqq, &rp, pdMS_TO_TICKS(1000)) != pdTRUE) return false;
+  while (!r.done) vTaskDelay(pdMS_TO_TICKS(2));
+  if (why) *why = r.reason;
+  return r.ok;
+}
+
+// New firmware, only encrypted.
+template <typename F> static void handleUpdate(F take) {
+  if (!sealed) { cors(); reply(403, "application/json", "{\"ok\":false,\"reason\":\"only encrypted\"}"); return; }
+  String answer;
+  const int code = take(sealed->body, answer);
+  reply(code, "application/json", answer);
+}
+
 struct Route {
   const char *path;
   HTTPMethod method;
@@ -304,6 +325,8 @@ static const Route kRoutes[] = {
     String b = body();
     handleCmd(CMD_SETTINGS, false, &b);
     }},
+    {"/api/update", HTTP_POST, [] { handleUpdate(web_update::begin); }},
+    {"/api/update/part", HTTP_POST, [] { handleUpdate(web_update::part); }},
     {"/api/auto", HTTP_POST, [] {
     // Body {"on":true} / {"on":false}. Anything else is rejected rather than guessed.
     String b = body();
@@ -439,6 +462,8 @@ static void handleJoin() {
 // Called from the net task once Wi-Fi is up, and then every pass.
 static void begin() {
   web = new WebServer(80);
+  web_update::hold = [](String &why) { return tell(CMD_UPDATE, true, &why); };
+  web_update::release = [] { tell(CMD_UPDATE, false, nullptr); };
   prov::on_new_key = talks::endAll;
   const char *hdrs[] = {"Authorization"};
   web->collectHeaders(hdrs, 1);
@@ -497,7 +522,9 @@ static void begin() {
   updateTxt();
 }
 static void poll() {
-  if (web) web->handleClient();
+  if (!web) return;
+  web_update::poll();
+  web->handleClient();
 }
 static void init() { reqq = xQueueCreate(4, sizeof(Request *)); }
 

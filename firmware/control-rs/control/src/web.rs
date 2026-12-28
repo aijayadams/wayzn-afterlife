@@ -7,11 +7,12 @@ use crate::{
     claim, setup,
     shared::{self, count, net, now_ms, shared},
     talks,
+    update::{self, PAGE_PART},
 };
 use critical_section::Mutex;
 use door_logic::{
     board::Command,
-    http::{Request, Wanted, escaped, inner, parse, refusal, wanted},
+    http::{self, Request, Wanted, escaped, inner, parse, refusal, update_part, wanted},
     setup::{ADDRESS, PAGE_END, chosen, joining},
     status::About,
 };
@@ -26,7 +27,8 @@ const HEAD_MAX: usize = 2048;
 /// The longest body it takes, as in the C++ firmware.
 const BODY_MAX: usize = 399;
 /// The same encrypted, as text.
-const SEALED_MAX: usize = 1000;
+/// A part of an update is the longest.
+const SEALED_MAX: usize = 4300;
 
 const JSON: &str = "application/json";
 const HOME: &str = include_str!("home.html");
@@ -136,6 +138,30 @@ fn give_key(key: Result<String, &str>) -> Response {
     }
 }
 
+/// New firmware from a web page.
+async fn new_firmware(request: &Request<'_>, body: &str, part: Option<(usize, &[u8])>) -> Response {
+    let so_far =
+        |at: usize, done: &str| Response::json(200, format!("{{\"ok\":true,\"part\":{PAGE_PART},\"at\":{at}{done}}}"));
+    match (request.path, part) {
+        ("/api/update", _) => {
+            let Some((size, md5)) = http::update(body) else {
+                return Response::refused(400, "body must be {\"size\":<bytes>,\"md5\":\"<32 digits>\"}");
+            };
+            match update::page_begins(size, md5).await {
+                Ok(at) => so_far(at, ""),
+                Err(why) => Response::refused(409, why),
+            }
+        }
+        ("/api/update/part", Some((at, bytes))) if bytes.len() <= PAGE_PART => match update::page_part(at, bytes) {
+            Ok((at, done)) => so_far(at, if done { ",\"done\":true" } else { "" }),
+            Err((Some(at), why)) => Response::json(409, format!("{{\"ok\":false,\"reason\":\"{why}\",\"at\":{at}}}")),
+            Err((None, why)) => Response::refused(409, why),
+        },
+        ("/api/update/part", _) => Response::refused(400, "not a part of it"),
+        _ => Response::refused(404, "not found"),
+    }
+}
+
 /// Encrypted conversations: `claim` and `key` start one, `talk` goes on. Inside is a request as without encryption, and
 /// back comes the code, a line break, and the answer.
 async fn encrypted(asker: usize, request: &Request<'_>, body: &str) -> Response {
@@ -151,6 +177,7 @@ async fn encrypted(asker: usize, request: &Request<'_>, body: &str) -> Response 
         "/noise/talk" => {
             // Whoever sent it starts anew.
             let Some((mut c, sent)) = talks::open(body) else { return Response::refused(410, "start again") };
+            let part = update_part(&sent);
             let sent = String::from_utf8_lossy(&sent);
             let r = match (c.kind, inner(&sent)) {
                 (_, None) => Response::refused(400, "not a request"),
@@ -158,6 +185,9 @@ async fn encrypted(asker: usize, request: &Request<'_>, body: &str) -> Response 
                 (Kind::Key(key), Some((r, body))) => match claim::used(&key) {
                     Err(why) => Response::refused(409, why),
                     Ok(()) if (r.method, r.path) == ("POST", "/api/key") => give_key(claim::replace()),
+                    Ok(()) if r.method == "POST" && r.path.starts_with("/api/update") => {
+                        new_firmware(&r, body, part).await
+                    }
                     Ok(()) if r.path == "/setup/wifi" => with_the_key(&r, body, true),
                     Ok(()) => api(asker, &r, body, true).await,
                 },
@@ -207,6 +237,7 @@ async fn respond(asker: usize, request: &Request<'_>, body: &str) -> Response {
             return Response::refused(403, "only encrypted: update what you claim the door with");
         }
         ("POST", path) if path.starts_with("/noise/") => return encrypted(asker, request, body).await,
+        ("POST", path) if path.starts_with("/api/update") => return Response::refused(403, "only encrypted"),
         (_, path) if path.starts_with("/api/") && claim::only_encrypted() && net::CLAIMED.load(Relaxed) => {
             return not_in("this door only takes encrypted requests");
         }

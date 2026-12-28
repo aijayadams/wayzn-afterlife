@@ -95,7 +95,7 @@ impl Status {
         // Writing to a String can't fail.
         let _ = write!(
             o,
-            "{{\"device\":\"control-board\",\"version\":\"{}\",\"firmware\":\"{}\",\"features\":[{}],\"engaged\":{},\
+            "{{\"device\":\"control-board\",\"build\":\"board-swap-c5-rust\",\"version\":\"{}\",\"firmware\":\"{}\",\"features\":[{}],\"engaged\":{},\
              \"state\":\"{state}\",\"detail\":\"{}\",\"position\":\"{position}\",\"p\":{},\"fault\":{fault},",
             about.version,
             about.built,

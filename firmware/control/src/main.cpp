@@ -1382,9 +1382,15 @@ static const char *api_commands(char dir, Ended *how) {
         if (!matter_qr[0]) refuse("the Thread radio hasn't answered yet");
         else h2_send("matter esp door pairing open");
         break;
+      case api::CMD_UPDATE:  // from a web page: nothing moves until it is over (door_poll)
+        if (!q->arg) ota_active = false;
+        else if (dir || op_wait != Op::NONE) refuse("the door is moving");
+        else if (ota_active) refuse("another update is coming in");
+        else ota_active = true, motor_off(), led(16, 0, 16);
+        break;
     }
-    static const char *const names[] = {"open", "close", "stop", "auto", "settings", "clear_fault", "calibrate", "relearn", "matter_open"};
-    say("%s: %s%s%s%s\n", q->matter ? "matter" : "api", names[q->cmd], q->cmd == api::CMD_AUTO ? (q->arg ? " on" : " off") : "", ok ? "" : " refused",
+    static const char *const names[] = {"open", "close", "stop", "auto", "settings", "clear_fault", "calibrate", "relearn", "matter_open", "update"};
+    say("%s: %s%s%s%s\n", q->matter ? "matter" : "api", names[q->cmd], q->cmd == api::CMD_AUTO ? (q->arg ? " on" : " off") : q->cmd == api::CMD_UPDATE && !q->arg ? " over, not installed" : "", ok ? "" : " refused",
         why ? (String(": ") + why).c_str() : "");
     api::finish(q, ok, why);
   }
@@ -2016,7 +2022,10 @@ static void poll_console() {
     }
     const bool encrypted = console.encrypted();
     line.trim();
-    if (encrypted && line.startsWith("update ")) {
+    if (encrypted && line.startsWith("update ") && ota_active) {
+      console.write("update: failed: another update is coming in\n");
+      console.end();
+    } else if (encrypted && line.startsWith("update ")) {
       ota_start();
       const String why = console.update(line.substring(7), [] { return false; });  // nothing moves after ota_start()
       ota_failed();
@@ -2133,7 +2142,7 @@ static void net_poll() {
   }
   if (up) {
     // The way in plain. No updates until the owner has claimed the door.
-    if ((strlen(OTA_PASS) || prov::claimed) && !prov::onlyEncrypted()) ArduinoOTA.handle();
+    if ((strlen(OTA_PASS) || prov::claimed) && !prov::onlyEncrypted() && !ota_active) ArduinoOTA.handle();
     if (!prov::claimed) {  // unclaimed: blink yellow (docs/PAIRING.md)
       uint32_t t = millis();
       if (t - last_blink > 1000) last_blink = t, led(12, 8, 0);

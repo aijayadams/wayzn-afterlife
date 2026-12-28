@@ -8,7 +8,7 @@
 namespace talks {
 
 constexpr int MOST = 10;  // Home Assistant, a few browsers, and phones setting it up
-constexpr size_t TEXT_MAX = 1000;  // hexadecimal digits in a request
+constexpr size_t TEXT_MAX = 4300;  // hexadecimal digits in a request: a part of an update is the longest (web_update.h)
 
 struct Conversation {
   uint32_t id = 0;  // 0 = free

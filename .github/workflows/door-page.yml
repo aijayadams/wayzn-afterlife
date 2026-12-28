@@ -1,4 +1,5 @@
 # Puts the door page (tools/door-app) on the website: https://aijayadams.github.io/wayzn-afterlife/door/
+# and the latest release's update files on the branch latest-firmware, where that page gets them from.
 # release.yml runs it after every release, so that the page can do what the firmware can. For the page alone:
 #   gh workflow run door-page.yml
 name: Door page
@@ -30,7 +31,20 @@ jobs:
         with:
           ref: gh-pages
           path: site
-      - name: Copy it to gh-pages
+      - name: The latest release's files, on a branch with nothing else and no past
+        # A web page may not load them from the release itself.
+        run: |
+          version=$(gh release view --json tagName --jq .tagName)
+          gh release download "$version" --dir release --pattern '*-update.bin' --pattern SHA256SUMS.txt
+          (cd release && sha256sum --check --ignore-missing SHA256SUMS.txt)
+          python3 tools/latest_firmware.py "$version" release latest
+          cd latest
+          echo "The latest release's update files, for the [door page](https://$GITHUB_REPOSITORY_OWNER.github.io/${GITHUB_REPOSITORY#*/}/door/). Made by door-page.yml." > README.md
+          git init -q -b latest-firmware
+          git add .
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "$version"
+          git push -f "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" latest-firmware
+      - name: Copy the page to gh-pages
         run: |
           cp tools/door-app/index.html site/door/index.html
           cd site

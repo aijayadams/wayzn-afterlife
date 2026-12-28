@@ -42,8 +42,12 @@ esptool --port <port> write-flash 0x0 wayzn-esp32-addon-<version>-factory.bin
 The Add-on connects by USB, before it is wired to the door. The Board swap connects through a
 [serial adapter on J1](../docs/CONTROL-BOARD.md#first-flash). **A `factory` file erases a door's settings and key.**
 
-**A door that is already set up:** send it the `update` file over Wi-Fi, encrypted, with the door still. It keeps its settings and
-key. From a copy of this repo:
+**A door that is already set up:** the [door page](https://aijayadams.github.io/wayzn-afterlife/door/) shows its version, and has
+**Update firmware** when a newer release is out. It takes about 2 minutes, and the door keeps its settings and key. That needs
+firmware newer than 2026.12.26 on the door.
+
+From a computer it works with any firmware since 2026.12.23.1: send it the `update` file over Wi-Fi, encrypted, with the door still. From
+a copy of this repo:
 
 ```
 pip install noiseprotocol
@@ -79,4 +83,5 @@ gh workflow run release.yml -f version=2026.12.21 -f notes="What changed"
 or on GitHub: **Actions → Release → Run workflow**. The version is the date, with `.1` added for a second release that day. It
 tests and builds everything again with the version in it, then tags `main` and publishes the files
 ([release.yml](../.github/workflows/release.yml)). If anything fails, nothing is tagged or published. Last, it puts the
-[door page](../tools/door-app/) on the website; `gh workflow run door-page.yml` does only that.
+[door page](../tools/door-app/) on the website, and the update files where that page gets them; `gh workflow run door-page.yml`
+does only that.

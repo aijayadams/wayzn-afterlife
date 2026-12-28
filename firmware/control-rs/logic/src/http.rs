@@ -37,6 +37,30 @@ pub fn inner(text: &str) -> Option<(Request<'_>, &str)> {
     Some((Request { method, path, key: None }, body))
 }
 
+/// `{"size":1300000,"md5":"..."}`: the firmware that is to come.
+pub fn update(body: &str) -> Option<(usize, String)> {
+    let body: String = body.chars().filter(|c| *c != ' ').collect();
+    let size = body.split_once("\"size\":")?.1;
+    let size = &size[..size.find(|c: char| !c.is_ascii_digit()).unwrap_or(size.len())];
+    let md5 = body.split_once("\"md5\":\"")?.1.split_once('"')?.0;
+    let good = md5.len() == 32 && md5.bytes().all(|b| b.is_ascii_hexdigit());
+    let size = size.parse().ok().filter(|n| *n > 0)?;
+    good.then(|| (size, md5.to_ascii_lowercase()))
+}
+
+/// Whether a program that begins like this is for the ESP32-C5.
+pub fn for_this_chip(program: &[u8]) -> bool {
+    program.len() >= 16 && program[0] == 0xE9 && program[12..14] == [23, 0]
+}
+
+/// A part of it: where it begins, a line break, and the bytes.
+pub fn update_part(sent: &[u8]) -> Option<(usize, &[u8])> {
+    let sent = sent.strip_prefix(b"POST /api/update/part\n")?;
+    let line = sent.iter().position(|b| *b == b'\n')?;
+    let at = core::str::from_utf8(&sent[..line]).ok()?.parse().ok()?;
+    Some((at, &sent[line + 1..])).filter(|(_, bytes)| !bytes.is_empty())
+}
+
 /// For inside a JSON string.
 pub fn escaped(s: &str) -> String {
     let mut o = String::new();
@@ -117,6 +141,36 @@ mod tests {
         assert_eq!(inner("GET /api/status"), Some((request("GET", "/api/status"), "")));
         assert_eq!(inner("POST /api/auto\n{\n}"), Some((request("POST", "/api/auto"), "{\n}")));
         assert_eq!((inner(""), inner("GET\n/ x")), (None, None));
+    }
+
+    #[test]
+    fn new_firmware() {
+        let md5 = "0123456789abcdef0123456789ABCDEF";
+        let body = |size: &str, md5: &str| update(&format!("{{\"size\": {size}, \"md5\": \"{md5}\"}}"));
+        assert_eq!(body("1300000", md5), Some((1_300_000, md5.to_ascii_lowercase())));
+        for (size, sum) in [("0", md5), ("-1", md5), ("\"5\"", md5), ("5", &md5[1..]), ("5", &md5.replace('0', "g"))] {
+            assert_eq!(body(size, sum), None, "{size} {sum}");
+        }
+        assert_eq!((update(""), update("{\"md5\":\"")), (None, None));
+
+        // Any bytes, line breaks and zeros too.
+        assert_eq!(update_part(b"POST /api/update/part\n4096\n\0\n\xff"), Some((4096, &b"\0\n\xff"[..])));
+        for bad in [
+            &b"POST /api/update/part\n0\n"[..],
+            b"POST /api/update/part\n-1\nx",
+            b"POST /api/update/part\nx",
+            b"POST /api/update\n0\nx",
+        ] {
+            assert_eq!(update_part(bad), None, "{bad:?}");
+        }
+
+        let program = |magic, chip| [magic, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, chip, 0, 0, 0];
+        assert!(for_this_chip(&program(0xE9, 23)));
+        assert!(
+            !for_this_chip(&program(0xE9, 0))
+                && !for_this_chip(&program(0, 23))
+                && !for_this_chip(&program(0xE9, 23)[..15])
+        );
     }
 
     /// Each of docs/API.md's requests, and that none works without the key.
