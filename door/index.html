@@ -274,6 +274,15 @@
       </details>
     </div>
 
+    <div class="card" id="fwCard">
+      <div class="row">
+        <span class="what">Firmware <b id="fwVersion"></b><span class="hint" id="fwHint"></span></span>
+        <button class="primary" id="btnUpdate" hidden>Update firmware</button>
+      </div>
+      <progress id="fwBar" max="100" value="0" style="width:100%" hidden></progress>
+      <p class="small" id="fwMsg" role="status" hidden></p>
+    </div>
+
     <div class="card" id="matterCard" hidden>
       <details id="dMatter">
         <summary>Matter pairing</summary>
@@ -323,9 +332,10 @@ function baseUrl(host) {
   return /^https?:\/\//.test(host) ? host : "http://" + host;
 }
 
+let patience = 5000;     // ms for an answer; checking a whole update takes the door longer
 async function rawFetch(path, method, body, key, opts) {
   const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), 5000);
+  const t = setTimeout(() => ctl.abort(), patience);
   try {
     const init = Object.assign({ method, signal: ctl.signal, cache: "no-store", headers: {} }, opts || {});
     if (key) init.headers.Authorization = "Bearer " + key;
@@ -364,8 +374,12 @@ class Talk {
   }
   // null = the door doesn't know this conversation any more.
   async ask(path, method, body) {
-    const text = method + " " + path + (body === undefined ? "" : "\n" + JSON.stringify(body));
-    const r = await plain("/noise/talk", "POST", this.id + hex(this.run("seal", new TextEncoder().encode(text))));
+    // Bytes go as they are, anything else as JSON.
+    const raw = body instanceof Uint8Array ? body : new Uint8Array(0);
+    const text = new TextEncoder().encode(method + " " + path + (body === undefined ? "" : "\n") + (body === undefined || body === raw ? "" : JSON.stringify(body)));
+    const said = new Uint8Array(text.length + raw.length);
+    said.set(text); said.set(raw, text.length);
+    const r = await plain("/noise/talk", "POST", this.id + hex(this.run("seal", said)));
     if (r.status === 410) return null;
     if (r.status !== 200) throw new Error("status " + r.status);
     const got = new TextDecoder().decode(this.run("open", unhex(r.text))), end = got.indexOf("\n");
@@ -433,7 +447,7 @@ async function call(path, method = "GET", body) {
 
 // ------------------------------------------------------------------ a simulated door (?demo)
 const sim = {
-  s: { pos: 0, target: 0, moving: 0, known: true, fault: null, hold: false, auto: true, presence: false,
+  s: { version: "2026.12.26", pos: 0, target: 0, moving: 0, known: true, fault: null, hold: false, auto: true, presence: false,
        cal: 0, t0: Date.now(),
        settings: { auto_open: true, auto_close: true, obstruction_detection: true, hold_s: 15, open_inches: 8.0,
                    presence_threshold: 1.0, occupied_threshold: 0.6, expected_travel_inches: 17.72,
@@ -451,7 +465,7 @@ const sim = {
     const s = this.s;
     const state = s.cal || !s.known ? "unknown" : s.moving > 0 ? "opening" : s.moving < 0 ? "closing"
                 : s.pos > 0.3 ? "open" : "closed";
-    return { state, detail: s.cal ? "calibrating" : state, position: s.known ? "known" : "unknown",
+    return { build: "esp32-addon", version: s.version, state, detail: s.cal ? "calibrating" : state, position: s.known ? "known" : "unknown",
              p: Math.round(-73 - s.pos * 767), fault: s.fault, presence: s.presence, occupied: s.presence,
              auto: s.settings.auto_open, hold: s.hold, close_pending: false, grideye_ok: true, status_age_ms: 400,
              uptime_s: Math.round((Date.now() - s.t0) / 1000), motor_current_a: s.moving ? 0.52 : 0.03,
@@ -509,7 +523,7 @@ function load() {
 }
 function start() {
   clearInterval(timer);
-  fails = 0; last = null; dirty = {}; extraFetchOpts = null; forget();
+  fails = 0; last = null; dirty = {}; extraFetchOpts = null; installed = null; latest = null; askLatest.at = 0; forget();
   $("connName").textContent = cfg.demo ? "simulated door" : cfg.host;
   $("lock").textContent = "";
   $("demoNote").hidden = !cfg.demo;
@@ -559,7 +573,7 @@ function trouble(kind) {
 
 // ------------------------------------------------------------------ status -> page
 async function poll() {
-  if (poll.busy) return;
+  if (poll.busy || updating) return;
   poll.busy = true;
   try {
     const r = await call("/api/status");
@@ -617,6 +631,7 @@ function render(s) {
   }
 
   renderCells(s);
+  renderFirmware(s);
 
   const up = s.uptime_s, upTxt = up === undefined ? "–" : up < 3600 ? Math.round(up / 60) + " min"
     : up < 172800 ? (up / 3600).toFixed(1) + " h" : Math.round(up / 86400) + " days";
@@ -709,6 +724,130 @@ $("btnView").onclick = async () => {
   }
 };
 $("btnMute").onclick = () => { const c = asking; asking = null; $("cellAsk").hidden = true; if (c !== null) muteCell(c, true); };
+
+// ------------------------------------------------------------------ firmware
+// A page may not load files from a GitHub release, so each release also puts them on a branch (door-page.yml).
+const LATEST = "https://raw.githubusercontent.com/aijayadams/wayzn-afterlife/latest-firmware/";
+const HOWTO = "https://github.com/aijayadams/wayzn-afterlife/blob/main/firmware/README.md#ready-made-firmware";
+const BUILDS = { "esp32-addon": "ESP32 Add-on", "board-swap-c5": "Board swap", "board-swap-c5-rust": "Board swap, in Rust" };
+let latest = null;       // {version, files: {build: {name, size, md5}}}; false = couldn't ask
+let updating = false, installed = null;  // installed: what was last sent, and the version before it
+async function askLatest() {
+  askLatest.at = Date.now();
+  if (cfg.demo) latest = { version: "2099.1.1", files: { "esp32-addon": { name: "demo", size: 1300000, md5: "" } } };
+  else try {
+    const r = await fetch(LATEST + "latest.json", { cache: "no-cache" });
+    latest = r.ok ? await r.json() : false;
+  } catch (e) { latest = false; }
+  if (last) renderFirmware(last);
+}
+// Is release a newer than b? 2026.12.21, or 2026.12.21.1 for the second one that day.
+function newer(a, b) {
+  const x = a.split(/[.-]/).map(Number), y = b.split(/[.-]/).map(Number);
+  for (let i = 0; i < 4; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+}
+const isRelease = v => /^\d{4}\.\d+\.\d+(\.\d+)?$/.test(v || "");
+function fwSay(text, link) {
+  const m = $("fwMsg"); m.hidden = !text; m.textContent = text || "";
+  if (link) { const a = document.createElement("a"); a.href = link; a.textContent = "How to do that"; m.append(" ", a); }
+}
+function renderFirmware(s) {
+  if (updating) return;
+  if (latest === null || Date.now() - askLatest.at > 6 * 3600e3) { if (!askLatest.at || Date.now() - askLatest.at > 60e3) askLatest(); }
+  const v = s.version, file = latest && latest.files[s.build];
+  $("fwVersion").textContent = v || (v === "" ? "built from source" : "of unknown version");
+  const board = BUILDS[s.build] || (s.device === "control-board" ? "Board swap" : "ESP32 Add-on");
+  const can = latest && (!isRelease(v) || newer(latest.version, v));
+  $("fwHint").textContent = board + (latest === null ? "" : !latest ? ". Couldn't look for a newer release"
+    : !can ? ". This is the latest release" : isRelease(v) ? `. ${latest.version} is out` : `. The latest release is ${latest.version}`);
+  $("btnUpdate").hidden = !can || !file || !(secure || cfg.demo);
+  if (!$("btnUpdate").dataset.armed) $("btnUpdate").textContent = isRelease(v) ? "Update firmware" : `Install ${latest && latest.version}`;
+  if (installed) return;  // what came of the last one stays
+  if (can && !s.build) fwSay("This door's firmware can't be updated from this page yet: update it once from a computer.", HOWTO);
+  else fwSay("");
+}
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function sendFirmware(file, image, progress) {
+  const ask = (at, part) => {
+    if (part === undefined) return call("/api/update", "POST", { size: image.length, md5: file.md5 });
+    const head = new TextEncoder().encode(at + "\n"), body = new Uint8Array(head.length + part.length);
+    body.set(head); body.set(part, head.length);
+    return call("/api/update/part", "POST", body);
+  };
+  // Tries again for a while: a request can get lost, and the door says where to go on.
+  const heard = async (at, part) => {
+    for (let i = 0; ; i++) {
+      try { return await ask(at, part); } catch (e) { if (i === 4) throw e; await wait(1000); }
+    }
+  };
+  let r = await heard();
+  if (r.status !== 200) throw new Error((r.json && r.json.reason) || "the door doesn't take it");
+  let at = r.json.at;
+  const size = Math.min(r.json.part, 2048);
+  while (at < image.length) {
+    const end = Math.min(at + size, image.length);
+    try { r = await heard(at, image.subarray(at, end)); }
+    catch (e) { if (end === image.length) return; throw e; }  // the last answer can get lost in the restart
+    if (r.json && typeof r.json.at === "number") at = r.json.at;
+    else if (end === image.length && r.status === 409 && /no update/.test(r.json && r.json.reason)) return;  // it has it all
+    else throw new Error((r.json && r.json.reason) || "error " + r.status);
+    progress(at / image.length);
+  }
+}
+$("btnUpdate").onclick = async () => {
+  const s = last, b = $("btnUpdate"), file = latest && latest.files[s && s.build];
+  if (!file || updating) return;
+  if (!b.dataset.armed) {
+    b.dataset.armed = "1"; b.textContent = "Press again to update";
+    fwSay("Takes about 2 minutes. Keep this page open and the door powered. " + (s.device === "control-board"
+      ? "The door doesn't move meanwhile, not even for a dog." : "The door may not react for a few seconds at the end.")
+      + " Your settings and the key stay.");
+    installed = {};
+    setTimeout(() => { if (b.dataset.armed) { delete b.dataset.armed; installed = null; if (last) renderFirmware(last); } }, 8000);
+    return;
+  }
+  delete b.dataset.armed;
+  const to = latest.version, before = s.version, bar = $("fwBar");
+  updating = true; installed = null; b.hidden = true; bar.hidden = false; bar.value = 0;
+  const leaving = e => e.preventDefault();
+  addEventListener("beforeunload", leaving);
+  let sent = false;
+  try {
+    if (["opening", "closing"].includes(s.state) || s.detail === "calibrating") throw new Error("the door is moving: wait until it is still");
+    fwSay(`Getting ${to}…`);
+    if (cfg.demo) for (let i = 0; i <= 100; i += 4) { await wait(120); bar.value = i; fwSay(`Sending ${to} to the door: ${i} %`); }
+    else {
+      const r = await fetch(LATEST + file.name, { cache: "no-cache" });
+      if (!r.ok) throw new Error("the file isn't there (a release may just be coming out: try again in 10 minutes)");
+      const image = new Uint8Array(await r.arrayBuffer());
+      if (image.length !== file.size) throw new Error("the file didn't arrive whole");
+      patience = 15000;
+      await sendFirmware(file, image, done => { bar.value = done * 100; fwSay(`Sending ${to} to the door: ${Math.floor(done * 100)} %`); });
+    }
+    sent = true; bar.removeAttribute("value");
+    fwSay("Sent. The door restarts…");
+    let now = null;
+    if (cfg.demo) { await wait(2000); sim.s.version = to; now = sim.status(); }
+    patience = 5000;
+    for (let i = 0; i < 40 && !(now && now.version === to); i++) {
+      await wait(i ? 2000 : 6000);
+      try { const r = await call("/api/status"); if (r.status === 200) now = r.json; } catch (e) { /* still restarting */ }
+    }
+    if (!now) throw new Error("the door hasn't come back yet. Is it still powered?");
+    if (now.version !== to) throw new Error(`the door runs ${now.version || "its old firmware"} again: the new one didn't start properly, so it went back`);
+    installed = { to };
+    fwSay(`Updated from ${before || "a build from source"} to ${to}.`);
+  } catch (e) {
+    installed = {};
+    fwSay((sent ? "" : "Not updated: ") + (/abort|fetch|network/i.test(e.name + e.message) ? "the connection was lost" : e.message)
+      + (sent ? "" : ". The door keeps the firmware it has."));
+  } finally {
+    patience = 5000; updating = false; bar.hidden = true; bar.value = 0;
+    removeEventListener("beforeunload", leaving);
+    poll();
+  }
+};
 
 // ------------------------------------------------------------------ actions
 async function act(path, body, okMsg) {
@@ -938,6 +1077,7 @@ $("btnCopyKey").onclick = async () => {
   catch (e) { toast("Couldn't copy: select the key and copy it by hand."); }
 };
 $("btnShowKey").onclick = () => {
+  if (updating) { toast("Wait until the update is over."); return; }
   if (!cfg || cfg.demo || !cfg.token) { toast("No key: this is the simulated door."); return; }
   clearInterval(timer);
   $("claimedTitle").textContent = "This door's key";
@@ -979,7 +1119,7 @@ $("btnNewKey").onclick = async () => {
 };
 $("btnClaimedDone").onclick = () => { $("newKey").textContent = ""; start(); };
 $("btnDemo").onclick = () => { cfg = { demo: true }; start(); };
-$("btnChange").onclick = setup;
+$("btnChange").onclick = () => { if (updating) toast("Wait until the update is over."); else setup(); };
 $("btnRetry").onclick = () => { if (cfg) start(); else setup(); };
 $("inToken").onkeydown = e => { if (e.key === "Enter") $("btnConnect").click(); };
 
