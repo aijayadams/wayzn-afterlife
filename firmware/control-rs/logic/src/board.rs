@@ -59,10 +59,15 @@ pub struct Kept {
     pub fault: Option<Fault>,
 }
 
-/// The door's own signals on the light. `None` = whatever the network has to say.
+/// The door's own signals on the light. `None` = whatever the network has to say; `AutoOff` and `DogNotLetOut` only show
+/// where that would be "all is well".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Light {
     None,
+    /// It doesn't open for dogs.
+    AutoOff,
+    /// Nor for the one that wants out now.
+    DogNotLetOut,
     Waiting,
     Fault,
     Stowed,

@@ -1051,6 +1051,7 @@ impl<B: Board> Control<B> {
             present: self.board.view().present,
         };
         let act = self.door.next(&state);
+        let ignored = !self.door.auto_open;
         let light = if self.door.fault.is_some() {
             Light::Fault
         } else if act.is_some() {
@@ -1061,6 +1062,10 @@ impl<B: Board> Control<B> {
             Light::PressButton
         } else if self.door.waiting_to_close() {
             Light::Waiting
+        } else if ignored && state.present {
+            Light::DogNotLetOut
+        } else if ignored {
+            Light::AutoOff
         } else {
             Light::None
         };

@@ -197,6 +197,10 @@ motor normally works), so it doesn't need calibrating again. A reset is refused 
 | | Blinks yellow | On your Wi-Fi but not claimed yet |
 | | Blinks blue | Waiting to be set up, or connecting to your Wi-Fi |
 | | Red | No Wi-Fi for a minute (it keeps trying) |
+| | Green | All is well |
+| | Steady blue | All is well, but opening for dogs is off |
+
+The light shows more than this: see [all its colours](../firmware/control-rs/README.md#the-light).
 
 Holds between 3 and 5 seconds do nothing. The ESP32 Add-on has no setup light.
 

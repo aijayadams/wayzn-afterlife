@@ -50,6 +50,35 @@ fn a_dog_goes_out() {
 }
 
 #[test]
+fn the_light_says_that_auto_open_is_off() {
+    let mut d = door(CLOSED, true);
+    for_s(&mut d, 1);
+    assert_eq!(d.board.light, Light::None);
+    assert!(ask(&mut d, Command::Auto(false)).ok);
+    for_s(&mut d, 1);
+    assert_eq!(d.board.light, Light::AutoOff);
+    d.board.dog = true;
+    until(&mut d, 15, "a dog", |d| d.board.light == Light::DogNotLetOut);
+    for_s(&mut d, 20);
+    assert_eq!((d.board.light, d.board.x), (Light::DogNotLetOut, CLOSED), "it doesn't open");
+    d.board.dog = false;
+    until(&mut d, 30, "the dog is gone", |d| d.board.light == Light::AutoOff);
+    // Anything else it has to say goes first.
+    d.board.pressed = true;
+    for_s(&mut d, 6);
+    assert_eq!(d.board.light, Light::HeldToClaim);
+    d.board.pressed = false;
+    for_s(&mut d, 1);
+    // Turned on with a dog there: out it goes.
+    d.board.dog = true;
+    until(&mut d, 15, "a dog", |d| d.board.light == Light::DogNotLetOut);
+    assert!(ask(&mut d, Command::Auto(true)).ok);
+    until(&mut d, 20, "open", |d| d.is_open());
+    for_s(&mut d, 1);
+    assert_eq!(d.board.light, Light::None);
+}
+
+#[test]
 fn a_dog_stops_a_close() {
     let mut d = door(40.0, true);
     assert!(ask(&mut d, Command::Close).ok);

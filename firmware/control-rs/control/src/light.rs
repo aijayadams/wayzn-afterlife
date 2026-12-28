@@ -25,7 +25,8 @@ type Rgb = [u8; 3];
 /// ms: how long it has been running, for the blinking.
 fn colour(ms: u64) -> Rgb {
     let blink = |colour: Rgb, every: u64| if (ms / every).is_multiple_of(2) { colour } else { [0; 3] };
-    match shared(|s| s.light) {
+    let door = shared(|s| s.light);
+    match door {
         Light::Waiting => return blink([48, 24, 0], 400),
         Light::Fault => return blink([48, 0, 0], 400),
         Light::Stowed => return [16; 3],
@@ -33,12 +34,19 @@ fn colour(ms: u64) -> Rgb {
         Light::PressButton => return blink([24; 3], 400),
         Light::HeldToClaim => return [0, 10, 10],
         Light::HeldToReset => return [16, 0, 0],
-        Light::None => {}
+        Light::None | Light::AutoOff | Light::DogNotLetOut => {}
     }
     if net::UPDATING.load(Relaxed) {
         [16, 0, 16]
     } else if net::UP.load(Relaxed) {
-        if net::CLAIMED.load(Relaxed) { [0, 6, 0] } else { blink([12, 8, 0], 500) }
+        match door {
+            _ if !net::CLAIMED.load(Relaxed) => blink([12, 8, 0], 500),
+            // Blinking blue alone is the Wi-Fi's.
+            Light::DogNotLetOut if (ms / 400).is_multiple_of(2) => [16; 3],
+            Light::DogNotLetOut => [0, 0, 24],
+            Light::AutoOff => [0, 0, 8],
+            _ => [0, 6, 0],
+        }
     } else if !net::SETUP.load(Relaxed) && Instant::now().as_secs() as u32 - net::SINCE_S.load(Relaxed) > 60 {
         [16, 0, 0]
     } else {

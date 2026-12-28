@@ -74,7 +74,10 @@ The light shows through the case. The first row that applies wins.
 | Steady purple | New firmware is being installed | Leave it powered |
 | Blinking blue | Connecting to Wi-Fi, or waiting to be set up on its own `wayzn-door-…` network. The button and the doorway sensor work without it | |
 | Steady red, dim | No Wi-Fi for over a minute. The button and the doorway sensor still work | Check the network |
-| Steady green, dim | All is well | |
+| Blinking yellow, dim | On the network, but nobody has claimed the door yet | Follow the [setup guide](../../docs/PAIRING.md) |
+| Flashing blue and white | There is a dog, but auto-open is off, so the door stays as it is | Open it yourself, or turn auto-open on |
+| Steady blue, dim | All is well; auto-open is off | |
+| Steady green, dim | All is well; auto-open is on | |
 
 ## Swinging the arm up
 
