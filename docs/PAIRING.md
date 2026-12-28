@@ -121,6 +121,10 @@ Wayzn integration in Home Assistant isn't affected.
 
 Remove the old "Matter Accessory" from the app as well.
 
+**Pairing starts, then fails at the end?** The last step goes over your home network. Restart your Thread border router
+(an Apple TV or HomePod, for Apple Home), wait until your app shows it connected, and try again. If it still fails, try with
+your phone on another of your Wi-Fi networks, if you have one.
+
 <br clear="right">
 
 ## Finding your key later

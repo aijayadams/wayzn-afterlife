@@ -34,12 +34,16 @@ pub enum Said {
     Pairing(Option<Pairing>),
 }
 
+/// Leaves the Thread network, and tells it so. While the chip is on it a phone also tries to pair over the network, and that
+/// keeps Bluetooth out: the chip takes one at a time. It restarts from the second one, and keeps its code.
+pub const LEAVE_THREAD: [&str; 2] = ["matter esp ot_cli srp client host remove 1", "matter esp ot_cli factoryreset"];
+
 /// What to do next to forget every pairing.
 #[derive(Debug, PartialEq)]
 pub enum Next {
     Ask(String),
-    /// None is left. A restart ends what was still going on with them; with none it also takes Bluetooth again.
-    Restart,
+    /// None is left. It leaves the Thread network too, and starts again like a new one.
+    StartOver,
     GiveUp,
 }
 
@@ -81,7 +85,7 @@ impl Forget {
         }
         let (_, pairing) = line.split_once("door: pairing ")?;
         match word(pairing, "fabrics=").parse() {
-            Ok(0) => Some(Next::Restart),
+            Ok(0) => Some(Next::StartOver),
             Ok(1..=u32::MAX) => {
                 let index = self.first?;
                 Some(self.ask(now_ms, format!("{LIST_PAIRINGS} remove {index}")))
@@ -266,7 +270,11 @@ mod tests {
     fn forgets_every_pairing() {
         for paired in [vec![], vec![1], vec![4, 5], vec![2, 7, 19, 200, 254]] {
             for (lose, chance) in [0, 5, 20, 40].into_iter().flat_map(|lose| (0..50).map(move |c| (lose, c))) {
-                assert_eq!(forget(paired.clone(), lose, chance), (vec![], Next::Restart), "{paired:?}, {lose} % lost");
+                assert_eq!(
+                    forget(paired.clone(), lose, chance),
+                    (vec![], Next::StartOver),
+                    "{paired:?}, {lose} % lost"
+                );
             }
         }
         // It says nothing at all: not for ever.

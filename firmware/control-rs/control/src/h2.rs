@@ -6,7 +6,7 @@
 
 use alloc::{format, vec};
 
-use door_logic::matter::{ASK_PAIRING, Forget, Lines, Next, OPEN_PAIRING, Said, understand};
+use door_logic::matter::{ASK_PAIRING, Forget, LEAVE_THREAD, Lines, Next, OPEN_PAIRING, Said, understand};
 use embassy_futures::select::{Either4, select, select4};
 use embassy_net::{Stack, tcp::TcpSocket};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, pipe::Pipe};
@@ -244,10 +244,16 @@ pub async fn h2(
         match next {
             None => {}
             Some(Next::Ask(line)) => send(&mut to, &line).await,
-            Some(Next::Restart) => {
+            Some(Next::StartOver) => {
                 log("matter: every pairing is forgotten".into());
-                (forget, open_next) = (None, true);
+                for line in LEAVE_THREAD {
+                    send(&mut to, line).await;
+                    Timer::after_millis(1500).await;
+                }
+                // Also if that got lost. What it said until now is about the start before this one.
                 start.again(false).await;
+                HEARD.clear();
+                (lines, forget, open_next) = (Lines::default(), None, true);
             }
             Some(Next::GiveUp) => {
                 log("matter: the pairings are NOT all forgotten: the Thread radio doesn't answer".into());
