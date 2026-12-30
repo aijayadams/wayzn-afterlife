@@ -90,8 +90,8 @@ shows **Set up this door**, with two buttons. If you claimed the door with Home 
 **The motor is strong enough to hurt.** Keep hands, people and pets clear while it moves. **Stop** on the page, or the door's
 button, stops it.
 
-1. **Swing the arm up, off the panel,** until it points straight up, and press **Measure the arm**, twice. The arm slides out
-   and back, for about a minute.
+1. **Swing the arm up, off the panel,** until it points straight up, and press **Measure the arm**, twice. The arm slides all
+   the way out and back in, in under 2 minutes.
 
    <img src="images/setup/arm-up.svg" width="150" alt="The arm turned up about its motor end, pointing straight up">
 

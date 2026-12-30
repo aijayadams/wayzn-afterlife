@@ -331,6 +331,7 @@ fn a_new_door() {
     for_s(&mut d, 1);
     println!("the arm took {} s", (d.board.us - t) / 1_000_000);
     assert_eq!(said(&d), (false, true, None, None));
+    assert!(d.board.x < 60.0, "the arm is back in, to fit onto the panel: {}", d.board.x);
     let travel = d.board.saved_travel.unwrap();
     assert!((travel - TRAVEL).abs() < 20, "{travel}");
     assert!(!d.ready());

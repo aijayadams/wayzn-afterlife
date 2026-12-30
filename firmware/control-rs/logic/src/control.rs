@@ -548,7 +548,10 @@ impl<B: Board> Control<B> {
             self.board.save_closed(None);
         }
         self.board.save_travel(travel);
-        true
+        // All the way out it doesn't fit back onto the panel.
+        let x = self.pos().unwrap_or(0);
+        let r = self.leg(LegPlan::new("back in", Dir::Open, x - END_NEAR, 400.0)).await;
+        !r.stopped && r.end == Leg::Arrived
     }
 
     async fn go_open(&mut self) -> Ended {
