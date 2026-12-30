@@ -183,7 +183,7 @@
         </div>
         <div class="row">
           <svg viewBox="0 0 92 76" class="armpic" role="img" aria-label="The arm lies level, on the panel"><rect x="8" y="34" width="80" height="38" rx="3" fill="#e8eef6" stroke="#8a97a8" stroke-width="2"/><line x1="48" y1="34" x2="48" y2="72" stroke="#8a97a8" stroke-width="2"/><rect x="11" y="40" width="70" height="10" rx="4" fill="#2c5282"/><circle cx="16" cy="45" r="4" fill="#f4c542"/></svg>
-          <span class="what">2. Learn the door<span class="hint">Swing the arm back <b>down, onto the panel</b>, and clear the doorway. The door closes and opens a few times, about 3 minutes</span><span class="check" id="chkDoor"></span></span>
+          <span class="what">2. Learn the door<span class="hint">Swing the arm back <b>down, onto the panel</b>, and clear the doorway. The door closes and opens a few times, about 3 minutes. The heat sensor doesn't watch for dogs yet: <b>you do</b></span><span class="check" id="chkDoor"></span></span>
           <button id="btnNewDoor" data-confirm="Clear? Press again">Learn the door</button>
         </div>
         <div class="row" id="newCancelRow" hidden>
@@ -713,12 +713,11 @@ function renderNew(s) {
   $("newSteps").hidden = done; $("newDone").hidden = !done;
   // `arm` is null if the tilt sensor doesn't answer: then it is up to the owner.
   const check = (el, ok, text) => { el.className = ok && s.arm ? "check ok" : "check"; el.textContent = now ? "" : (ok && s.arm ? "✓ " : "") + text; return ok; };
-  const armOk = check($("chkArm"), s.arm !== "down" && (s.arm === "up" || !s.occupied),
-    s.arm === "up" ? "The arm is up" : s.arm === "down" ? "The arm is still down on the panel" : s.occupied ? "The doorway isn't clear" : "Is the arm up? The door can't tell");
-  const doorOk = check($("chkDoor"), s.arm_measured && s.arm !== "up" && !s.occupied,
-    !s.arm_measured ? "After step 1" : s.arm === "up" ? "The arm is still up" : !s.grideye_ok ? "The doorway sensor isn't working"
-    : s.occupied ? (s.uptime_s < 95 ? "The doorway sensor is warming up: 90 seconds" : "The arm is down. Waiting for a clear doorway")
-    : s.arm ? "The arm is down and the doorway is clear" : "The doorway is clear. Is the arm down? The door can't tell");
+  const armOk = check($("chkArm"), s.arm !== "down",
+    s.arm === "up" ? "The arm is up" : s.arm === "down" ? "The arm is still down on the panel" : "Is the arm up? The door can't tell");
+  const doorOk = check($("chkDoor"), s.arm_measured && s.arm !== "up",
+    !s.arm_measured ? "After step 1" : s.arm === "up" ? "The arm is still up"
+    : s.arm ? "The arm is down. Is the doorway clear?" : "Is the arm down, and the doorway clear? The door can't tell");
   $("btnNewArm").disabled = !!now || !armOk; $("btnNewDoor").disabled = !!now || !doorOk;
   $("btnNewArm").className = armDone ? "" : "primary"; $("btnNewDoor").className = armDone ? "primary" : "";
   const m = $("newMsg"), failed = !now && s.setup_failed;

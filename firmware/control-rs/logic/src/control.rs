@@ -27,8 +27,13 @@ const FRAME_NEAR: i32 = 450;
 const FRAME_EXTRA_MA: i32 = 70;
 /// Closing with no learned normal to compare with.
 const UNLEARNED_CLOSE_MA: i32 = 700;
-/// Finding the closed door, on the way there.
-const GENTLE_MA: i32 = 480;
+/// Learning a door, nobody knows yet what it needs: all there is, just under the driver's own cap of 1.10 A.
+const LEARN_MA: i32 = 1050;
+/// Any move may draw this, and on a heavier door so much over the most it was found to need.
+const LIMIT_MA: i32 = 850;
+const LIMIT_OVER_MA: i32 = 300;
+/// How firmly the panel is pressed home: so much over what this door takes just to slide.
+const PRESS_OVER_MA: i32 = 250;
 /// Retracting the loose arm: hands are near, and it carries nothing.
 const STOW_MA: i32 = 450;
 const SUPPLY_MIN_MV: u32 = 9000;
@@ -43,25 +48,13 @@ pub struct Install {
     /// Where the panel meets the frame.
     pub closed: Option<i32>,
     pub learned: Option<Learned>,
-    /// How firmly the panel is pressed home, mA.
-    pub press_ma: i32,
-    /// The most any move may draw, mA.
-    pub limit_ma: i32,
     /// A rise above the move's own baseline that means something is in the way, mA: opening, closing.
     pub margin_ma: [i32; 2],
 }
 
 impl Default for Install {
     fn default() -> Self {
-        Self {
-            on: false,
-            travel: None,
-            closed: None,
-            learned: None,
-            press_ma: 600,
-            limit_ma: 850,
-            margin_ma: [150, 90],
-        }
+        Self { on: false, travel: None, closed: None, learned: None, margin_ma: [150, 90] }
     }
 }
 
@@ -149,6 +142,13 @@ pub struct Control<B: Board> {
 
 macro_rules! log {
     ($self:ident, $($arg:tt)*) => { $self.board.log(format_args!($($arg)*)) };
+}
+
+/// From what a slow close took in each stretch: the average over the second half, before the door meets the seal.
+fn press_ma(close: &[u16; SLOTS]) -> i32 {
+    let half = &close[SLOTS / 2..SLOTS * 5 / 6];
+    let (sum, n) = half.iter().filter(|ma| **ma > 0).fold((0, 0), |(sum, n), &ma| (sum + ma as i32, n + 1));
+    if n == 0 { LIMIT_MA } else { (sum / n + PRESS_OVER_MA).min(LEARN_MA) }
 }
 
 impl<B: Board> Control<B> {
@@ -263,15 +263,16 @@ impl<B: Board> Control<B> {
 
     async fn leg(&mut self, plan: LegPlan) -> LegResult {
         let LegPlan { name, dir, goal, speed, .. } = plan;
-        let measuring = matches!(self.working, Some(Job::Measure));
-        // Swung up, the sensor looks into the room, and there is no panel to close on anybody.
-        let watch = plan.watch && dir == Dir::Close && !(measuring && self.board.arm_off() == Some(true));
-        let usual = if dir == Dir::Close && !plan.learned {
-            self.install.limit_ma.min(UNLEARNED_CLOSE_MA)
-        } else {
-            self.install.limit_ma
+        // Setting up, the sensor has turned with the arm and doesn't know the doorway. The owner has said that it is clear
+        // and stands by; the force limit and Stop are what counts.
+        let watch = plan.watch && dir == Dir::Close && self.working.is_none();
+        let usual = match self.working {
+            Some(Job::SetUp) => LEARN_MA,
+            Some(Job::Measure) => UNLEARNED_CLOSE_MA,
+            None if dir == Dir::Close && !plan.learned => UNLEARNED_CLOSE_MA,
+            None => self.limit_ma(),
         };
-        let limit = if self.stowing || measuring { STOW_MA } else { plan.limit.unwrap_or(usual) };
+        let limit = if self.stowing { STOW_MA } else { plan.limit.unwrap_or(usual) };
         let mut r = LegResult { end: Leg::Running, stopped: true, moved: 0, how: Ended::Failed };
         self.last_how = Ended::Failed;
         let supply = self.board.supply_mv();
@@ -477,6 +478,16 @@ impl<B: Board> Control<B> {
         Some(Normal { ma, margin_ma: margin as f32 })
     }
 
+    /// The most an everyday move may draw.
+    fn limit_ma(&self) -> i32 {
+        let most = self.install.learned.as_ref().and_then(|l| l.0.iter().flatten().flatten().max());
+        most.map_or(LIMIT_MA, |&ma| (ma as i32 + LIMIT_OVER_MA).clamp(LIMIT_MA, LEARN_MA))
+    }
+
+    fn press_ma(&self) -> i32 {
+        self.install.learned.as_ref().map_or(LIMIT_MA, |l| press_ma(&l.0[0][1]))
+    }
+
     fn add_seen(&mut self, dir: Dir, pos: Option<i32>, ma: f32) {
         if let (Some(x), Some(travel)) = (pos, self.install.travel) {
             let i = (x * SLOTS as i32 / travel).clamp(0, SLOTS as i32 - 1) as usize;
@@ -577,7 +588,7 @@ impl<B: Board> Control<B> {
         }
         let x = self.pos().unwrap_or(0);
         if !r.stopped && r.end == Leg::Arrived && x >= closed - PRESS_FROM - END_NEAR {
-            let limit = Some(self.install.press_ma);
+            let limit = Some(self.press_ma());
             let goal = (closed - x + 80).max(20);
             // Nearly shut: only the current stops it.
             r = self.leg(LegPlan { limit, watch: false, ..LegPlan::new("press home", Dir::Close, goal, 200.0) }).await;
@@ -601,7 +612,7 @@ impl<B: Board> Control<B> {
         }
     }
 
-    /// Finds the closed door: slowly, with a gentle limit, until the panel meets the frame or the arm runs out. Twice,
+    /// Finds the closed door: slowly, until the panel meets the frame or the arm runs out. Twice,
     /// and both must agree and be near the arm's end, or something else was in the way and nothing is saved.
     async fn find_closed(&mut self) -> bool {
         let Some(travel) = self.install.travel else { return false };
@@ -610,15 +621,19 @@ impl<B: Board> Control<B> {
             return false;
         }
         let near = travel * 85 / 100;
+        self.seen = Default::default();
         let x = self.pos().unwrap_or(0);
         if x < near {
-            let plan = LegPlan { limit: Some(GENTLE_MA), ..LegPlan::new("approach", Dir::Close, near - x, 400.0) };
-            let r = self.leg(plan).await;
+            let r = self.leg(LegPlan::new("approach", Dir::Close, near - x, 400.0)).await;
             if r.stopped || r.end != Leg::Arrived {
                 log!(self, "closed: not found, something in the way");
                 return false;
             }
         }
+        // What it took on the way here.
+        let slid = self.seen[1].map(|s| if s.n == 0 { 0 } else { (s.sum / s.n as f32) as u16 });
+        let press = press_ma(&slid);
+        log!(self, "closed: touching it with up to {press} mA");
         let mut at = [0; 2];
         for (i, at) in at.iter_mut().enumerate() {
             if i > 0 {
@@ -629,8 +644,7 @@ impl<B: Board> Control<B> {
                 }
             }
             let goal = travel - self.pos().unwrap_or(0) + 500;
-            let limit = Some(self.install.press_ma);
-            let r = self.leg(LegPlan { limit, ..LegPlan::new("touch", Dir::Close, goal, 200.0) }).await;
+            let r = self.leg(LegPlan { limit: Some(press), ..LegPlan::new("touch", Dir::Close, goal, 200.0) }).await;
             if r.stopped || !matches!(r.end, Leg::End | Leg::Blocked(_)) {
                 log!(self, "closed: not saved");
                 return false;
@@ -858,7 +872,7 @@ impl<B: Board> Control<B> {
                 self.board.save_on(*on);
             }
             Command::Measure | Command::SetUp => {
-                let (view, off) = (self.board.view(), self.board.arm_off());
+                let off = self.board.arm_off();
                 let measure = matches!(command, Command::Measure);
                 if self.install.on {
                     return Err("turn the door off first".into());
@@ -866,12 +880,6 @@ impl<B: Board> Control<B> {
                     return Err("the arm is on the panel: swing it up first".into());
                 } else if !measure && off == Some(true) {
                     return Err("the arm is swung up: put it back on the panel first".into());
-                } else if !view.clear && !(measure && off == Some(true)) {
-                    return Err(match view.state {
-                        State::Occupied => "the doorway isn't clear",
-                        state => state.text(),
-                    }
-                    .into());
                 } else if measure {
                     self.job = Some(Job::Measure);
                 } else if self.install.travel.is_none() {
@@ -1057,6 +1065,7 @@ impl<B: Board> Control<B> {
                     self.tell_panel();
                     self.board.wait_ms(1000).await; // until it hangs still
                     self.board.arm_is_down();
+                    self.board.relearn(); // as the sensor sees the empty doorway from here
                 }
                 ok
             }
@@ -1075,7 +1084,6 @@ impl<B: Board> Control<B> {
     fn why_not(&self, job: Job) -> &'static str {
         match (self.last_how, job) {
             (Ended::User, _) => "it was stopped",
-            (Ended::Doorway { .. }, _) => "the sensor saw something warm in the doorway",
             (Ended::Replaced, Job::Measure) => "the arm came down before it was done",
             (Ended::Replaced, Job::SetUp) => "the arm came off the panel before it was done",
             (_, Job::Measure) => {

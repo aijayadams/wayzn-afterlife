@@ -221,8 +221,9 @@ The Board swap drives the motor itself, so some things differ:
 | `status_age_ms` | Time since the door's control loop last reported (normally under 0.2 s) |
 
 A new Board swap door first has to learn the door it is in. The [door page](#from-a-web-page) does it with two buttons, `arm` and `door`. **Both
-move the door at once.** They answer when it starts (`200`) or won't (`409` with the reason: the doorway isn't clear, the
-sensor is still warming up, or the door is set up already); the fields below say how it goes.
+move the door at once.** They answer when it starts (`200`) or won't (`409` with the reason: the arm is in the
+wrong place, or the door is set up already). The doorway's sensor doesn't count here, because it turns with the arm: whoever
+starts them has to watch the doorway; the fields below say how it goes.
 
 | Request | |
 |---|---|

@@ -105,8 +105,8 @@ button, stops it.
 Moved the board to a different door, or changed something about it? On the door page, open **Maintenance** and press **Teach
 the door again**, twice. Until you finish or press **Cancel**, the door doesn't move, not even for a dog.
 
-Each button works once the door sees that the arm is in the right place. After power-up its doorway sensor also needs 90
-seconds before step 2. If a step fails, the page says why; put it right
+Each button works once the door sees that the arm is in the right place. **The door doesn't watch for dogs during these steps:
+you do.** If a step fails, the page says why; put it right
 and press the button again. Still stuck? The [console](../firmware/control-rs/README.md#console) shows every detail.
 
 ## Done

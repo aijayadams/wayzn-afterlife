@@ -64,6 +64,7 @@ pub struct Sim {
     pub held: Vec<u32>,
     pub arm_kept: u32,
     pub no_tilt: bool,
+    pub relearned: u32,
     pub saved: Vec<Settings>,
     pub saved_closed: Option<i32>,
     pub saved_travel: Option<i32>,
@@ -128,6 +129,7 @@ impl Sim {
             held: Vec::new(),
             arm_kept: 0,
             no_tilt: false,
+            relearned: 0,
             saved: Vec::new(),
             saved_closed: None,
             saved_travel: None,
@@ -286,7 +288,9 @@ impl Board for Sim {
         self.first_close &= !now.closed;
         self.panel = Some(now);
     }
-    fn relearn(&mut self) {}
+    fn relearn(&mut self) {
+        self.relearned += 1;
+    }
     fn levels(&mut self, presence: f32, occupied: f32, muted: u16, view: u8) {
         self.levels = (presence, occupied, muted, view);
     }

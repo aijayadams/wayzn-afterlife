@@ -134,8 +134,6 @@ fn stored() -> (Install, Settings, Option<[f32; 3]>) {
     let install = Install {
         travel: int("travel").filter(|v| *v != 0),
         closed: int("closed").filter(|v| *v != 0),
-        press_ma: int("press_ma").unwrap_or(i.press_ma).clamp(300, 800),
-        limit_ma: int("limit_ma").unwrap_or(i.limit_ma).clamp(300, 900),
         margin_ma: [int("margin_a").unwrap_or(i.margin_ma[0]), int("margin_b").unwrap_or(i.margin_ma[1])],
         on: flag("door_on", false),
         learned: bytes("learned").and_then(|b| Learned::from_bytes(&b)),

@@ -337,8 +337,7 @@ fn a_new_door() {
     assert!(!d.ready());
 
     (d.board.bare, d.board.arm_up) = (false, false);
-    assert_eq!(ask(&mut d, Command::SetUp).reason, "the doorway isn't clear");
-    d.board.heat = false;
+    // The sensor has turned with the arm: what it says now doesn't count, all the way through.
     // Stopped halfway: it says so, stays off, and can be tried again.
     d.board.ask_halfway = Some(Command::Stop);
     assert!(ask(&mut d, Command::SetUp).ok);
@@ -350,7 +349,8 @@ fn a_new_door() {
     assert!(ask(&mut d, Command::SetUp).ok);
     until(&mut d, 400, "on", |d| d.board.arm_kept > 0);
     println!("the door took {} s", (d.board.us - t) / 1_000_000);
-    assert_eq!((d.board.saved_on, d.board.arm_kept), (Some(true), 1));
+    assert_eq!((d.board.saved_on, d.board.arm_kept, d.board.relearned), (Some(true), 1, 1));
+    d.board.heat = false;
     for_s(&mut d, 1);
     assert_eq!(said(&d), (true, true, None, None));
     assert_eq!(*seen.borrow(), [Some("arm"), None, Some("door"), None, Some("door"), None]);
@@ -421,10 +421,30 @@ fn a_new_door_not_measured() {
     assert!(measure(|b| b.block = Some(7000.0), |_| ()));
     assert!(measure(|b| b.bare = false, |_| ()));
     assert!(measure(|_| (), |b| b.pressed = true));
-    assert!(!measure(|b| (b.heat, b.no_tilt) = (true, true), |_| ()));
-    assert!(measure(|b| b.no_tilt = true, |b| b.heat = true), "nobody can tell where the arm is: it minds the doorway");
     assert!(measure(|_| (), |b| b.arm_up = false), "put down meanwhile");
     let stopped = |b: &mut Sim| b.ask_halfway = Some(Command::Stop);
+    // Something solid in the way of the panel: only the motor's current tells, and nothing is saved.
+    let mut d =
+        Control::new(Sim::at(300.0), Install { travel: Some(TRAVEL), ..Install::default() }, Settings::default(), None);
+    (d.board.heat, d.board.block) = (true, Some(7000.0));
+    assert!(ask(&mut d, Command::SetUp).ok);
+    for_s(&mut d, 90);
+    assert_eq!((d.board.saved_closed, d.board.saved_on, d.board.awake), (None, None, false));
+    // A door that needs far more than most is learned all the same.
+    let mut d =
+        Control::new(Sim::at(300.0), Install { travel: Some(TRAVEL), ..Install::default() }, Settings::default(), None);
+    d.board.stiff = 400.0;
+    assert!(ask(&mut d, Command::SetUp).ok);
+    until(&mut d, 400, "learned the stiff door", |d| d.board.arm_kept > 0);
+    (d.board.heat, d.board.push) = (false, 0.0);
+    for _ in 0..3 {
+        assert!(ask(&mut d, Command::Close).ok);
+        until(&mut d, 60, "closed", |d| d.is_closed());
+        assert!(ask(&mut d, Command::Open).ok);
+        until(&mut d, 60, "open", |d| d.is_open());
+    }
+    assert_eq!(d.door.fault, None);
+    assert!((900.0..1100.0).contains(&d.board.push), "pressed home with {} mA", d.board.push);
     assert!(measure(stopped, |_| ()));
 }
 
