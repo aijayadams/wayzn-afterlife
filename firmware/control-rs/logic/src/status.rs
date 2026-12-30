@@ -43,6 +43,8 @@ pub struct Status {
     pub arm_measured: bool,
     /// Which half goes on now: `arm` or `door`.
     pub setting_up: Option<&'static str>,
+    /// Swung up, as far as anybody can tell.
+    pub arm_off: Option<bool>,
     /// Why the last try ended without a result.
     pub setup_failed: Option<&'static str>,
     pub settings: Settings,
@@ -142,11 +144,12 @@ impl Status {
         let text = |v: Option<&str>| v.map_or("null".into(), |v| format!("\"{v}\""));
         let _ = write!(
             o,
-            "\"set_up\":{},\"arm_measured\":{},\"setting_up\":{},\"setup_failed\":{},",
+            "\"set_up\":{},\"arm_measured\":{},\"setting_up\":{},\"setup_failed\":{},\"arm\":{},",
             self.set_up,
             self.arm_measured,
             text(self.setting_up),
             text(self.setup_failed),
+            text(self.arm_off.map(|up| if up { "up" } else { "down" })),
         );
         let mut list = |name: &str, items: &mut dyn Iterator<Item = String>| {
             let _ = write!(o, "\"{name}\":[");

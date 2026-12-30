@@ -163,6 +163,8 @@ pub trait Board {
     fn view(&mut self) -> View;
     /// `None` = the arm's place can't be told (not set, or the sensor doesn't answer): it counts as down.
     fn arm_up(&mut self) -> Option<bool>;
+    /// The same, for setting the door up: also on a board that hasn't stored how its arm hangs.
+    fn arm_off(&mut self) -> Option<bool>;
     fn panel(&mut self, now: PanelNow);
     fn relearn(&mut self);
     /// The detector's levels and the cells it leaves out, from the settings.

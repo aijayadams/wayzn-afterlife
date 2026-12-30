@@ -304,10 +304,13 @@ fn calibration() {
 fn a_new_door() {
     let settings = Settings { auto_open: true, ..Settings::default() };
     let mut d = Control::new(Sim::at(6000.0), Install::default(), settings, None);
-    d.board.bare = true;
+    for_s(&mut d, 1);
+    assert_eq!(ask(&mut d, Command::Measure).reason, "the arm is on the panel: swing it up first");
+    (d.board.bare, d.board.arm_up) = (true, true);
     for_s(&mut d, 5);
     assert_eq!(d.board.x, 6000.0, "it doesn't move by itself");
-    assert_eq!(ask(&mut d, Command::SetUp).reason, "measure first");
+    assert_eq!(ask(&mut d, Command::SetUp).reason, "the arm is swung up: put it back on the panel first");
+    d.board.heat = true; // whoever swung it up
     assert_eq!(ask(&mut d, Command::On(true)).reason, "measure and set up first");
     let said = |d: &Door| {
         let s = d.board.status.as_ref().unwrap();
@@ -332,7 +335,9 @@ fn a_new_door() {
     assert!((travel - TRAVEL).abs() < 20, "{travel}");
     assert!(!d.ready());
 
-    d.board.bare = false;
+    (d.board.bare, d.board.arm_up) = (false, false);
+    assert_eq!(ask(&mut d, Command::SetUp).reason, "the doorway isn't clear");
+    d.board.heat = false;
     // Stopped halfway: it says so, stays off, and can be tried again.
     d.board.ask_halfway = Some(Command::Stop);
     assert!(ask(&mut d, Command::SetUp).ok);
@@ -364,11 +369,44 @@ fn a_new_door() {
 }
 
 #[test]
+fn a_door_taught_again() {
+    // It knows how its arm hangs, so it notices that it is off the panel. Swung up before or after the door is off.
+    for up_first in [true, false] {
+        let mut d = door(CLOSED, true);
+        for_s(&mut d, 1);
+        if up_first {
+            d.board.arm_up = true;
+            for_s(&mut d, 30);
+        }
+        // Changed one's mind: as before.
+        assert!(ask(&mut d, Command::On(false)).ok);
+        assert!(ask(&mut d, Command::On(true)).ok);
+        for_s(&mut d, 1);
+        assert!(d.board.status.as_ref().unwrap().set_up && d.known());
+        assert!(ask(&mut d, Command::On(false)).ok);
+        (d.board.arm_up, d.board.bare) = (true, true);
+        d.board.saved_travel = None;
+        assert!(ask(&mut d, Command::Measure).ok);
+        for_s(&mut d, 1);
+        assert!(d.board.saved_travel.is_some(), "{:?}", d.board.log);
+        assert_eq!(ask(&mut d, Command::SetUp).reason, "the arm is swung up: put it back on the panel first");
+        (d.board.arm_up, d.board.bare) = (false, false);
+        assert!(ask(&mut d, Command::SetUp).ok);
+        until(&mut d, 400, "on", |d| d.board.arm_kept > 0);
+        for_s(&mut d, 1);
+        assert!(d.board.status.as_ref().unwrap().engaged, "nobody has to press the button");
+        assert!(ask(&mut d, Command::Close).ok);
+        until(&mut d, 60, "closed", |d| d.is_closed());
+        assert_eq!(d.door.fault, None);
+    }
+}
+
+#[test]
 fn a_new_door_not_measured() {
     // Something in the way, the frame in the way, heat, and the button: nothing is saved, and it stays off.
     let measure = |change: fn(&mut Sim), then: fn(&mut Sim)| {
         let mut d = Control::new(Sim::at(300.0), Install::default(), Settings::default(), None);
-        d.board.bare = true;
+        (d.board.bare, d.board.arm_up) = (true, true);
         change(&mut d.board);
         let ok = ask(&mut d, Command::Measure).ok;
         then(&mut d.board);
@@ -382,8 +420,9 @@ fn a_new_door_not_measured() {
     assert!(measure(|b| b.block = Some(7000.0), |_| ()));
     assert!(measure(|b| b.bare = false, |_| ()));
     assert!(measure(|_| (), |b| b.pressed = true));
-    assert!(!measure(|b| b.heat = true, |_| ()));
-    assert!(!measure(|b| b.arm_up = true, |_| ()));
+    assert!(!measure(|b| (b.heat, b.no_tilt) = (true, true), |_| ()));
+    assert!(measure(|b| b.no_tilt = true, |b| b.heat = true), "nobody can tell where the arm is: it minds the doorway");
+    assert!(measure(|_| (), |b| b.arm_up = false), "put down meanwhile");
     let stopped = |b: &mut Sim| b.ask_halfway = Some(Command::Stop);
     assert!(measure(stopped, |_| ()));
 }

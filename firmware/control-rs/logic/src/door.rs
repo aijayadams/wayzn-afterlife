@@ -291,6 +291,11 @@ impl DoorLogic {
         };
     }
 
+    /// Setting up needs the arm on the panel: whatever it did before doesn't count any more.
+    pub fn arm_fitted(&mut self) {
+        (self.arm_up, self.stowed, self.want) = (false, false, None);
+    }
+
     pub fn clear_fault(&mut self) {
         self.fault = None;
         self.reversals = Recent::NEVER;

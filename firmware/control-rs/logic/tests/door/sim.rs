@@ -63,6 +63,7 @@ pub struct Sim {
     pub light: Light,
     pub held: Vec<u32>,
     pub arm_kept: u32,
+    pub no_tilt: bool,
     pub saved: Vec<Settings>,
     pub saved_closed: Option<i32>,
     pub saved_travel: Option<i32>,
@@ -126,6 +127,7 @@ impl Sim {
             light: Light::None,
             held: Vec::new(),
             arm_kept: 0,
+            no_tilt: false,
             saved: Vec::new(),
             saved_closed: None,
             saved_travel: None,
@@ -276,6 +278,9 @@ impl Board for Sim {
     }
     fn arm_up(&mut self) -> Option<bool> {
         Some(self.arm_up)
+    }
+    fn arm_off(&mut self) -> Option<bool> {
+        (!self.no_tilt).then_some(self.arm_up)
     }
     fn panel(&mut self, now: PanelNow) {
         self.first_close &= !now.closed;

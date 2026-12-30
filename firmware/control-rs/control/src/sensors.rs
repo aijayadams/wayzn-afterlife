@@ -142,6 +142,7 @@ pub async fn sensors(
             cells: doorway.cells(now),
             at_ms: now,
             arm_up: (set_up && tilt.reference.is_some()).then_some(tilt.up),
+            arm_off: (set_up && tilt.g.is_some()).then_some(tilt.up),
         };
         shared(|s| {
             s.seen = Some(seen);

@@ -31,6 +31,8 @@ pub struct Seen {
     pub at_ms: u32,
     /// `None` = the arm's normal place isn't set, or the sensor doesn't answer.
     pub arm_up: Option<bool>,
+    /// The same, also without that place. `None` = the sensor doesn't answer.
+    pub arm_off: Option<bool>,
 }
 
 pub struct Shared {

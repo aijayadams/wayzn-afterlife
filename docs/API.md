@@ -220,14 +220,16 @@ The Board swap drives the motor itself, so some things differ:
 | `POST /api/open`, `close`, `calibrate` with the arm swung up | Refused (409, with the reason). Once the arm is down again, `close` and `calibrate` stay refused until the button is pressed or an `open` comes |
 | `status_age_ms` | Time since the door's control loop last reported (normally under 0.2 s) |
 
-A new Board swap door first has to learn the door it is in. The [door page](#from-a-web-page) does it with two buttons. **Both
+A new Board swap door first has to learn the door it is in. The [door page](#from-a-web-page) does it with two buttons, `arm` and `door`. **Both
 move the door at once.** They answer when it starts (`200`) or won't (`409` with the reason: the doorway isn't clear, the
 sensor is still warming up, or the door is set up already); the fields below say how it goes.
 
 | Request | |
 |---|---|
-| `POST /api/setup/arm` | With the arm **off** the panel: finds how far the arm goes |
-| `POST /api/setup/door` | Then, with the arm **on** the panel: finds the closed door, learns the normal motor current and how the arm hangs, and turns the door on |
+| `POST /api/setup/arm` | With the arm swung **up**, off the panel: finds how far the arm goes. Refused with the arm down |
+| `POST /api/setup/again` | Turns the door off, so that it can be taught again. It doesn't move, not even for a dog, until `setup/door` is done or `setup/cancel` |
+| `POST /api/setup/cancel` | Turns it back on with what it knew. Refused if the arm turned out to go a different way: teach it then. The door may move, to find its place |
+| `POST /api/setup/door` | Then, with the arm **down** on the panel: finds the closed door, learns the normal motor current and how the arm hangs, and turns the door on |
 
 Fields only the Board swap sends. If one is missing, the door is an ESP32 Add-on:
 
@@ -236,9 +238,10 @@ Fields only the Board swap sends. If one is missing, the door is an ESP32 Add-on
 | `device` | `control-board`. The ESP32 Add-on doesn't send it |
 | `firmware` | When the firmware was built |
 | `features` | What this door can do beyond the ESP32 Add-on, as a list. `stow` = it can tell that the arm is swung up |
-| `set_up` | `false` = a new door that hasn't learned the door it is in, or one turned off on the console (`door off`). It then refuses every move except the two below |
+| `set_up` | `false` = a new door that hasn't learned the door it is in, or one that is to be taught again. It then refuses every move except the two below |
 | `arm_measured` | The first half of that is done |
 | `setting_up` | Which half goes on now, `"arm"` or `"door"`, else `null`. `detail` is `calibrating` meanwhile, and `POST /api/stop` ends it |
+| `arm` | `"up"` = swung up, off the panel; `"down"`; `null` = the tilt sensor doesn't answer. Works on a new door too |
 | `setup_failed` | Why the last try gave no result, in words for the owner, else `null`. Forgotten at a restart |
 | `engaged` | `false` from when the arm is swung up until it is down and the button is pressed: `state` is then `unknown` and `detail` is `stowing`, `stowed` or `press-button`. The status is fresh all the same, so settings and sensors stay valid |
 

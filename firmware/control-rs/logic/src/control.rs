@@ -263,13 +263,15 @@ impl<B: Board> Control<B> {
 
     async fn leg(&mut self, plan: LegPlan) -> LegResult {
         let LegPlan { name, dir, goal, speed, .. } = plan;
-        let watch = plan.watch && dir == Dir::Close;
+        let measuring = matches!(self.working, Some(Job::Measure));
+        // Swung up, the sensor looks into the room, and there is no panel to close on anybody.
+        let watch = plan.watch && dir == Dir::Close && !(measuring && self.board.arm_off() == Some(true));
         let usual = if dir == Dir::Close && !plan.learned {
             self.install.limit_ma.min(UNLEARNED_CLOSE_MA)
         } else {
             self.install.limit_ma
         };
-        let limit = if self.stowing { STOW_MA } else { plan.limit.unwrap_or(usual) };
+        let limit = if self.stowing || measuring { STOW_MA } else { plan.limit.unwrap_or(usual) };
         let mut r = LegResult { end: Leg::Running, stopped: true, moved: 0, how: Ended::Failed };
         self.last_how = Ended::Failed;
         let supply = self.board.supply_mv();
@@ -707,7 +709,16 @@ impl<B: Board> Control<B> {
         {
             stop = Some(("a dog wants out", Ended::Doorway { moved: false }));
         }
-        let up = self.board.arm_up().unwrap_or(self.door.arm_up);
+        let up = match self.working {
+            Some(Job::Measure) => {
+                if self.board.arm_off() == Some(false) {
+                    stop = Some(("the arm came down", Ended::Replaced));
+                }
+                self.door.arm_up
+            }
+            Some(Job::SetUp) => self.board.arm_off().unwrap_or(false),
+            None => self.board.arm_up().unwrap_or(self.door.arm_up),
+        };
         if up != self.door.arm_up {
             self.door.arm(self.board.now_ms(), up);
             stop = Some((if up { "the arm was swung up" } else { "the arm came down" }, Ended::Replaced));
@@ -844,14 +855,21 @@ impl<B: Board> Control<B> {
                 self.board.save_on(*on);
             }
             Command::Measure | Command::SetUp => {
-                let view = self.board.view();
+                let (view, off) = (self.board.view(), self.board.arm_off());
+                let measure = matches!(command, Command::Measure);
                 if self.install.on {
                     return Err("turn the door off first".into());
-                } else if self.board.arm_up() == Some(true) {
-                    return Err("the arm is swung up, off the panel".into());
-                } else if !view.clear {
-                    return Err(view.state.text().into());
-                } else if matches!(command, Command::Measure) {
+                } else if measure && off == Some(false) {
+                    return Err("the arm is on the panel: swing it up first".into());
+                } else if !measure && off == Some(true) {
+                    return Err("the arm is swung up: put it back on the panel first".into());
+                } else if !view.clear && !(measure && off == Some(true)) {
+                    return Err(match view.state {
+                        State::Occupied => "the doorway isn't clear",
+                        state => state.text(),
+                    }
+                    .into());
+                } else if measure {
                     self.job = Some(Job::Measure);
                 } else if self.install.travel.is_none() {
                     return Err("measure first".into());
@@ -959,6 +977,7 @@ impl<B: Board> Control<B> {
             set_up: self.usable(),
             arm_measured: self.install.travel.is_some(),
             setting_up: self.working.or(self.job).map(Job::name),
+            arm_off: self.board.arm_off(),
             setup_failed: self.not_done,
             settings: self.settings.clone(),
             at_ms: now,
@@ -1026,6 +1045,7 @@ impl<B: Board> Control<B> {
         let ok = match job {
             Job::Measure => self.measure().await,
             Job::SetUp => {
+                self.door.arm_fitted();
                 self.open_count = None;
                 let ok = self.find_closed().await && self.learn().await;
                 if ok {
@@ -1053,8 +1073,10 @@ impl<B: Board> Control<B> {
         match (self.last_how, job) {
             (Ended::User, _) => "it was stopped",
             (Ended::Doorway { .. }, _) => "the sensor saw something warm in the doorway",
+            (Ended::Replaced, Job::Measure) => "the arm came down before it was done",
+            (Ended::Replaced, Job::SetUp) => "the arm came off the panel before it was done",
             (_, Job::Measure) => {
-                "the arm didn't reach both of its ends. Is it off the panel, free to move, and the motor plugged in?"
+                "the arm didn't reach both of its ends. Is it swung up, free to move, and the motor plugged in?"
             }
             (_, Job::SetUp) => "the panel didn't close and open freely. Is it on the arm, and nothing in its way?",
         }

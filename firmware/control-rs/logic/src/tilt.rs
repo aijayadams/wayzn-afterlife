@@ -13,7 +13,7 @@ const DOWN_MS: u32 = 2000;
 /// way the arm swings.
 #[derive(Clone, Debug, Default)]
 pub struct ArmTilt {
-    /// How the board hangs in normal use, mg. `None` = not set, and the arm always counts as down.
+    /// How the board hangs in normal use, mg. `None` = not set: then with its long side level, whichever side is up.
     pub reference: Option<[f32; 3]>,
     /// The smoothed reading, mg.
     pub g: Option<[f32; 3]>,
@@ -33,10 +33,11 @@ impl ArmTilt {
         self.g = Some(g);
         let n = norm(g);
         // Being shaken: say nothing new.
-        let Some(r) = self.reference.filter(|_| (700.0..=1300.0).contains(&n)) else {
+        if !(700.0..=1300.0).contains(&n) {
             self.since = now;
             return;
-        };
+        }
+        let r = self.reference.unwrap_or([if g[0] < 0.0 { -1000.0 } else { 1000.0 }, 0.0, 0.0]);
         let c = (g[0] * r[0] + g[1] * r[1] + g[2] * r[2]) / (n * norm(r));
         self.angle = acosf(c.clamp(-1.0, 1.0)) * 57.29578;
         let (stays, hold) = if self.up { (self.angle >= DOWN_DEG, DOWN_MS) } else { (self.angle <= UP_DEG, UP_MS) };
@@ -108,7 +109,16 @@ mod tests {
         assert_eq!(arm.hold(turned(80.0, 1500.0), 30), None, "that isn't gravity");
         assert_eq!(arm.hold(turned(80.0, 500.0), 30), None);
         assert_eq!(arm.hold([0.0; 3], 30), None);
-        let mut unset = Arm(ArmTilt::default(), 0);
-        assert_eq!(unset.hold(turned(90.0, 1000.0), 30), None, "it can't tell");
+    }
+
+    #[test]
+    fn a_new_board_can_tell_too() {
+        // Fitted either way round. Up is what one was seen to say.
+        for side in [1.0, -1.0] {
+            let mut new = Arm(ArmTilt::default(), 0);
+            assert_eq!(new.hold([side * 1013.0, -12.0, -51.0], 10), None);
+            assert!(new.hold([2.0, side * 1029.0, -5.0], 10).is_some_and(|_| new.0.up));
+            assert!(new.hold([side * 1013.0, -12.0, -51.0], 10).is_some_and(|_| !new.0.up));
+        }
     }
 }

@@ -90,15 +90,17 @@ shows **Set up this door**, with two buttons. If you claimed the door with Home 
 **The motor is strong enough to hurt.** Keep hands, people and pets clear while it moves. **Stop** on the page, or the door's
 button, stops it.
 
-1. **Take the arm off the panel** and press **Measure the arm**, twice. The arm goes to both of its ends.
-2. **Put the arm on the panel,** clear the doorway, and press **Learn the door**, twice. The door closes and opens a few times,
+1. **Swing the arm up, off the panel,** until it points straight up, and press **Measure the arm**, twice. The arm slides out
+   and back, for about a minute.
+2. **Swing the arm back down onto the panel,** clear the doorway, and press **Learn the door**, twice. The door closes and opens a few times,
    for about 3 minutes.
 3. Try **Open** and **Close**, then turn on **Auto open**. It is off on a new door.
 
-Moved the board to a different door? Send `door off` on the [console](../firmware/control-rs/README.md#console), and the page
-shows this again.
+Moved the board to a different door, or changed something about it? On the door page, open **Maintenance** and press **Teach
+the door again**, twice. Until you finish or press **Cancel**, the door doesn't move, not even for a dog.
 
-After power-up the door's sensor needs 90 seconds before either button works. If a step fails, the page says why; put it right
+Each button works once the door sees that the arm is in the right place. After power-up its doorway sensor also needs 90
+seconds before step 2. If a step fails, the page says why; put it right
 and press the button again. Still stuck? The [console](../firmware/control-rs/README.md#console) shows every detail.
 
 ## Done
