@@ -92,8 +92,14 @@ button, stops it.
 
 1. **Swing the arm up, off the panel,** until it points straight up, and press **Measure the arm**, twice. The arm slides out
    and back, for about a minute.
+
+   <img src="images/setup/arm-up.svg" width="150" alt="The arm turned up about its motor end, pointing straight up">
+
 2. **Swing the arm back down onto the panel,** clear the doorway, and press **Learn the door**, twice. The door closes and opens a few times,
    for about 3 minutes.
+
+   <img src="images/setup/arm-down.svg" width="150" alt="The arm level again, lying on the panel">
+
 3. Try **Open** and **Close**, then turn on **Auto open**. It is off on a new door.
 
 Moved the board to a different door, or changed something about it? On the door page, open **Maintenance** and press **Teach
