@@ -62,6 +62,7 @@ pub struct Sim {
     pub kept: Option<Kept>,
     pub light: Light,
     pub held: Vec<u32>,
+    pub arm_kept: u32,
     pub saved: Vec<Settings>,
     pub saved_closed: Option<i32>,
     pub saved_travel: Option<i32>,
@@ -124,6 +125,7 @@ impl Sim {
             kept: None,
             light: Light::None,
             held: Vec::new(),
+            arm_kept: 0,
             saved: Vec::new(),
             saved_closed: None,
             saved_travel: None,
@@ -307,6 +309,10 @@ impl Board for Sim {
     }
     fn held(&mut self, ms: u32) {
         self.held.push(ms);
+    }
+    fn arm_is_down(&mut self) {
+        assert!(!self.awake, "a flash write with the motor on");
+        self.arm_kept += 1;
     }
     fn light(&mut self, light: Light) {
         self.light = light;

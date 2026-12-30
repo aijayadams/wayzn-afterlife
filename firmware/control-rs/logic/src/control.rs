@@ -102,6 +102,15 @@ enum Job {
     SetUp,
 }
 
+impl Job {
+    const fn name(self) -> &'static str {
+        match self {
+            Job::Measure => "arm",
+            Job::SetUp => "door",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 struct Slot {
     sum: f32,
@@ -117,7 +126,11 @@ pub struct Control<B: Board> {
     open_count: Option<i32>,
     begun: bool,
     calibrating: bool,
+    /// What to do next for a new door, then what goes on.
     job: Option<Job>,
+    working: Option<Job>,
+    /// Why the last of them ended without a result.
+    not_done: Option<&'static str>,
     /// Retracting the loose arm.
     stowing: bool,
     moving: Option<Dir>,
@@ -160,6 +173,8 @@ impl<B: Board> Control<B> {
             begun: false,
             calibrating: false,
             job: None,
+            working: None,
+            not_done: None,
             stowing: false,
             moving: None,
             current: 0,
@@ -843,6 +858,7 @@ impl<B: Board> Control<B> {
                 } else {
                     self.job = Some(Job::SetUp);
                 }
+                self.not_done = None;
             }
         }
         Ok("")
@@ -940,6 +956,10 @@ impl<B: Board> Control<B> {
             last_move: self.last_move,
             closed_at: closed,
             learned: self.install.learned.is_some(),
+            set_up: self.usable(),
+            arm_measured: self.install.travel.is_some(),
+            setting_up: self.working.or(self.job).map(Job::name),
+            setup_failed: self.not_done,
             settings: self.settings.clone(),
             at_ms: now,
             place: if is_closed {
@@ -1001,6 +1021,7 @@ impl<B: Board> Control<B> {
 
     async fn work(&mut self, job: Job) {
         self.calibrating = true;
+        self.working = Some(job);
         self.last_move = None;
         let ok = match job {
             Job::Measure => self.measure().await,
@@ -1010,16 +1031,33 @@ impl<B: Board> Control<B> {
                 if ok {
                     self.install.on = true;
                     self.board.save_on(true);
+                    self.tell_panel();
+                    self.board.wait_ms(1000).await; // until it hangs still
+                    self.board.arm_is_down();
                 }
                 ok
             }
         };
         self.calibrating = false;
+        self.working = None;
+        self.not_done = (!ok).then(|| self.why_not(job));
         let (what, next) = match job {
             Job::Measure => ("measure", "now with the panel on the arm: door set up"),
             Job::SetUp => ("set up", "the door is on"),
         };
         log!(self, "{what}: {}", if ok { next } else { "NOT done" });
+    }
+
+    /// In words for the door's owner. The log has the details.
+    fn why_not(&self, job: Job) -> &'static str {
+        match (self.last_how, job) {
+            (Ended::User, _) => "it was stopped",
+            (Ended::Doorway { .. }, _) => "the sensor saw something warm in the doorway",
+            (_, Job::Measure) => {
+                "the arm didn't reach both of its ends. Is it off the panel, free to move, and the motor plugged in?"
+            }
+            (_, Job::SetUp) => "the panel didn't close and open freely. Is it on the arm, and nothing in its way?",
+        }
     }
 
     fn poll_button(&mut self) {

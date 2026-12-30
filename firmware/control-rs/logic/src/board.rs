@@ -180,6 +180,8 @@ pub trait Board {
     fn forget_matter(&mut self) -> bool;
     /// The button was held for 5 s (claim again) or 15 s (factory reset) and let go.
     fn held(&mut self, ms: u32);
+    /// A new door has just been set up: the arm is on the panel now, so remember how it hangs.
+    fn arm_is_down(&mut self);
     fn light(&mut self, light: Light);
 
     /// `None` from the start of a move to its end.

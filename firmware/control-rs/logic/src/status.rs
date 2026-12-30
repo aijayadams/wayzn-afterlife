@@ -37,6 +37,14 @@ pub struct Status {
     /// The closed door, counts from open.
     pub closed_at: Option<i32>,
     pub learned: bool,
+    /// Everything about the door has been measured, and it is on. Until then it doesn't move by itself, or for anybody.
+    pub set_up: bool,
+    /// The first half of that is done: how far the arm goes.
+    pub arm_measured: bool,
+    /// Which half goes on now: `arm` or `door`.
+    pub setting_up: Option<&'static str>,
+    /// Why the last try ended without a result.
+    pub setup_failed: Option<&'static str>,
     pub settings: Settings,
     pub at_ms: u32,
     // The rest is for Matter only.
@@ -91,7 +99,7 @@ impl Status {
         let open = if s.open_counts == 0 { -closed } else { s.open_counts };
         let inches = |counts: i32| libm::roundf(counts as f32 * 100.0 / COUNTS_PER_INCH) / 100.0;
         let open_percent = if closed == 0 { 0.0 } else { tenth(-open as f32 * 100.0 / closed as f32) };
-        let mut o = String::with_capacity(1900);
+        let mut o = String::with_capacity(2000);
         // Writing to a String can't fail.
         let _ = write!(
             o,
@@ -130,6 +138,15 @@ impl Status {
             amps(self.current),
             if peak < 0 { -1.0 } else { amps(peak) },
             if limit > 0 { amps(limit) } else { -1.0 },
+        );
+        let text = |v: Option<&str>| v.map_or("null".into(), |v| format!("\"{v}\""));
+        let _ = write!(
+            o,
+            "\"set_up\":{},\"arm_measured\":{},\"setting_up\":{},\"setup_failed\":{},",
+            self.set_up,
+            self.arm_measured,
+            text(self.setting_up),
+            text(self.setup_failed),
         );
         let mut list = |name: &str, items: &mut dyn Iterator<Item = String>| {
             let _ = write!(o, "\"{name}\":[");

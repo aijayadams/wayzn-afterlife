@@ -194,7 +194,7 @@ fn picture() -> String {
 }
 
 /// new: set the arm's normal place to how it hangs now (true), or to none.
-fn arm(new: Option<bool>) -> String {
+pub fn arm(new: Option<bool>) -> String {
     let (tilt, ok, moving) =
         shared(|s| (s.arm.clone(), s.accelerometer_ok, s.panel.is_some_and(|p| p.moving.is_some())));
     let mut reference = tilt.reference;

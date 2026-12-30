@@ -131,8 +131,8 @@ Ordering and assembly: [ORDER.md](../hardware/control-board/fab/ORDER.md). Test 
 
 1. **Bench, current-limited 12 V supply, motor unplugged:** check 3.3 V, flash the C5, then run `status`, `ge`
    (thermal sensor) and `arm` (accelerometer) on the [console](../firmware/control-rs/README.md#console).
-2. **Motor connected, arm off the panel:** `door measure` finds both ends. It checks the motor and the encoder too.
-3. **In the door, panel on, doorway clear:** `door set up`, then `arm ref`.
+2. **In the door:** [set it up](PAIRING.md) with the door page. Measuring the arm checks the motor and the encoder too. If it
+   fails, `door measure` on the console shows what it found.
 
 ### First flash
 

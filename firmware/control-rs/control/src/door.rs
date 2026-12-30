@@ -172,6 +172,9 @@ impl Board for Real {
             setup::ASK.signal(setup::Ask::Held);
         }
     }
+    fn arm_is_down(&mut self) {
+        log(crate::console::arm(Some(true)).trim_end().into());
+    }
     fn light(&mut self, light: Light) {
         shared(|s| s.light = light);
     }

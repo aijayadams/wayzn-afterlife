@@ -1,5 +1,7 @@
 //! One thing at a time, and exactly what the door does about it.
 
+use std::{cell::RefCell, rc::Rc};
+
 use door_logic::{
     board::{Board, Command, Light},
     control::{Control, Install},
@@ -307,15 +309,45 @@ fn a_new_door() {
     assert_eq!(d.board.x, 6000.0, "it doesn't move by itself");
     assert_eq!(ask(&mut d, Command::SetUp).reason, "measure first");
     assert_eq!(ask(&mut d, Command::On(true)).reason, "measure and set up first");
+    let said = |d: &Door| {
+        let s = d.board.status.as_ref().unwrap();
+        (s.set_up, s.arm_measured, s.setting_up, s.setup_failed)
+    };
+    assert_eq!(said(&d), (false, false, None, None));
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let to = seen.clone();
+    d.board.every_ms = Some(Box::new(move |b| {
+        let now = b.status.as_ref().and_then(|s| s.setting_up);
+        if to.borrow().last() != Some(&now) {
+            to.borrow_mut().push(now);
+        }
+    }));
+    let t = d.board.us;
     assert!(ask(&mut d, Command::Measure).ok);
     until(&mut d, 200, "measured", |d| d.board.saved_travel.is_some());
+    for_s(&mut d, 1);
+    println!("the arm took {} s", (d.board.us - t) / 1_000_000);
+    assert_eq!(said(&d), (false, true, None, None));
     let travel = d.board.saved_travel.unwrap();
     assert!((travel - TRAVEL).abs() < 20, "{travel}");
     assert!(!d.ready());
 
     d.board.bare = false;
+    // Stopped halfway: it says so, stays off, and can be tried again.
+    d.board.ask_halfway = Some(Command::Stop);
     assert!(ask(&mut d, Command::SetUp).ok);
-    until(&mut d, 400, "on", |d| d.board.saved_on == Some(true));
+    for_s(&mut d, 60);
+    assert_eq!(said(&d), (false, true, None, Some("it was stopped")));
+    assert_eq!((d.board.saved_on, d.board.arm_kept, d.board.awake), (None, 0, false));
+    assert!(!ask(&mut d, Command::Open).ok);
+    let t = d.board.us;
+    assert!(ask(&mut d, Command::SetUp).ok);
+    until(&mut d, 400, "on", |d| d.board.arm_kept > 0);
+    println!("the door took {} s", (d.board.us - t) / 1_000_000);
+    assert_eq!((d.board.saved_on, d.board.arm_kept), (Some(true), 1));
+    for_s(&mut d, 1);
+    assert_eq!(said(&d), (true, true, None, None));
+    assert_eq!(*seen.borrow(), [Some("arm"), None, Some("door"), None, Some("door"), None]);
     let closed = d.board.saved_closed.unwrap();
     assert!((closed - CLOSED as i32).abs() < 30, "{closed}");
     assert!(d.board.saved_learned.is_some());
@@ -327,6 +359,7 @@ fn a_new_door() {
     assert!(ask(&mut d, Command::On(false)).ok);
     d.board.dog = true;
     for_s(&mut d, 30);
+    assert!(!d.board.status.as_ref().unwrap().set_up, "it can be taught again");
     assert!(d.is_closed(), "off: it stays");
 }
 
@@ -342,6 +375,8 @@ fn a_new_door_not_measured() {
         for_s(&mut d, 90);
         assert_eq!((d.board.saved_travel, d.board.saved_on, d.board.awake), (None, None, false));
         assert!(!d.known());
+        let s = d.board.status.as_ref().unwrap();
+        assert_eq!((s.set_up, s.setting_up, s.setup_failed.is_some()), (false, None, ok));
         ok
     };
     assert!(measure(|b| b.block = Some(7000.0), |_| ()));
@@ -453,6 +488,13 @@ fn status_json() {
     assert_eq!(json["travel_inches"], 17.5);
     assert_eq!((&json["cell_heat"][15], &json["cell_dogs"][15]), (&0.25.into(), &3.into()));
     assert_eq!((json["cell_heat"].as_array().unwrap().len(), &json["settings"]["muted_cells"]), (16, &0.into()));
+    assert_eq!((&json["set_up"], &json["arm_measured"]), (&true.into(), &true.into()));
+    assert!(json["setting_up"].is_null() && json["setup_failed"].is_null());
+    // As a new door says it.
+    let mut new = status.clone();
+    (new.set_up, new.setting_up, new.setup_failed) = (false, Some("arm"), Some("it was stopped"));
+    let new: serde_json::Value = serde_json::from_str(&new.json(about, d.board.now_ms())).unwrap();
+    assert_eq!((&new["setting_up"], &new["setup_failed"]), (&"arm".into(), &"it was stopped".into()));
     // The loop has stopped: nobody knows any more.
     let late: serde_json::Value = serde_json::from_str(&status.json(about, d.board.now_ms() + 20_000)).unwrap();
     assert_eq!(late["state"], "unknown");

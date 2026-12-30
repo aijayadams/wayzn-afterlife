@@ -1,7 +1,7 @@
 # Set up your dog door
 
-Two steps and about five minutes: put the door on your Wi-Fi, then claim it. It's the same for the ESP32 Add-on and
-the Board swap, and nothing personal goes into the firmware.
+Put the door on your Wi-Fi, then claim it: about five minutes. A new Board swap then learns your door, about five more. Steps
+1 and 2 are the same for the ESP32 Add-on and the Board swap, and nothing personal goes into the firmware.
 
 **You need:** the door powered up with the firmware flashed ([how](../README.md)), a phone, and either Home Assistant
 or a web browser.
@@ -81,7 +81,27 @@ Press **Copy the key** if you'll also add the door to Home Assistant.
 
 <br clear="right">
 
-### Done
+## Step 3: teach it your door (Board swap)
+
+A new Board swap door doesn't move until it knows your door. The [door page](https://aijayadams.github.io/wayzn-afterlife/door/)
+shows **Set up this door**, with two buttons. If you claimed the door with Home Assistant, connect the page with the
+[door key](#finding-your-key-later).
+
+**The motor is strong enough to hurt.** Keep hands, people and pets clear while it moves. **Stop** on the page, or the door's
+button, stops it.
+
+1. **Take the arm off the panel** and press **Measure the arm**, twice. The arm goes to both of its ends.
+2. **Put the arm on the panel,** clear the doorway, and press **Learn the door**, twice. The door closes and opens a few times,
+   for about 3 minutes.
+3. Try **Open** and **Close**, then turn on **Auto open**. It is off on a new door.
+
+Moved the board to a different door? Send `door off` on the [console](../firmware/control-rs/README.md#console), and the page
+shows this again.
+
+After power-up the door's sensor needs 90 seconds before either button works. If a step fails, the page says why; put it right
+and press the button again. Still stuck? The [console](../firmware/control-rs/README.md#console) shows every detail.
+
+## Done
 
 <img src="images/setup/4-page-door.png" width="340" align="right" alt="The door page showing the door Closed, with Open, Stop and Close buttons, the Auto open switch and the doorway sensor readings">
 

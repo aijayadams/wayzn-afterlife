@@ -17,15 +17,8 @@ the button and serves the same [API](../../docs/API.md) as the ESP32 Add-on. How
 [Ready-made firmware](../README.md#ready-made-firmware) has the files and how to send them. Then set the door up with the
 [setup guide](../../docs/PAIRING.md).
 
-**First time in a door,** on the [console](#console), with the doorway clear. Both commands move the door at once, so stand
-clear:
-
-1. `door measure`, with the arm off the panel: finds how far the arm goes.
-2. `door set up`, with the arm on the panel: finds where the door is closed and what motor current is normal, and turns the
-   door on.
-3. `arm ref`, with the arm on the panel: stores how the board hangs, so it knows when the arm is swung up.
-
-Turn opening for a dog on with `door auto on` or from Home Assistant.
+**First time in a door,** the door page shows **Set up this door**: two buttons teach it how far the arm goes, then where the
+door is closed and what motor current is normal ([setup guide](../../docs/PAIRING.md#step-3-teach-it-your-door-board-swap)).
 
 **After an update** the new firmware confirms itself once it has been on the network for 20 s; until then a restart brings back
 the one before it. `go back` on the console does that later too. After a crash, `status` there says what happened.
@@ -87,8 +80,8 @@ dogs and the button can't extend it. Home Assistant shows "Arm engaged" off and 
 To use the door again, swing the arm down onto the panel and press the button. That press doesn't move the door. An open from
 Home Assistant works too.
 
-The board learns what "down" looks like once, after the case is mounted: with the arm on the panel, send `arm ref` on the
-console. Until then this feature is off.
+The board learns what "down" looks like when the door is set up. If the case is mounted differently later, send `arm ref` on
+the console with the arm on the panel.
 
 ## Recordings of the doorway
 
@@ -106,7 +99,7 @@ files the detector tests replay. Presence is also logged as it starts and ends, 
 | `status` | Firmware, memory, the door's whole state, and the last crash if there was one |
 | `door open\|close\|stop`, `calibrate` | **Moves the door** |
 | `door on\|off`, `door auto on\|off`, `door clear` | Door logic, opening for a dog, clear a fault |
-| `door measure`, `door set up` | For a new door, above. **Moves the door** |
+| `door measure`, `door set up` | The door page's two buttons for a new door, with everything they find in the log: for when that goes wrong. **Moves the door** |
 | `ge`, `relearn` | What the doorway's sensor sees; learn the empty doorway again |
 | `arm`, `arm ref`, `arm ref clear` | How the board hangs; store or forget how it hangs with the arm down |
 | `h2 watch on\|off`, `h2 send <line>`, `h2 reset` | The Thread radio: its log, its shell, restart it |
