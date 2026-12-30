@@ -104,6 +104,9 @@
   .cells button.hot { border: 2px solid #e8590c; }
   .cells button.muted { border: 2px dashed var(--ink2); color: var(--ink2);
                         background: repeating-linear-gradient(45deg, var(--bg) 0 6px, var(--line) 6px 8px); }
+  .armpic { flex: none; width: 84px; background: #fff; border-radius: 8px; padding: 4px; }
+  .check { display: block; margin-top: 4px; font-size: 13px; font-weight: 600; color: var(--warn); }
+  .check.ok { color: var(--ok); }
   .small { font-size: 13px; color: var(--ink2); }
   [hidden] { display: none !important; }
 </style>
@@ -168,6 +171,32 @@
 
   <!-- Door -->
   <section id="door" hidden>
+    <div class="card" id="newCard" hidden>
+      <h2 id="newTitle">Set up this door</h2>
+      <div id="newSteps">
+        <p>A new door has to learn how far it goes before it can open and close. <b>The motor is strong enough to hurt:</b> keep hands,
+          people and pets clear. <b>Stop</b>, or the door's own button, stops it.</p>
+        <div class="row">
+          <svg viewBox="0 0 92 76" class="armpic" role="img" aria-label="The arm points straight up"><rect x="8" y="34" width="80" height="38" rx="3" fill="#e8eef6" stroke="#8a97a8" stroke-width="2"/><line x1="48" y1="34" x2="48" y2="72" stroke="#8a97a8" stroke-width="2"/><path d="M62 42 A46 46 0 0 0 30 12" fill="none" stroke="#e8590c" stroke-width="3" stroke-dasharray="4 3"/><path d="M24 11 l9 -4 l-1 10 z" fill="#e8590c"/><rect x="11" y="4" width="10" height="46" rx="4" fill="#2c5282"/><circle cx="16" cy="45" r="4" fill="#f4c542"/></svg>
+          <span class="what">1. Measure the arm<span class="hint">Swing the arm <b>up, off the panel</b>, until it points straight up. Then stand clear: it slides all the way out and back in by itself, in under 2 minutes</span><span class="check" id="chkArm"></span></span>
+          <button id="btnNewArm" data-confirm="Clear? Press again">Measure the arm</button>
+        </div>
+        <div class="row">
+          <svg viewBox="0 0 92 76" class="armpic" role="img" aria-label="The arm lies level, on the panel"><rect x="8" y="34" width="80" height="38" rx="3" fill="#e8eef6" stroke="#8a97a8" stroke-width="2"/><line x1="48" y1="34" x2="48" y2="72" stroke="#8a97a8" stroke-width="2"/><rect x="11" y="40" width="70" height="10" rx="4" fill="#2c5282"/><circle cx="16" cy="45" r="4" fill="#f4c542"/></svg>
+          <span class="what">2. Learn the door<span class="hint">Swing the arm back <b>down, onto the panel</b>, and clear the doorway. The door closes and opens a few times, about 3 minutes. The heat sensor doesn't watch for dogs yet: <b>you do</b></span><span class="check" id="chkDoor"></span></span>
+          <button id="btnNewDoor" data-confirm="Clear? Press again">Learn the door</button>
+        </div>
+        <div class="row" id="newCancelRow" hidden>
+          <span class="what">Changed your mind?<span class="hint">The door goes on with what it knew before</span></span>
+          <button id="btnNewCancel" data-confirm="Arm on the panel? It may move">Cancel</button>
+        </div>
+        <div class="banner" id="newMsg" role="status" hidden><span></span><button id="btnNewStop" hidden>Stop</button></div>
+      </div>
+      <div id="newDone" hidden>
+        <p>The door knows its way now. Try <b>Open</b> and <b>Close</b>, then turn on <b>Auto open</b> below if it should open for your dog.</p>
+        <button class="primary" id="btnNewDone">Got it</button>
+      </div>
+    </div>
     <div class="card">
       <div class="doorrow">
         <svg viewBox="0 0 240 190" role="img" aria-label="The door's position" id="doorSvg">
@@ -308,6 +337,10 @@
         <div class="row">
           <span class="what">Recalibrate<span class="hint">The door opens fully and then closes, about 90 seconds. Keep the doorway clear</span></span>
           <button class="danger" id="btnCal" data-confirm="Press again: the door will move">Recalibrate</button>
+        </div>
+        <div class="row" id="againRow" hidden>
+          <span class="what">Teach the door again<span class="hint">For a different door, or after changing something about it. The door stays off, also for dogs, until you finish or cancel</span></span>
+          <button class="danger" id="btnAgain" data-confirm="Press again: the door turns off">Teach again</button>
         </div>
         <div class="row">
           <span class="what">Relearn the empty doorway<span class="hint">Only with nothing and nobody in the doorway</span></span>
@@ -452,7 +485,7 @@ async function call(path, method = "GET", body) {
 
 // ------------------------------------------------------------------ a simulated door (?demo)
 const sim = {
-  s: { version: "2026.12.26", pos: 0, target: 0, moving: 0, known: true, fault: null, hold: false, auto: true, presence: false,
+  s: { fresh: new URLSearchParams(location.search).has("new"), version: "2026.12.26", pos: 0, target: 0, moving: 0, known: true, fault: null, hold: false, auto: true, presence: false,
        cal: 0, t0: Date.now(),
        settings: { auto_open: true, auto_close: true, obstruction_detection: true, hold_s: 15, open_inches: 8.0,
                    presence_threshold: 1.0, occupied_threshold: 0.6, expected_travel_inches: 17.72,
@@ -468,6 +501,7 @@ const sim = {
   },
   status() {
     const s = this.s;
+    if (s.working && Date.now() > s.ends) { if (s.working === "arm") s.measured = s.armDone = true; else s.fresh = false; s.working = null; }
     const state = s.cal || !s.known ? "unknown" : s.moving > 0 ? "opening" : s.moving < 0 ? "closing"
                 : s.pos > 0.3 ? "open" : "closed";
     return { build: "esp32-addon", version: s.version, state, detail: s.cal ? "calibrating" : state, position: s.known ? "known" : "unknown",
@@ -476,7 +510,8 @@ const sim = {
              uptime_s: Math.round((Date.now() - s.t0) / 1000), motor_current_a: s.moving ? 0.52 : 0.03,
              last_move_current_a: 0.41, last_move_effort: 43, travel_counts: 13588, travel_inches: 17.72,
              cell_heat: this.heat(), cell_dogs: [0, 0, 0, 0, 0, 0, 0, 0, 7, 9, 0, 0, 1, 2, 0, 0],
-             closed_end_drift_inches: 0.004, settings: Object.assign({}, s.settings) };
+             closed_end_drift_inches: 0.004, set_up: !s.fresh, arm_measured: !s.fresh || !!s.measured,
+             setting_up: s.working || null, setup_failed: s.failed || null, arm: s.fresh && !s.armDone ? "up" : "down", profile_stored: !s.fresh || !!s.taught, settings: Object.assign({}, s.settings) };
   },
   heat() {  // somebody walks across the view
     const t = Date.now() / 1000, x = (t / 3) % 7 - 1, y = 2 + Math.sin(t / 5) * 0.8;
@@ -494,9 +529,15 @@ const sim = {
       if (s.fault) return { status: 409, json: { ok: false, reason: "fault latched" } };
       s.target = 0; s.moving = -1; s.hold = false; return ok;
     }
-    if (path === "/api/stop") { s.moving = 0; return ok; }
+    if (path === "/api/stop") { s.moving = 0; if (s.working) { s.working = null; s.failed = "it was stopped"; } return ok; }
     if (path === "/api/clear_fault") { s.fault = null; return ok; }
     if (path === "/api/calibrate") { s.cal = 90; s.known = false; s.hold = false; return ok; }
+    if (path === "/api/setup/again") { s.fresh = s.taught = s.measured = true; s.armDone = false; s.failed = null; return ok; }
+    if (path === "/api/setup/cancel") { s.fresh = false; return ok; }
+    if (path === "/api/setup/arm" || path === "/api/setup/door") {
+      s.working = path.slice(11); s.failed = null;
+      s.ends = Date.now() + 5000; return ok;
+    }
     if (path === "/api/relearn") return ok;
     if (path === "/api/matter") return { status: 200, json: { ok: true, qr: "MT:Y.K9042C00KA0648G00", manual: "34970112332",
                                                               window_open: !!s.matter_open, fabrics: s.matter_forgot ? 0 : 1 } };
@@ -636,6 +677,7 @@ function render(s) {
     if (el.type === "checkbox") el.checked = !!v; else el.value = v;
   }
 
+  renderNew(s);
   renderCells(s);
   renderFirmware(s);
 
@@ -654,6 +696,40 @@ function render(s) {
   const d = $("diag"); d.innerHTML = "";
   for (const [k, v] of rows) for (const t of [k, v]) { const e = document.createElement("span"); e.textContent = t; d.appendChild(e); }
 }
+
+// ------------------------------------------------------------------ a new door (Board swap)
+let wasNew = false;      // set up on this page, just now
+let wasSettingUp = null, armDone = false;
+function renderNew(s) {
+  if (s.set_up === false) wasNew = true;  // older firmware and the ESP32 Add-on don't say
+  $("againRow").hidden = s.set_up !== true;
+  $("newCard").hidden = !(s.set_up === false || wasNew);
+  if ($("newCard").hidden) return;
+  const done = s.set_up !== false, now = s.setting_up;
+  if (now === "arm" || done) armDone = false;
+  else if (wasSettingUp === "arm" && !now && !s.setup_failed || s.arm_measured && !s.profile_stored) armDone = true;
+  wasSettingUp = now;
+  $("newTitle").textContent = done ? "Your door is set up" : "Set up this door";
+  $("newSteps").hidden = done; $("newDone").hidden = !done;
+  // `arm` is null if the tilt sensor doesn't answer: then it is up to the owner.
+  const check = (el, ok, text) => { el.className = ok && s.arm ? "check ok" : "check"; el.textContent = now ? "" : (ok && s.arm ? "✓ " : "") + text; return ok; };
+  const armOk = check($("chkArm"), s.arm !== "down",
+    s.arm === "up" ? "The arm is up" : s.arm === "down" ? "The arm is still down on the panel" : "Is the arm up? The door can't tell");
+  const doorOk = check($("chkDoor"), s.arm_measured && s.arm !== "up",
+    !s.arm_measured ? "After step 1" : s.arm === "up" ? "The arm is still up"
+    : s.arm ? "The arm is down. Is the doorway clear?" : "Is the arm down, and the doorway clear? The door can't tell");
+  $("btnNewArm").disabled = !!now || !armOk; $("btnNewDoor").disabled = !!now || !doorOk;
+  $("btnNewArm").className = armDone ? "" : "primary"; $("btnNewDoor").className = armDone ? "primary" : "";
+  const m = $("newMsg"), failed = !now && s.setup_failed;
+  m.className = failed ? "banner bad" : "banner warn";
+  m.children[0].textContent = now === "arm" ? "Measuring the arm. Keep clear…" : now ? "Learning the door. Keep clear…"
+    : failed ? "That didn't work: " + failed : armDone ? "The arm is measured. Now swing it back down onto the panel." : "";
+  m.hidden = !m.children[0].textContent;
+  $("btnNewStop").hidden = !now;
+  $("newCancelRow").hidden = !!now || !(s.arm_measured && s.profile_stored && s.travel_counts > 0);
+}
+$("btnNewStop").onclick = () => act("/api/stop", undefined, "Stopped");
+$("btnNewDone").onclick = () => { wasNew = false; if (last) renderNew(last); };
 
 // ------------------------------------------------------------------ the sensor's cells
 const CELLS = 16;
@@ -1014,13 +1090,17 @@ $("btnClearFault").onclick = () => act("/api/clear_fault", undefined, "Fault cle
 $("swAuto").onchange = e => act("/api/auto", { on: e.target.checked }, "Auto open " + (e.target.checked ? "on" : "off"));
 
 // Buttons that move the door or change what it has learned take two presses.
-for (const b of [$("btnCal"), $("btnRelearn"), $("btnMatterForget")]) {
+for (const b of [$("btnCal"), $("btnRelearn"), $("btnMatterForget"), $("btnNewArm"), $("btnNewDoor"), $("btnAgain"), $("btnNewCancel")]) {
   const label = b.textContent;
   b.onclick = () => {
     if (b.dataset.armed) {
       delete b.dataset.armed; b.textContent = label; clearTimeout(b.t);
       if (b === $("btnCal")) act("/api/calibrate", undefined, "Calibrating: the door will move");
       else if (b === $("btnMatterForget")) act("/api/matter/forget", undefined, "Forgetting the pairings, then opening pairing: about 10 seconds");
+      else if (b === $("btnNewArm")) act("/api/setup/arm", undefined, "Measuring the arm: it moves now");
+      else if (b === $("btnNewDoor")) act("/api/setup/door", undefined, "Learning the door: it moves now");
+      else if (b === $("btnAgain")) act("/api/setup/again", undefined, "The door is off. The steps are at the top of the page").then(() => scrollTo(0, 0));
+      else if (b === $("btnNewCancel")) act("/api/setup/cancel", undefined, "The door is back on").then(ok => { if (ok) wasNew = false; });
       else act("/api/relearn", undefined, "Relearning the empty doorway");
     } else {
       b.dataset.armed = "1"; b.textContent = b.dataset.confirm;
