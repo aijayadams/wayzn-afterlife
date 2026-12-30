@@ -164,6 +164,7 @@ def log(host, key, to):
         out = (name or to, int(port) if name else 514)
         udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     while True:
+        line = None
         try:
             line = Line(host, key)
             line.socket.settimeout(75)  # it says something every 30 s
@@ -181,6 +182,8 @@ def log(host, key, to):
                     print(said, flush=True)
         except (OSError, Refused) as e:  # it restarts, or the network is away
             print(f"{e}; again in 5 s", file=sys.stderr, flush=True)
+            if line:  # the door has room for two: one kept open here would keep the next try out
+                line.socket.close()
             time.sleep(5)
 
 
