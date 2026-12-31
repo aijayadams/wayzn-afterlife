@@ -63,7 +63,8 @@ static int32_t s_stall_allow = 0;
 // The travel the last accepted calibration measured (the STM's K), kept in NVS for the quick re-zero after a
 // power cut (src/quick_zero.h). 0 = none measured yet: the next power cut runs the full calibration.
 static int32_t s_cal_k = 0;
-static int32_t s_open_counts = -6136;            // set_open_to (8 in = 45.2 %)
+static constexpr int32_t OPEN_USUAL = -12272;    // 16 in
+static int32_t s_open_counts = OPEN_USUAL;       // how far to open, as set; openTo() is what this door can do
 static constexpr float COUNTS_PER_INCH = 767.0f; // the imp's set_open_to mapping (8 in = -6136, 12 in = -9204)
 static bool s_log = false;       // print every STM status line
 // The STM's learned motor-effort profile (open and close tables, 144 points each). auto_zero clears
@@ -116,7 +117,7 @@ static void loadSettings(ge2::Detector &d) {
   s_hold_s = prefs.getUInt("hold", 15);
   s_auto_close = prefs.getBool("aclose", true);
   s_obst = prefs.getBool("obst", true);
-  s_open_counts = prefs.getInt("opento", -6136);
+  s_open_counts = prefs.getInt("opento", OPEN_USUAL);
   s_expected_travel = prefs.getInt("etravel", 0);
   s_stall_allow = prefs.getInt("stallal", 0);
   s_cal_k = prefs.getInt("calk", 0);
@@ -124,7 +125,8 @@ static void loadSettings(ge2::Detector &d) {
   setOccupiedThreshold(d.p, clampSetting("occupied_threshold", prefs.getFloat("occ", 0.6f), OCC_MIN, OCC_MAX));
   const uint32_t muted = prefs.getUInt("muted", 0);
   d.p.muted = muted < ALL_CELLS ? muted : 0;
-  const uint32_t view = prefs.getUInt("cellview", 0);
+  // The half of the view that sees the door itself counts for nothing. Settings saved before there was a choice: the whole view.
+  const uint32_t view = prefs.getUInt("cellview", prefs.isKey("auto") ? 0 : 1);
   d.p.view = view < ge2::kViews ? view : 0;
   setPresenceThreshold(d.p, clampSetting("presence_threshold", prefs.getFloat("on2", 1.0f), PRES_MIN, PRES_MAX));
   // Settings of the original detector, removed with it (presence off level, noise floor, pixel mask).
@@ -145,6 +147,11 @@ static void saveSettings(const ge2::Detector &d) {
 }
 
 static void saveProfile() { prefs.putBytes("prof", prof_tab, sizeof prof_tab); }
+
+// The most the STM is asked to open, of the full travel: never into the end stop.
+static constexpr float OPEN_MOST = 0.95f;
+static int32_t openTo();
+static int32_t open_sent = 0;  // the last set_open_to
 
 // ---------- STM link ----------
 static HardwareSerial Stm(1);
@@ -347,7 +354,7 @@ static void pushConfig(bool zero_closed, int32_t k = 0) {
         n++;
       }
   }
-  send(String("set_open_to ") + s_open_counts);
+  send(String("set_open_to ") + (open_sent = openTo()));
   send("set_open_wait 15");  // unused: the brain closes the door itself
   send("set_button_op 1");   // the physical button works (opens from closed)
   n += 3;
@@ -951,13 +958,22 @@ static void autoLogic() {
 
 // ---------- settings API ----------
 // Validates every key first, then applies all of them (or none). Unknown keys and out-of-range
-// values are rejected, never clamped silently. Every change is logged (and so goes to syslog).
+// values are rejected, never clamped silently; only opening further than the door goes means as far as it goes. Every change is logged (and so goes to syslog).
 // Full travel: as the STM measured it, else the expected travel hint, else unknown (0).
 static int32_t travel() { return P.st.K > 0 ? P.st.K : s_expected_travel; }
 // For setting ranges when the travel isn't known: a generous bound (the STM's own range limits apply).
 static float travelOr() { return travel() > 0 ? travel() : 40000.0f; }
-static float openPercent() { return travel() > 0 ? roundf(-s_open_counts * 1000.0f / travel()) / 10.0f : 0; }
-static float openInches() { return roundf(-s_open_counts * 10.0f / COUNTS_PER_INCH) / 10.0f; }
+static int32_t openTo() {
+  const int32_t t = P.st.K > 0 ? P.st.K : s_cal_k > 0 ? s_cal_k : s_expected_travel;
+  const int32_t most = -lroundf(OPEN_MOST * t);
+  return t > 0 && s_open_counts < most ? most : s_open_counts;
+}
+// The travel was measured, or the setting changed: takes effect on the next open.
+static void tellOpenTo() {
+  if (tx_on && have_status && !configuring && !calibrating && openTo() != open_sent) send(String("set_open_to ") + (open_sent = openTo()));
+}
+static float openPercent() { return travel() > 0 ? roundf(-openTo() * 1000.0f / travel()) / 10.0f : 0; }
+static float openInches() { return roundf(-openTo() * 10.0f / COUNTS_PER_INCH) / 10.0f; }
 
 static bool applySettings(const char *body, String &err) {
   JsonDocument doc;
@@ -991,13 +1007,13 @@ static bool applySettings(const char *body, String &err) {
     else if (!strcmp(k, "hold_s")) { ok = num(v, k, 3, 600, f); hold = (uint32_t)lroundf(f); }
     else if (!strcmp(k, "open_percent")) {
       if (travel() <= 0) { err = "open_percent: travel not known yet"; ok = false; }
-      else { ok = num(v, k, 15, 95, f); open_counts = -lroundf(f * travel() / 100.0f); }
+      else { ok = num(v, k, 15, INFINITY, f); open_counts = -lroundf(fminf(f / 100.0f, OPEN_MOST) * travel()); }
     }
     else if (!strcmp(k, "open_inches")) {
-      ok = num(v, k, 0.15f * travelOr() / COUNTS_PER_INCH, 0.95f * travelOr() / COUNTS_PER_INCH, f);
-      open_counts = -lroundf(f * COUNTS_PER_INCH);
+      ok = num(v, k, 0.15f * travelOr() / COUNTS_PER_INCH, INFINITY, f);
+      open_counts = -lroundf(fminf(f * COUNTS_PER_INCH, OPEN_MOST * travelOr()));
     }
-    else if (!strcmp(k, "open_counts")) { ok = num(v, k, -0.95f * travelOr(), -0.15f * travelOr(), f); open_counts = lroundf(f); }
+    else if (!strcmp(k, "open_counts")) { ok = num(v, k, -INFINITY, -0.15f * travelOr(), f); open_counts = lroundf(fmaxf(f, -OPEN_MOST * travelOr())); }
     else if (!strcmp(k, "expected_travel")) {
       ok = num(v, k, 0, 40000, f);
       etravel = lroundf(f);
@@ -1049,7 +1065,6 @@ static bool applySettings(const char *body, String &err) {
   logChange("muted_cells", String((unsigned)det2.p.muted), String((unsigned)muted));
   if (noise_given) OUT.printf("# setting noise_c %.2f ignored: unused since the v2 detector (it learns the pixel noise)\n", noise);
   if (s_obst && !obst) OUT.println("# WARNING: obstruction detection OFF: only the STM's own effort detection stops a close");
-  bool open_changed = open_counts != s_open_counts;
   s_auto = auto_open; s_auto_close = auto_close; s_obst = obst; s_hold_s = hold; s_open_counts = open_counts;
   s_expected_travel = etravel;
   s_stall_allow = stall_allow;
@@ -1057,7 +1072,6 @@ static bool applySettings(const char *body, String &err) {
   setOccupiedThreshold(det2.p, occ);
   det2.p.muted = lroundf(muted), det2.p.view = lroundf(view);
   saveSettings(det2);
-  if (open_changed && tx_on) send(String("set_open_to ") + s_open_counts);  // takes effect on the next open
   return true;
 }
 
@@ -1213,7 +1227,7 @@ static void apiPoll() {
   sn.auto_close = s_auto_close;
   sn.obst = s_obst;
   sn.hold_s = s_hold_s;
-  sn.open_counts = s_open_counts;
+  sn.open_counts = openTo();
   sn.open_percent = openPercent();
   sn.open_inches = openInches();
   sn.expected_travel = s_expected_travel;
@@ -1755,6 +1769,7 @@ void loop() {
   while (Stm.available()) handleStmByte((char)Stm.read());
   gridEye();
   obstruction();
+  tellOpenTo();
   autoLogic();
   apiPoll();
 #ifdef WAYZN_MATTER

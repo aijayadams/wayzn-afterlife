@@ -910,7 +910,7 @@ impl<B: Board> Control<B> {
 
     /// The open position, counts from the closed door.
     fn open_at(&self) -> i32 {
-        if self.settings.open_counts != 0 { self.settings.open_counts } else { -self.install.closed.unwrap_or(0) }
+        self.settings.open_at(self.install.closed.unwrap_or(0))
     }
 
     fn report(&mut self, dir: Option<Dir>) {

@@ -245,7 +245,7 @@ struct Scenario { const char *name; std::function<void()> before; std::vector<St
 
 // A door set up and calibrated: closed, position known, auto-open on, the travel and the profile kept.
 static void firstTime() {
-  CHECK(ask(api::CMD_SETTINGS, "{\"expected_travel\":13588,\"auto_open\":true}"));
+  CHECK(ask(api::CMD_SETTINGS, "{\"expected_travel\":13588,\"auto_open\":true,\"open_inches\":8}"));
   CHECK(until(260, [] { return closed() && known(); }));
   run(30);
   CHECK(api::snap.profile_stored);
@@ -259,6 +259,44 @@ static const std::vector<Scenario> kScenarios = {
        firstTime();
        CHECK(W->autozeros == 1);
        CHECK(api::snap.travel == T || abs(api::snap.travel - T) < 10);
+     }}}},
+    {"a new door opens 16 in, sees a dog, and never goes for the end stop", [] {}, {
+       {true, [] {
+          run(1);
+          CHECK(api::snap.open_counts == -12272 && api::snap.cell_view == 1 && api::snap.muted_cells == 0);
+          CHECK(ask(api::CMD_SETTINGS, "{\"auto_open\":true}"));
+          CHECK(until(260, [] { return closed() && known(); }));
+          run(30);
+          CHECK(W->open_to == -12272);
+          dogComes();
+          CHECK(until(15, open));
+          CHECK(fabs(W->at + 12272) < 60);
+          dogGoes();
+          CHECK(until(60, closed));
+          for (const char *all : {"{\"open_inches\":28583}", "{\"open_percent\":100}", "{\"open_counts\":-1e30}"}) {
+            CHECK(ask(api::CMD_SETTINGS, "{\"open_inches\":8}")); run(1);
+            CHECK(W->open_to == -6136);
+            CHECK(ask(api::CMD_SETTINGS, all)); run(1);
+            CHECK(abs(W->open_to + 12909) < 12 && api::snap.open_counts == W->open_to);
+          }
+          CHECK(!ask(api::CMD_SETTINGS, "{\"open_inches\":2.5}") && !ask(api::CMD_SETTINGS, "{\"open_inches\":-8}"));
+        }}}},
+    {"set to open further than the door turns out to go", [] {}, {
+       {true, [] {
+          CHECK(ask(api::CMD_SETTINGS, "{\"open_inches\":28583,\"auto_open\":true}"));
+          CHECK(until(260, [] { return closed() && known(); }));
+          run(3);
+          CHECK(abs(W->open_to + 12909) < 12 && fabs(api::snap.open_percent - 95) < 0.2);
+          CHECK(ask(api::CMD_OPEN) && until(25, open));
+          CHECK(W->at > -T + 500);
+        }},
+       {true, [] {  // after a power cut the kept travel does, before anything is measured
+          CHECK(until(60, [] { return W->open_to != -6136; }));
+          CHECK(abs(W->open_to + 12909) < 12);
+        }}}},
+    {"settings saved before the cells could be moved keep the whole view", [] { bool on = true; sim::nvs["auto"].assign((uint8_t *)&on, (uint8_t *)&on + 1); }, {{true, [] {
+       run(1);
+       CHECK(api::snap.cell_view == 0);
      }}}},
     {"opens for a dog, closes behind it", [] {}, {{true, [] {
        firstTime();
@@ -299,7 +337,7 @@ static const std::vector<Scenario> kScenarios = {
        {true, [] {
           firstTime();
           CHECK(!ask(api::CMD_SETTINGS, "{\"muted_cells\":65535}") && !ask(api::CMD_SETTINGS, "{\"muted_cells\":1.5}"));
-          CHECK(ask(api::CMD_SETTINGS, "{\"muted_cells\":1536}"));  // where this dog stands
+          CHECK(ask(api::CMD_SETTINGS, "{\"cell_view\":0,\"muted_cells\":1536}"));  // where this dog stands
           dogComes(), run(20);
           CHECK(closed() && !api::snap.occupied && api::snap.cells.heat[9] > 1);
           dogGoes(), run(60);

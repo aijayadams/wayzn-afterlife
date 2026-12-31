@@ -138,6 +138,8 @@ fn stored() -> (Install, Settings, Option<[f32; 3]>) {
         on: flag("door_on", false),
         learned: bytes("learned").and_then(|b| Learned::from_bytes(&b)),
     };
+    // Settings saved before there was a choice: the whole view, as it was.
+    let view = if storage::get::<bool>("door", "auto").is_some() { 0 } else { d.view };
     let settings = Settings {
         auto_open: flag("auto", d.auto_open),
         auto_close: flag("aclose", d.auto_close),
@@ -149,7 +151,7 @@ fn stored() -> (Install, Settings, Option<[f32; 3]>) {
         presence: float("on2", d.presence).clamp(0.5, 10.0),
         occupied: float("occ", d.occupied).clamp(0.4, d.occupied),
         muted: storage::get::<u32>("door", "muted").filter(|m| *m < ALL_CELLS).unwrap_or(0) as u16,
-        view: storage::get::<u32>("door", "cellview").filter(|v| *v < VIEWS.into()).unwrap_or(0) as u8,
+        view: storage::get::<u32>("door", "cellview").filter(|v| *v < VIEWS.into()).map_or(view, |v| v as u8),
     };
     let arm = bytes("arm_ref").filter(|b| b.len() == 12).map(|b| {
         let mut v = b.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b));

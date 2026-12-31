@@ -3,7 +3,7 @@
 use std::{cell::RefCell, rc::Rc};
 
 use door_logic::{
-    board::{Board, Command, Light},
+    board::{Board, Command, Kept, Light},
     control::{Control, Install},
     door::Fault,
     settings::{Learned, Settings},
@@ -627,6 +627,23 @@ fn opens_as_far_as_it_is_told() {
     assert!(ask(&mut d, Command::Open).ok);
     for_s(&mut d, 10);
     assert_eq!((d.board.x, state(&d)), (3000.0, "open"));
+}
+
+/// As a new door is set: 16 inches, or all the way on a door that has less, and it says so.
+#[test]
+fn open_distance_of_a_new_door() {
+    for (closed, open) in [(CLOSED as i32, -12_272), (11_000, -11_000)] {
+        let install = Install { closed: Some(closed), ..installed() };
+        let kept = Kept { pos: Some(closed), ..Kept::default() };
+        let mut d = Control::new(Sim::at(closed as f32), install, Settings::default(), Some(kept));
+        assert!(ask(&mut d, Command::Open).ok);
+        until(&mut d, 40, "open", |d| d.is_open());
+        for_s(&mut d, 1);
+        assert!((d.board.x - (closed + open) as f32).abs() < 45.0, "{closed}: {}", d.board.x);
+        assert_eq!((state(&d), d.door.fault), ("open", None));
+        let s = d.board.status.as_ref().unwrap();
+        assert_eq!(s.settings.open_at(closed), open);
+    }
 }
 
 /// With heat in the doorway not stopping a close, the sensor still has to work, and dogs still get out.

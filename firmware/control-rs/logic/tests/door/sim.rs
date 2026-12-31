@@ -376,7 +376,7 @@ pub fn installed() -> Install {
 /// Set up, at x. kept: as after a software restart, else as after a power cut.
 pub fn door(x: f32, kept: bool) -> Door {
     let kept = kept.then(|| Kept { pos: Some(x as i32), ..Kept::default() });
-    let settings = Settings { auto_open: true, ..Settings::default() };
+    let settings = Settings { auto_open: true, open_counts: 0, view: 0, ..Settings::default() };
     Control::new(Sim::at(x), installed(), settings, kept)
 }
 

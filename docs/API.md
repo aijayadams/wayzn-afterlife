@@ -90,13 +90,13 @@ In `/api/status` under `settings`; written with `POST /api/settings`:
 | `auto_close` | bool | after a presence open, close once the doorway has been clear for `hold_s` (only while `auto_open` is on) |
 | `obstruction_detection` | bool | Grid-EYE "occupied" blocks closing and reverses a close. On the Board swap not in the last 5 cm, nor in the first close after a power cut, where only the motor current stops the door. Off leaves only the motor-current limit (logged as a warning) |
 | `hold_s` | 3..600 | seconds the doorway must be clear before an auto-close |
-| `open_percent` | 15..95 | open position as % of full travel |
-| `open_inches` | 2.7..16.8 | the same, in inches of door opening (767 counts per inch; 8.0 = -6136) |
-| `open_counts` | -12908..-2038 | the same, in encoder counts (exact) |
+| `open_percent` | 15 or more | open position as % of full travel. More than the door can do is as far as it goes: 95 % on the ESP32 Add-on. A new door starts at 16 in, or as far as it goes if that is less |
+| `open_inches` | 15 % of the travel or more | the same, in inches of door opening (767 counts per inch; 8.0 = -6136) |
+| `open_counts` | the same, negative | the same, in encoder counts (exact) |
 | `presence_threshold` | 0.5..10 | detector score (summed smoothed rise over the per-pixel floor, in reference-pixel °C) that means "a dog wants out" (lower = more sensitive); presence drops at half of it. Default 1.0: dogs at the door score 1.5-7, a person 9-17, the empty doorway <= 0.25 (hence the 0.5 floor: noise must not open the door) |
 | `occupied_threshold` | 0.4..0.6 | the safety level: the smoothed rise of a single pixel (reference-pixel °C) that means the doorway is not clear; cleared at 3/4 of it after 3 s quiet. Default **and maximum** 0.6: it can only be made more sensitive. Other values are rejected ([why](DETECTION.md#the-two-levels)) |
 | `muted_cells` | whole number, 0..65534 | cells of the thermal sensor's view that count for nothing: heat there neither opens the door nor holds back or reverses a close ([what to know first](DETECTION.md#muted-cells)). Bit c = cell c, 4 to a row, numbered row by row like the pixels. 0 = none. All 16 (65535) is rejected |
-| `cell_view` | 0, 1 or 2 | what the 16 cells cover. 0: the whole view, 2 x 2 pixels a cell. 1 or 2: only the sensor's pixel columns 0-3 or 4-7, 1 wide and 2 high, and the other half counts for nothing, for a sensor half of whose view the door fills. A change turns every cell back on unless `muted_cells` comes with it, and starts `cell_dogs` anew |
+| `cell_view` | 0, 1 or 2 | what the 16 cells cover. 0: the whole view, 2 x 2 pixels a cell. 1 or 2: only the sensor's pixel columns 0-3 or 4-7, 1 wide and 2 high, and the other half counts for nothing, for a sensor half of whose view the door fills. A new door starts with 1: columns 4-7 see the door itself. A change turns every cell back on unless `muted_cells` comes with it, and starts `cell_dogs` anew |
 | `noise_c` | 0.2..2 | accepted for old clients and ignored |
 | `expected_travel` | 0, or 2000..40000 | the door's full travel in encoder counts: a calibration measuring more than 2 % off is rejected and retried, and the travel used to zero as closed when the STM restarts at the closed end mid-calibration (0 = none: no check, and that zero isn't inferred) |
 | `expected_travel_inches` | 0, or 2.6..52.1 | the same, in inches (767 counts per inch) |
@@ -208,7 +208,7 @@ The Board swap drives the motor itself, so some things differ:
 | `position` | `known` or `unknown`, never `inferred`. After a power cut it touches the open end and knows again |
 | `POST /api/close` with the position unknown | Finds the open end first, then closes |
 | `POST /api/calibrate` | Finds the open end and the closed door again and learns the normal current: about 3 minutes, two full closes and opens, then closes. Refused as on the ESP32 Add-on |
-| `open_percent`, `open_inches`, `open_counts` | Up to fully open (100 %), which is also the default |
+| `open_percent`, `open_inches`, `open_counts` | As far as it goes is fully open (100 %) |
 | `last_move_effort` | How close the move came to "something in the way": the highest rise in current, in % of the rise that would have stopped it. 100 = it stopped. A door open on the Board swap keeps going through a push (a dog shoving the panel), so there it can be over 100 without stopping. `effort_current` and `effort_limit` are the mA at that moment and the mA that would have stopped it |
 | `expected_travel` | Checked by a calibration started from Home Assistant: a closed position more than 2 % off is not saved |
 | `stall_allowance` | Stored and reported, not used |

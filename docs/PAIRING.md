@@ -100,7 +100,11 @@ button, stops it.
 
    <img src="images/setup/arm-down.svg" width="150" alt="The arm level again, lying on the panel">
 
-3. Try **Open** and **Close**, then turn on **Auto open**. It is off on a new door.
+3. Try **Open** and **Close**. A new door opens 16 inches, or all the way if it has less; **Open width** on the door page changes that.
+4. **Check that it sees a dog:** walk up to the door from inside, and **Doorway** has to say "Not clear". A new door ignores the
+   half of the sensor's view that sees the door itself. If it doesn't notice you, open **What the thermal sensor sees** and
+   press **Use the whole view**.
+5. Turn on **Auto open**. It is off on a new door.
 
 Moved the board to a different door, or changed something about it? On the door page, open **Maintenance** and press **Teach
 the door again**, twice. Until you finish or press **Cancel**, the door doesn't move, not even for a dog.

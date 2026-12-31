@@ -98,7 +98,7 @@ impl Status {
         let amps = |ma: i32| ma as f32 / 1000.0;
         let closed = self.closed_at.unwrap_or(0);
         let s = &self.settings;
-        let open = if s.open_counts == 0 { -closed } else { s.open_counts };
+        let open = s.open_at(closed);
         let inches = |counts: i32| libm::roundf(counts as f32 * 100.0 / COUNTS_PER_INCH) / 100.0;
         let open_percent = if closed == 0 { 0.0 } else { tenth(-open as f32 * 100.0 / closed as f32) };
         let mut o = String::with_capacity(2000);

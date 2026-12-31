@@ -22,7 +22,7 @@ pub struct Settings {
     /// Heat in the doorway stops a close.
     pub obstruction: bool,
     pub hold_s: u32,
-    /// The open position, counts from the closed door (negative). 0 = as far as it goes.
+    /// The open position, counts from the closed door (negative). 0, or more than this door has = as far as it goes.
     pub open_counts: i32,
     /// What a calibration should find; 0 = no check.
     pub expected_travel: i32,
@@ -46,13 +46,13 @@ impl Default for Settings {
             auto_close: true,
             obstruction: true,
             hold_s: 15,
-            open_counts: 0,
+            open_counts: -(16.0 * COUNTS_PER_INCH) as i32,
             expected_travel: 0,
             stall_allowance: 0,
             presence: 1.0,
             occupied: OCC_PEAK_MAX,
             muted: 0,
-            view: 0,
+            view: 1, // the other half sees the door itself
         }
     }
 }
@@ -85,11 +85,26 @@ fn number(key: &str, v: &Value, lo: f32, hi: f32) -> Result<f32, String> {
     if (lo..=hi).contains(&v) { Ok(v) } else { Err(format!("{key} out of range {lo:.2}..{hi:.2}")) }
 }
 
+/// How far to open: too narrow for a dog is refused.
+fn distance(key: &str, v: &Value, least: f32) -> Result<f32, String> {
+    let v = v.as_f64().ok_or_else(|| format!("{key} must be a number"))? as f32;
+    if v >= least { Ok(v) } else { Err(format!("{key}: at least 15 % of the way")) }
+}
+
 fn flag(key: &str, v: &Value) -> Result<bool, String> {
     v.as_bool().ok_or_else(|| format!("{key} must be true or false"))
 }
 
 impl Settings {
+    /// How far it opens, counts from the closed door (negative). closed: the door's full travel, 0 = not known yet.
+    pub fn open_at(&self, closed: i32) -> i32 {
+        match self.open_counts {
+            0 => -closed,
+            open if closed != 0 => open.max(-closed),
+            open => open,
+        }
+    }
+
     /// The settings changed as the body says, or why not: nothing is changed then. closed: the door's full travel.
     pub fn changed(&self, body: &str, closed: Option<i32>) -> Result<Self, String> {
         let Entries(entries) = serde_json::from_str(body).map_err(|_| "body must be a JSON object")?;
@@ -107,9 +122,15 @@ impl Settings {
                 "auto_close" => new.auto_close = flag(k, v)?,
                 "obstruction_detection" => new.obstruction = flag(k, v)?,
                 "hold_s" => new.hold_s = roundf(num(3.0, 600.0)?) as u32,
-                "open_percent" => open = num(15.0, 100.0)? * -full / 100.0,
-                "open_inches" => open = num(0.15 * full / inch, full / inch + 0.05)? * -inch,
-                "open_counts" => open = num(-full, -0.15 * full)?,
+                // More than the door has is all the way.
+                "open_percent" => open = distance(k, v, 15.0)?.min(100.0) * -full / 100.0,
+                "open_inches" => open = distance(k, v, 0.15 * full / inch)?.min(full / inch) * -inch,
+                "open_counts" => {
+                    open = {
+                        let v = v.as_f64().map_or(Value::Null, |v| Value::from(-v));
+                        -distance(k, &v, 0.15 * full)?.min(full)
+                    }
+                }
                 "expected_travel" => travel = Some(num(0.0, 40000.0)?),
                 "expected_travel_inches" => travel = Some(num(0.0, 40000.0 / inch)? * inch),
                 "stall_allowance" => new.stall_allowance = roundf(num(0.0, 200.0)?) as i32,
@@ -215,12 +236,8 @@ mod tests {
     #[test]
     fn limits() {
         let inch = COUNTS_PER_INCH as f64;
-        let full = CLOSED as f64;
         for (key, lo, hi) in [
             ("hold_s", 3.0, 600.0),
-            ("open_percent", 15.0, 100.0),
-            ("open_inches", 0.15 * full / inch, full / inch + 0.05),
-            ("open_counts", -full, -0.15 * full),
             ("expected_travel", 0.0, 40_000.0),
             ("expected_travel_inches", 0.0, 40_000.0 / inch),
             ("stall_allowance", 0.0, 200.0),
@@ -257,6 +274,34 @@ mod tests {
             assert_eq!(set(all).unwrap().open_counts, 0, "{all}");
         }
         assert_eq!(set("{}"), Ok(Settings::default()));
+    }
+
+    #[test]
+    fn how_far_it_opens() {
+        // More than the door has is all the way; too narrow for a dog is refused.
+        for all in ["\"open_inches\":28583", "\"open_inches\":1e300", "\"open_percent\":101", "\"open_counts\":-40000"]
+        {
+            assert_eq!(set(&format!("{{{all}}}")).unwrap().open_counts, 0, "{all}");
+        }
+        for ok in ["\"open_inches\":2.7", "\"open_percent\":15", "\"open_counts\":-2014"] {
+            assert!((-2075..=-2013).contains(&set(&format!("{{{ok}}}")).unwrap().open_counts), "{ok}");
+        }
+        for bad in [
+            "\"open_inches\":2.6",
+            "\"open_percent\":14.9",
+            "\"open_counts\":-2000",
+            "\"open_counts\":5000",
+            "\"open_inches\":-8",
+            "\"open_inches\":\"8\"",
+            "\"open_counts\":null",
+        ] {
+            assert!(set(&format!("{{{bad}}}")).is_err(), "{bad}");
+        }
+        // A new door: 16 inches, or all the way where there is less.
+        let new = Settings::default();
+        assert_eq!((new.open_at(0), new.open_at(CLOSED), new.open_at(10_000)), (-12_272, -12_272, -10_000));
+        assert_eq!(new.changed("{\"hold_s\":20}", Some(10_000)).unwrap().open_counts, 0);
+        assert_eq!(Settings { open_counts: 0, ..new }.open_at(CLOSED), -CLOSED);
     }
 
     #[test]
