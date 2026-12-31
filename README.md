@@ -113,7 +113,7 @@ and Home Assistant or a web browser. To build the firmware yourself you also nee
    ([details](firmware/h2-door/README.md#build-and-flash)), or its
    [ready-made firmware](firmware/README.md#ready-made-firmware).
 4. **Power off, take out Wayzn's board and fit ours** with the same cables: 12 V, motor, thermal sensor, encoder.
-5. **Power the door, stand clear and teach it the door once** from the [console](firmware/control-rs/README.md#put-it-on-a-door):
+5. **Power the door, stand clear and teach it the door once** with two buttons on the door page ([how](docs/PAIRING.md#step-3-teach-it-your-door-board-swap)):
    the ends of its travel, the closed position and the normal motor current. After that, a power cut only makes it touch
    the open end.
 6. **Optional: add it to Apple Home, Google Home or another Matter app** by scanning the code Home Assistant or the
@@ -126,7 +126,7 @@ commands and the tests to run first.
 
 | | |
 |---|---|
-| **Using it** | [Pairing guide](docs/PAIRING.md) · [Button and light (Board swap)](firmware/control-rs/README.md#the-button) · [API and settings](docs/API.md) · [Encryption](docs/ENCRYPTION.md) |
+| **Using it** | [Pairing guide](docs/PAIRING.md) · [Finding out what's wrong](docs/DEBUGGING.md) · [Button and light (Board swap)](firmware/control-rs/README.md#the-button) · [API and settings](docs/API.md) · [Encryption](docs/ENCRYPTION.md) |
 | **ESP32 Add-on** | [Wiring and design](docs/ADD-ON.md) · [Firmware](firmware/brain/README.md) |
 | **Board swap** | [The control board](docs/CONTROL-BOARD.md) · [Parts, pins and ordering](hardware/control-board/README.md) · [Firmware](firmware/control-rs/README.md) · [Matter firmware](firmware/h2-door/README.md) |
 | **Both** | [Dog detection](docs/DETECTION.md) · [Firmware overview](firmware/README.md) |

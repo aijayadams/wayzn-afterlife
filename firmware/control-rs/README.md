@@ -92,7 +92,7 @@ files the detector tests replay. Presence is also logged as it starts and ends, 
 
 ## Console
 
-`WAYZN_DOOR_KEY=<the door key> python3 tools/door.py wayzn-control.local`, encrypted (`pip install noiseprotocol`). `?` lists everything.
+`WAYZN_DOOR_KEY=<the door key> python3 tools/door.py wayzn-control.local`, encrypted (`pip install noiseprotocol`). `?` lists everything. How to use it to find a problem: [DEBUGGING.md](../../docs/DEBUGGING.md).
 
 | Command | |
 |---|---|

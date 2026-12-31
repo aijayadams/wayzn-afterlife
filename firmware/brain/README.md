@@ -63,7 +63,7 @@ Only holds that start after power-up count.
 
 ## Console
 
-`WAYZN_DOOR_KEY=<the door key> python3 tools/door.py wayzn-esp.local`, encrypted (`pip install noiseprotocol`). `?` lists everything.
+`WAYZN_DOOR_KEY=<the door key> python3 tools/door.py wayzn-esp.local`, encrypted (`pip install noiseprotocol`). `?` lists everything. How to use it to find a problem: [DEBUGGING.md](../../docs/DEBUGGING.md).
 
 | Command | |
 |---|---|

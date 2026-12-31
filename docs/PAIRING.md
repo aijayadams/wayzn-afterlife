@@ -111,7 +111,7 @@ the door again**, twice. Until you finish or press **Cancel**, the door doesn't 
 
 Each button works once the door sees that the arm is in the right place. **The door doesn't watch for dogs during these steps:
 you do.** If a step fails, the page says why; put it right
-and press the button again. Still stuck? The [console](../firmware/control-rs/README.md#console) shows every detail.
+and press the button again. Still stuck? See [what's wrong](DEBUGGING.md).
 
 ## Done
 
