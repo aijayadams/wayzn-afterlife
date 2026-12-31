@@ -39,7 +39,7 @@ These only read. None of them moves the door.
 |---|---|---|
 | Everything at once | `status` | `status` |
 | The thermal sensor | `ge` | `ge` |
-| The accelerometer (is the arm up?) | `arm` | None fitted |
+| The accelerometer (is the arm up?) | `arm` | Not used: there is one on Wayzn's board, but the firmware doesn't read it |
 | The motor current it learned | In the log of each move | `profile` |
 | What just happened | The log | The log |
 
