@@ -32,7 +32,7 @@ struct World {
   // the doorway and the door's quirks
   double dog = 0, room = 20, block = 1e9, drift = 0;
   uint32_t cold_at = 0;
-  bool sensor = true, starts = true, cal_hangs = false, cal_browns = false;
+  bool sensor = true, starts = true, cal_hangs = false, cal_browns = false, no_profile = false;
   // what must not happen
   int cmd_in_cal = 0, zero_moving = 0, closed_lie = 0, on_dog = 0, autozeros = 0, quicks = 0;
   uint32_t dog_ms = 0, lie_ms = 0;
@@ -178,7 +178,7 @@ static void stmTick() {
     case 0x10: if (t > 300 && opening(1.25, -100000)) W->enc = -W->at, W->K = 0, go(0x14, 2); break;
     case 0x14:
       if (W->cal_measured && p() >= -94) { for (int i = 0; i < 143; i++) W->prof[0][i] = 500 + i, W->prof[1][i] = 400 + i;
-        W->zerod = W->profiled = true; go(0x0E, 3); break; }
+        W->zerod = true, W->profiled = !W->no_profile; go(0x0E, 3); break; }
       if (!stuck(0.95, W->cal_measured ? -70 : 0) || W->cal_hangs) break;
       if (W->cal_browns) { boot(); break; }
       W->K = (int)lround(W->at + W->enc), W->cal_measured = true, go(0x15, 2);
@@ -293,6 +293,24 @@ static const std::vector<Scenario> kScenarios = {
        {true, [] {  // after a power cut the kept travel does, before anything is measured
           CHECK(until(60, [] { return W->open_to != -6136; }));
           CHECK(abs(W->open_to + 12909) < 12);
+        }}}},
+    {"a calibration that ends without a profile: it opens, also when asked at once, and after a power cut", [] { W->no_profile = true; }, {
+       {true, [] {
+          CHECK(until(260, closed) && W->U == 0x0E);
+          CHECK(ask(api::CMD_OPEN));
+          CHECK(until(30, open));
+          CHECK(ask(api::CMD_CLOSE) && until(40, closed));
+          CHECK(known() && !api::snap.fault[0] && W->autozeros == 1 && W->cmd_in_cal == 0);
+          CHECK(ask(api::CMD_SETTINGS, "{\"auto_open\":true}"));
+          run(5), dogComes();
+          CHECK(until(20, open));
+          dogGoes();
+          CHECK(until(60, closed));
+        }},
+       {true, [] {
+          CHECK(until(260, [] { return closed() && known(); }));
+          run(10);
+          CHECK(W->autozeros == 2 && ask(api::CMD_OPEN) && until(20, open));
         }}}},
     {"settings saved before the cells could be moved keep the whole view", [] { bool on = true; sim::nvs["auto"].assign((uint8_t *)&on, (uint8_t *)&on + 1); }, {{true, [] {
        run(1);

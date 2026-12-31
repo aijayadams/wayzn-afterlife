@@ -36,7 +36,7 @@ static constexpr uint8_t GE_ADDR = 0x69;
 static constexpr uint32_t SEND_GAP_MS = 250;        // the STM shell drops lines sent back to back
 static constexpr uint32_t KEEPALIVE_MS = 20000;     // a line < 25 s apart keeps 1.5 s status
 static constexpr uint32_t SILENT_RESET_MS = 30000;  // STM prints at least every 10 s
-static constexpr uint32_t MOVE_TIMEOUT_MS = 45000, CAL_TIMEOUT_MS = 180000;
+static constexpr uint32_t MOVE_TIMEOUT_MS = 45000, CAL_TIMEOUT_MS = 180000, CAL_REST_MS = 5000;
 static constexpr int REVERSALS_FAULT = 3;
 static constexpr uint32_t REVERSAL_WINDOW_MS = 120000;
 
@@ -506,8 +506,16 @@ static void onStatus() {
   // STM running but not set up (e.g. it restarted while we weren't listening): set it up.
   // (Without a stored profile Z stays 0 until a calibration: nothing to resend.)
   if (prof_ok && !(s.Z & 2) && !configuring && !calibrating && millis() - last_cfg_ms > 30000) pushConfig(false);
-  if (calibrating && s.Z == 3 && !stm::moving(stm::phase(s.U)) && stm::phase(s.U) != stm::PH_UNKNOWN) {
+  // Zeroed and at rest: done. Usually it is profiled too (Z=3), but a door of 9190 counts of travel ended at rest, closed
+  // and without: then it goes on with the STM's default margins, or every open would wait for ever.
+  static uint32_t cal_rest = 0;
+  const bool cal_still = calibrating && (s.Z & 1) && !stm::moving(stm::phase(s.U)) && stm::phase(s.U) != stm::PH_UNKNOWN;
+  if (!cal_still) cal_rest = 0;
+  else if (!cal_rest) cal_rest = millis() | 1;
+  if (cal_still && ((s.Z & 2) || millis() - cal_rest >= CAL_REST_MS)) {
     calibrating = false;
+    cal_rest = 0;
+    if (!(s.Z & 2)) OUT.println("# calibration: the STM learned no profile: it uses its default margins, and a power cut means a full calibration");
     float off = s_expected_travel > 0 ? fabsf((float)s.K - s_expected_travel) / s_expected_travel : 0;
     if (off > CAL_TRAVEL_TOL) {
       // e.g. a pass that stopped on something short of the end: the zero is wrong, so is every

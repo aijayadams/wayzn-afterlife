@@ -143,7 +143,7 @@ The door page says it in short. The log has the reason:
 
 | In the log | Meaning |
 |---|---|
-| `measure: failed (... counts; expected 10000 to 16000)` | The arm met something, or has an unusual length. Is there room for it to slide all the way out? |
+| `measure: failed (... counts; expected 6000 to 16000)` | The arm met something, or has an unusual length. Is there room for it to slide all the way out? |
 | `closed: not found, something in the way` | The panel stopped long before the arm's end |
 | `closed: not saved, the two disagree or it's too far from the end` | It met something twice, but not in the same place, or too early to be the door frame |
 | `closed: not saved, ... off the expected travel` | **Expected travel** is set to something else. 0 turns the check off |

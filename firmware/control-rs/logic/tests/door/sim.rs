@@ -64,6 +64,8 @@ pub struct Sim {
     pub held: Vec<u32>,
     pub arm_kept: u32,
     pub no_tilt: bool,
+    /// So much less travel than most: the arm's, and with it the closed door.
+    pub shorter: f32,
     pub relearned: u32,
     pub saved: Vec<Settings>,
     pub saved_closed: Option<i32>,
@@ -129,6 +131,7 @@ impl Sim {
             held: Vec::new(),
             arm_kept: 0,
             no_tilt: false,
+            shorter: 0.0,
             relearned: 0,
             saved: Vec::new(),
             saved_closed: None,
@@ -155,7 +158,7 @@ impl Sim {
     pub fn at_end(&self) -> bool {
         match self.dir {
             Dir::Open => self.x <= 0.0,
-            Dir::Close => self.x >= TRAVEL as f32,
+            Dir::Close => self.x >= TRAVEL as f32 - self.shorter,
         }
     }
 
@@ -165,7 +168,7 @@ impl Sim {
             return 0.0;
         }
         let into = |from: f32| (self.x - from).max(0.0) * 12.0;
-        (if self.bare { 0.0 } else { into(CLOSED - 30.0) }) + self.block.map_or(0.0, into)
+        (if self.bare { 0.0 } else { into(CLOSED - self.shorter - 30.0) }) + self.block.map_or(0.0, into)
     }
 
     pub fn ma(&self) -> f32 {
@@ -191,7 +194,7 @@ impl Sim {
         let speed = if self.at_end() || self.jam || self.wire_off { 0.0 } else { speed };
         let want = if self.dir == Dir::Close { speed } else { -speed };
         self.v += (want - self.v) * (dt / 0.03).min(1.0);
-        self.x = (self.x + self.v * dt).clamp(-3.0, TRAVEL as f32 + 3.0);
+        self.x = (self.x + self.v * dt).clamp(-3.0, TRAVEL as f32 - self.shorter + 3.0);
         if self.load() > 0.0 {
             self.push = self.push.max(self.ma());
         }

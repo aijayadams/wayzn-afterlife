@@ -19,7 +19,7 @@ use crate::{
 const END_NEAR: i32 = 40;
 /// The longest arm travel there is.
 const TRAVEL_MAX: i32 = 16000;
-const TRAVEL_MIN: i32 = 10000;
+const TRAVEL_MIN: i32 = 6000;
 /// A full close stops this far short of the frame, then presses home slowly.
 const PRESS_FROM: i32 = 150;
 /// The last 15 mm of a close: the panel slows down and meets the seal, which takes more current.

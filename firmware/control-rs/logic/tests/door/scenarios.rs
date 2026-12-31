@@ -629,6 +629,31 @@ fn opens_as_far_as_it_is_told() {
     assert_eq!((d.board.x, state(&d)), (3000.0, "open"));
 }
 
+/// Wayzn's arms come in more than one length: one of 12 inches is on a real door.
+#[test]
+fn a_new_door_with_a_short_arm() {
+    let mut d = Control::new(Sim::at(300.0), Install::default(), Settings::default(), None);
+    d.board.shorter = 4400.0;
+    (d.board.bare, d.board.arm_up) = (true, true);
+    assert!(ask(&mut d, Command::Measure).ok);
+    until(&mut d, 200, "measured", |d| d.board.saved_travel.is_some());
+    until(&mut d, 60, "back in", |d| !d.board.awake);
+    (d.board.bare, d.board.arm_up) = (false, false);
+    for_s(&mut d, 5);
+    assert!(ask(&mut d, Command::SetUp).ok);
+    until(&mut d, 400, "on", |d| d.board.arm_kept > 0);
+    let closed = d.board.saved_closed.unwrap();
+    assert!((closed - 9024).abs() < 30, "{closed}");
+    for _ in 0..2 {
+        assert!(ask(&mut d, Command::Close).ok);
+        until(&mut d, 60, "closed", |d| d.is_closed());
+        assert!(ask(&mut d, Command::Open).ok);
+        until(&mut d, 60, "open", |d| d.is_open());
+        assert!(d.board.x < 60.0, "16 inches is more than it has: all the way, {}", d.board.x);
+    }
+    assert_eq!(d.door.fault, None);
+}
+
 /// As a new door is set: 16 inches, or all the way on a door that has less, and it says so.
 #[test]
 fn open_distance_of_a_new_door() {
