@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Under the hood · Wayzn Afterlife</title>
+<link rel="icon" href="../home/logo.svg" type="image/svg+xml">
+<meta name="description" content="How the open Wayzn replacement works: dog detection, motor safety, wiring, the control board, encryption and Wayzn's own hardware.">
+<style>
+@font-face { font-family: Film; src: url(../home/AtkinsonHyperlegibleNext-wght.woff2) format("woff2"); font-weight: 200 800; font-display: swap; }
+:root {
+  --paper: #fff6df; --paper-2: #ffeabf; --ink: #1e3a5f; --ink-2: #47607f; --ink-3: #5b6f88; --rule: #e5d3a8;
+  --mask: #1f4a35; --mask-2: #2f8f5b; --silk: #f1efe6; --gold: #f4c542; --gold-hi: #ffe08a; --hl: #ff6a3d;
+  --sans: Film, system-ui, sans-serif; --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html { background: var(--paper); color: var(--ink); font: 17px/1.55 var(--sans); -webkit-font-smoothing: antialiased; }
+body { margin: 0; }
+a { color: inherit; text-decoration-color: var(--ink-3); text-underline-offset: 3px; }
+a:hover { text-decoration-color: var(--hl); }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 0 28px; }
+code, .mono { font-family: var(--mono); font-size: .9em; }
+
+/* masthead: the home page's */
+.room { background: repeating-linear-gradient(90deg, #ffcfa0 0 32px, #ffd7ae 32px 78px); border-bottom: 5px solid var(--ink); }
+.mast .wrap { display: flex; align-items: center; gap: 8px 26px; flex-wrap: wrap; padding-top: 20px; font: 600 18px/1.3 var(--sans); }
+.mast a { color: var(--ink); text-decoration: none; }
+.mast nav { display: flex; gap: 6px 26px; flex-wrap: wrap; }
+.mast nav a:hover { text-decoration: underline; text-decoration-thickness: 3px; }
+.mast .home { display: flex; align-items: center; gap: 12px; font-size: 23px; font-weight: 800; margin-right: auto; }
+.hero .wrap { display: grid; grid-template-columns: 1.1fr 1fr; gap: 50px; align-items: center; padding-top: 44px; padding-bottom: 50px; }
+.hero img { width: 100%; height: auto; }
+h1 { font-weight: 800; font-size: clamp(38px, 4.6vw, 60px); line-height: 1.04; letter-spacing: -.02em; margin: 0 0 20px; text-wrap: balance; }
+.lede { font-size: 20px; max-width: 62ch; margin: 0; }
+
+section { padding: 64px 0 0; } section:last-of-type { padding-bottom: 72px; }
+h2 { font-size: clamp(30px, 3.4vw, 42px); font-weight: 800; letter-spacing: -.02em; line-height: 1.1; margin: 0 0 22px; }
+h3 { font-size: 24px; font-weight: 800; margin: 0 0 14px; line-height: 1.2; }
+p { max-width: 70ch; }
+
+
+section { scroll-margin-top: 10px; } section h2 { margin-bottom: 14px; } .say { font-size: 19px; margin: 0 0 24px; }
+.draw { display: block; background: #fff; border: 4px solid var(--ink); border-radius: 18px; overflow: hidden; padding: 12px; } .draw img { display: block; width: 100%; height: auto; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 48px; margin-top: 26px; align-items: start; } .cols.pic { grid-template-columns: 1.15fr 1fr; align-items: center; }
+.cols p, .cols ul { margin: 0; } ul.facts { list-style: none; padding: 0; } ul.facts li { padding: 11px 0; border-bottom: 1px solid var(--rule); }
+table { border-collapse: collapse; width: 100%; } td, th { text-align: left; padding: 10px 14px 10px 0; border-bottom: 1px solid var(--rule); vertical-align: top; } th { border-bottom: 2px solid var(--ink); } .scroll { overflow-x: auto; }
+.more { margin: 20px 0 0; font-weight: 600; } .boardcard { display: block; background: #1f4a35; color: #f1efe6; border: 5px solid var(--ink); border-radius: 22px; overflow: hidden; text-decoration: none; }
+.boardcard img { display: block; width: 100%; height: auto; aspect-ratio: 1280 / 340; object-fit: cover; object-position: 50% 6%; } .go { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 22px; }
+.go a { font-weight: 800; text-decoration: none; background: #fff; border: 3px solid var(--ink); border-radius: 99px; padding: 10px 20px; } .go a.main, .go a:hover { background: var(--gold); }
+.dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.dl a { display: block; padding: 16px 18px; border: 3px solid var(--ink); border-radius: 16px; text-decoration: none; background: #fff; transition: border-color .12s, transform .12s; }
+.dl a:hover { background: var(--paper-2); transform: translateY(-1px); }
+.dl b { display: block; font-weight: 600; margin-bottom: 4px; }
+.dl span { font-size: 13.5px; color: var(--ink-2); }
+footer { background: #ffd7ae; border-top: 5px solid var(--ink); padding: 30px 0 60px; font-size: 15px; color: var(--ink-2); }
+@media (max-width: 900px) { .cols, .cols.pic, .hero .wrap { grid-template-columns: 1fr; } .draw.wide { overflow-x: auto; } .draw.wide img { min-width: 760px; } .hero .wrap { gap: 16px; padding-top: 30px; } section { padding-top: 50px; } }
+</style>
+</head>
+<body>
+<header class="room">
+<div class="mast"><div class="wrap">
+  <a class="home" href="../"><img src="../home/logo.svg" alt="" width="35" height="50">Wayzn Afterlife</a>
+  <nav aria-label="On this page"><a href="#dog">Dogs</a><a href="#motor">Motor</a><a href="#add-on">Wiring</a><a href="#board">Board</a><a href="#network">Network</a><a href="#wayzn">Wayzn's hardware</a></nav>
+</div></div>
+<div class="hero"><div class="wrap">
+  <div><h1>Under the hood</h1>
+  <p class="lede">How the door knows a dog, when it stops, what's on the circuit boards and how it all talks. You don't need any of this to use one.</p></div>
+  <img src="../home/way-add-on.webp" alt="A small black board with a face, wired to Wayzn's blue control board" width="720" height="400">
+</div></div>
+</header>
+
+<section id="parts"><div class="wrap">
+  <h2>What changes, and what stays</h2>
+  <p class="say">The door, its motor and its sensor stay as they are. Wayzn's cloud and the module that talked to it go.</p>
+  <a class="draw wide" href="before-after.svg"><img src="before-after.svg" alt="Three columns: the original door with Wayzn's cloud, the ESP32 Add-on, and the Board swap, showing which part does what in each" width="1320" height="740" loading="lazy"></a>
+</div></section>
+
+<section id="dog"><div class="wrap">
+  <h2>How it knows there's a dog</h2>
+  <p class="say">The sensor sees heat, 64 dots of it, ten times a second. Each dot is compared with what it looks like when nobody's there.</p>
+  <a class="draw wide" href="presence.svg"><img src="presence.svg" alt="An 8 by 8 heat picture with a dog as a few warm dots, and the two levels: presence opens the door, occupied keeps it from closing" width="1200" height="470" loading="lazy"></a>
+  <div class="cols">
+    <ul class="facts">
+      <li><b>Two levels.</b> A clearly warm dog opens the door. Much less is enough to keep it from closing.</li>
+      <li><b>A dog is 1 to 3 °C.</b> That's how much warmer it reads than the empty doorway.</li>
+      <li><b>About 0.4 seconds</b> from a dog arriving to the door noticing.</li>
+    </ul>
+    <ul class="facts">
+      <li><b>Checked on recordings.</b> 42,000 frames from one real door, labelled with a camera. 88 % of the dog frames are caught; the rest are dogs at the edge of the view.</li>
+      <li><b>It can't tell people from dogs.</b> You open it too.</li>
+      <li><b>Cold days are harder.</b> When the door opens, the doorway cools, so the door keeps adjusting what "empty" looks like.</li>
+    </ul>
+  </div>
+  <h3 style="margin-top:44px">A warm spot isn't a dog</h3>
+  <p class="say">A dog that lay by the door leaves a warm patch on the floor. It looks just like a dog keeping still, and only time tells them apart.</p>
+  <a class="draw wide" href="left-behind-heat.svg"><img src="left-behind-heat.svg" alt="Two charts of one dot over time: the faint patch a dog leaves is let go after 90 seconds, a dog lying still is kept" width="1200" height="470" loading="lazy"></a>
+  <p class="more"><a href="https://github.com/aijayadams/wayzn-afterlife/blob/main/docs/DETECTION.md">All about detection, with its limits</a></p>
+</div></section>
+
+<section id="motor"><div class="wrap">
+  <h2>What makes it stop</h2>
+  <p class="say">The harder the motor has to push, the more current it draws. On the Board swap, any one of these stops a move:</p>
+  <div class="scroll"><table>
+    <thead><tr><th>What happens</th><th>Limit</th></tr></thead>
+    <tr><td>A warm body in the doorway, while closing</td><td>It opens again. In the last 5 cm only the motor limits count</td></tr>
+    <tr><td>It pushes harder than normal for this move</td><td>90 mA more while closing, 160 mA at the seal, 150 mA while opening</td></tr>
+    <tr><td>It pushes hard at all</td><td>850 mA on average, or 1.05 A for a hundredth of a second</td></tr>
+    <tr><td>It doesn't move, or much too slowly</td><td>0.2 s, or 0.15 s</td></tr>
+    <tr><td>Somebody presses the button</td><td>At once</td></tr>
+    <tr><td>The firmware hangs</td><td>A separate timer switches the motor off after 0.4 s</td></tr>
+    <tr><td>Everything else fails</td><td>The motor driver is set to limit itself to 1.10 A, with resistors, not software</td></tr>
+  </table></div>
+  <div class="cols">
+    <p><b>Opening pushes through a nudge.</b> An impatient dog may shove the panel to get out faster, and opening can't squeeze it. A push that lasts over 2 seconds still stops it.</p>
+    <p><b>When in doubt, open.</b> After too many failed closes the door stays open and says so, rather than going back and forth or locking a dog out.</p>
+  </div>
+  <p class="more"><a href="https://github.com/aijayadams/wayzn-afterlife/blob/main/docs/CONTROL-BOARD.md#motor-control">Motor control in full</a>. On the ESP32 Add-on, Wayzn's own motor controller does this part.</p>
+</div></section>
+
+<section id="add-on"><div class="wrap">
+  <h2>Wiring the ESP32 Add-on</h2>
+  <div class="cols pic" style="margin-top:20px">
+    <a class="draw" href="wiring.svg"><img src="wiring.svg" alt="Wiring diagram: seven wires from an ESP32 dev board to Wayzn's control board, and a jumper that holds Wayzn's cloud module in reset" width="1310" height="1290" loading="lazy"></a>
+    <ul class="facts">
+      <li><b>Seven wires:</b> two for power, two to talk to Wayzn's motor controller, two for the heat sensor, one to restart the motor controller.</li>
+      <li><b>One jumper</b> keeps Wayzn's cloud module switched off.</li>
+      <li><b>The ESP32 decides, Wayzn's chip drives.</b> The ESP32 sends it short text commands such as <code>open</code> and <code>close</code>.</li>
+      <li><b>Never plug in the ESP32's USB</b> while it's wired to the door. Load the firmware first.</li>
+      <li><a href="https://github.com/aijayadams/wayzn-afterlife/blob/main/docs/ADD-ON.md">Every connection, and why</a></li>
+    </ul>
+  </div>
+</div></section>
+
+<section id="board"><div class="wrap">
+  <h2>The Board swap's control board</h2>
+  <p class="say">Same size, same holes and same plugs as Wayzn's. Two small computers: an ESP32-C5 runs the door, the motor and Wi-Fi, and an ESP32-H2 does Thread for Apple Home and other Matter apps.</p>
+  <a class="boardcard" href="../board/"><img src="../img/render-both.png" alt="The control board from above" loading="lazy"></a>
+  <div class="go"><a class="main" href="../board/">Explore the board</a><a href="../board/#schematic">Schematic</a><a href="../board/#assemble">Build it, part by part</a><a href="../board/#order">Have it made</a><a href="../board/#pins">Pins</a><a href="../board/#files">Files</a></div>
+</div></section>
+
+<section id="network"><div class="wrap">
+  <h2>How it talks</h2>
+  <p class="say">Everything stays on your own network. A Board swap answers over Wi-Fi and over Thread at the same time; the ESP32 Add-on uses Wi-Fi only.</p>
+  <a class="draw wide" href="control-paths.svg"><img src="control-paths.svg" alt="Two ways to control a Board swap door: Matter over Thread, and the local API over Wi-Fi" width="1240" height="600" loading="lazy"></a>
+  <h3 style="margin-top:44px">The key is never sent</h3>
+  <p class="say">Over Wi-Fi the door uses Noise, which WireGuard and WhatsApp build on too. It gives you its key once, encrypted. After that, both sides only prove that they have it.</p>
+  <a class="draw wide" href="encryption-handshake.svg"><img src="encryption-handshake.svg" alt="The handshake between your side and the door, and the numbered, encrypted messages after it" width="1240" height="690" loading="lazy"></a>
+  <p class="more"><a href="https://github.com/aijayadams/wayzn-afterlife/blob/main/docs/ENCRYPTION.md">Encryption, and what it doesn't protect</a> · <a href="https://github.com/aijayadams/wayzn-afterlife/blob/main/docs/API.md">The API, for your own programs</a></p>
+</div></section>
+
+<section id="firmware"><div class="wrap">
+  <h2>The firmware</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Runs on</th><th>What it does</th><th>Written in</th></tr></thead>
+    <tr><td><a href="https://github.com/aijayadams/wayzn-afterlife/tree/main/firmware/brain">ESP32 Add-on</a></td><td>Dogs, rules, Wi-Fi. Tells Wayzn's motor controller what to do</td><td>C++</td></tr>
+    <tr><td><a href="https://github.com/aijayadams/wayzn-afterlife/tree/main/firmware/control-rs">Board swap, ESP32-C5</a></td><td>The same, and drives the motor itself</td><td>Rust</td></tr>
+    <tr><td><a href="https://github.com/aijayadams/wayzn-afterlife/tree/main/firmware/h2-door">Board swap, ESP32-H2</a></td><td>Matter over Thread</td><td>C++</td></tr>
+  </table></div>
+  <div class="cols">
+    <p><b>Tested on every change.</b> The dog detector replays real recordings, a simulated door puts the rules through the awkward cases, and parts of the Rust code are checked by mathematical proof.</p>
+    <p><b>Updates undo themselves.</b> On the Board swap, new firmware has to get back on the network before it counts as good. If it doesn't, a restart brings back the one before.</p>
+  </div>
+</div></section>
+
+<section id="wayzn"><div class="wrap">
+  <h2>What's inside a Wayzn</h2>
+  <p class="say">Wayzn didn't publish how its door works. This is what we measured, for anyone repairing one or building something else.</p>
+  <div class="dl">
+    <a href="https://github.com/aijayadams/wayzn-afterlife/blob/main/docs/hardware/WYP-BC-100.md"><b>The control board</b><span>Its parts, connectors and test points.</span></a>
+    <a href="https://github.com/aijayadams/wayzn-afterlife/blob/main/docs/hardware/STM32-PINMAP.md"><b>Motor controller pins</b><span>What each pin of the STM32 does.</span></a>
+    <a href="https://github.com/aijayadams/wayzn-afterlife/blob/main/docs/STM-PROTOCOL.md"><b>Its language</b><span>The text commands that move the door, and the answers.</span></a>
+    <a href="https://github.com/aijayadams/wayzn-afterlife/blob/main/docs/STM-FIRMWARE.md"><b>How its firmware behaves</b><span>Commands, states and built-in safety.</span></a>
+    <a href="https://github.com/aijayadams/wayzn-afterlife/blob/main/docs/hardware/ir-sensor-board.md"><b>The heat sensor</b><span>A Panasonic Grid-EYE, on four wires.</span></a>
+    <a href="https://github.com/aijayadams/wayzn-afterlife/blob/main/docs/hardware/WYP-BC-100-MECHANICAL.md"><b>Dimensions</b><span>Outline, holes and connector positions, from scans.</span></a>
+  </div>
+</div></section>
+
+<footer><div class="wrap">
+  Part of <a href="../">Wayzn Afterlife</a>, an independent project, not made by or connected with Wayzn. Something wrong or missing here? <a href="https://github.com/aijayadams/wayzn-afterlife/issues">Tell us</a>.
+</div></footer>
+</body>
+</html>

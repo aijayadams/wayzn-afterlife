@@ -7,14 +7,17 @@ Reads the board's own sources (nothing here is hand-copied):
   hardware/control-board/design.py          parts, values, LCSC numbers, notes, pin -> net
   hardware/control-board/out/assembly.json  board geometry (KiCad dump: `<KiCad python> assembly.py dump`)
   hardware/control-board/fab/order-bom.csv  manufacturer and MPN
-and copies the renders, PDFs and fab files next to index.html. index.html itself is hand-written and
-loads data/board.json.
+  hardware/control-board/out/steps.json     the order to place the parts in, from assembly.py
+  hardware/control-board/gen_sch.py         where each block is on the schematic
+  docs/*.svg                                the drawings of the "Under the hood" page
+and copies the renders, PDFs and fab files. The pages themselves are hand-written. Needs poppler's pdftocairo.
 """
 import csv
 import importlib.util
 import json
 import os
 import shutil
+import subprocess
 import sys
 
 SITE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -53,7 +56,10 @@ def main(repo):
             "fab": [rnd(s["poly"]) for s in f["fab"]],
             "court": rnd(f["court"]),
         })
-    out = {"bbox": geo["bbox"], "edge": rnd(geo["edge"]), "silk": rnd(geo["silk"]), "fps": fps}
+    import gen_sch
+    with open(os.path.join(cb, "out/steps.json")) as f:
+        steps = json.load(f)
+    out = {"steps": steps, "blocks": {title: box for title, (box, _) in gen_sch.BLOCKS.items()}, "bbox": geo["bbox"], "edge": rnd(geo["edge"]), "silk": rnd(geo["silk"]), "fps": fps}
     os.makedirs(os.path.join(SITE, "data"), exist_ok=True)
     with open(os.path.join(SITE, "data/board.json"), "w") as f:
         json.dump(out, f, separators=(",", ":"))
@@ -69,11 +75,18 @@ def main(repo):
         "fab/order-bom.csv": "files/order-bom.csv",
         "fab/control-bom.csv": "files/control-bom.csv",
         "fab/control-cpl.csv": "files/control-cpl.csv",
+        "fab/pcbway-bom.csv": "files/pcbway-bom.csv",
+        "fab/pcbway-centroid.csv": "files/pcbway-centroid.csv",
+        **{f"../../docs/{n}.svg": f"tech/{n}.svg" for n in ("before-after", "presence", "left-behind-heat", "wiring", "control-paths", "encryption-steps", "encryption-handshake")},
+        "../../docs/images/bringup/01-bare-board-power-end.jpg": "img/built-1-bare.jpg",
+        "../../docs/images/bringup/05-board-1-populated.jpg": "img/built-2-placed.jpg",
+        "../../docs/images/bringup/07-board-1-assembled.jpg": "img/built-3-done.jpg",
     }
     for src, dst in copies.items():
         os.makedirs(os.path.dirname(os.path.join(SITE, dst)), exist_ok=True)
         shutil.copyfile(os.path.join(cb, src), os.path.join(SITE, dst))
     shutil.copyfile(os.path.join(repo, "docs/images/control-board-render.png"), os.path.join(SITE, "img/render-both.png"))
+    subprocess.run(["pdftocairo", "-svg", "-f", "1", "-l", "1", os.path.join(cb, "out/schematic-and-assembly.pdf"), os.path.join(SITE, "img/schematic.svg")], check=True)
     print(f"{len(fps)} footprints, {sum(len(f['pads']) for f in fps)} pads -> data/board.json")
 
 

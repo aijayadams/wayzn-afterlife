@@ -3,411 +3,365 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>wayzn-afterlife · control board v1</title>
-<meta name="description" content="An open replacement control board for the Wayzn smart pet door: ESP32-C5, ESP32-H2 and a DRV8876 motor driver on Wayzn's outline. Interactive layout, schematic, BOM and fab files.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<title>Wayzn Afterlife: keep your Wayzn dog door working</title>
+<meta name="description" content="Wayzn's cloud shuts down in March 2027. Free, open firmware and hardware that keep the sliding dog door opening for your dog, on your own network.">
+<meta property="og:title" content="Wayzn Afterlife">
+<meta property="og:description" content="Keep your Wayzn dog door working after its cloud shuts down.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://aijayadams.github.io/wayzn-afterlife/">
+<meta property="og:image" content="https://aijayadams.github.io/wayzn-afterlife/home/poster.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="home/logo.svg" type="image/svg+xml">
+<link rel="preload" href="home/AtkinsonHyperlegibleNext-wght.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+// The board's own page used to be this one: keep old links to its sections working.
+if (/^#(board|design|pins|bom|files)$/.test(location.hash)) location.replace("board/" + location.hash);
+</script>
 <style>
+/* The cartoon's world: same colours, same navy ink line, same lettering. The film itself is made elsewhere. */
+@font-face { font-family: Film; src: url(home/AtkinsonHyperlegibleNext-wght.woff2) format("woff2"); font-weight: 200 800; font-display: swap; }
 :root {
-  --paper: #f3f0e8; --paper-2: #e9e5d9; --ink: #1c1e1a; --ink-2: #4b4e46; --ink-3: #7b7e74; --rule: #cfcabb;
-  --mask: #233421; --mask-2: #2d4329; --silk: #f1efe6; --gold: #d8b04a; --gold-hi: #ffe08a; --hl: #ff6a3d;
-  --sans: "IBM Plex Sans", system-ui, sans-serif; --mono: "IBM Plex Mono", ui-monospace, monospace;
+  --ink: #1e3a5f; --ink-2: #47607f; --blue: #2c5282; --gold: #f4c542; --pale: #e8eef6; --white: #fff;
+  --wall: #ffd7ae; --wall-2: #ffcfa0; --floor: #c9855a; --floor-2: #b5734a; --sky: #c9ecf7; --grass: #7cc46b; --cream: #fff6df;
+  --line: 4px solid var(--ink);
 }
 * { box-sizing: border-box; }
-html { background: var(--paper); color: var(--ink); font: 16px/1.55 var(--sans); -webkit-font-smoothing: antialiased; }
-body { margin: 0; }
-a { color: inherit; text-decoration-color: var(--ink-3); text-underline-offset: 3px; }
-a:hover { text-decoration-color: var(--hl); }
-.wrap { max-width: 1240px; margin: 0 auto; padding: 0 28px; }
-code, .mono { font-family: var(--mono); font-size: .9em; }
+html { font: 19px/1.55 Film, system-ui, sans-serif; color: var(--ink); background: var(--cream); scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+body { margin: 0; overflow-x: hidden; }
+img { max-width: 100%; height: auto; }
+a { color: var(--blue); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visible { outline: 4px solid var(--blue); outline-offset: 3px; border-radius: 8px; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 0 28px; }
+h1, h2, h3 { font-weight: 800; line-height: 1.06; letter-spacing: -.02em; margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(42px, 4.5vw, 62px); }
+h2 { font-size: clamp(34px, 4vw, 52px); }
+h3 { font-size: 30px; }
+p { margin: 0; max-width: 60ch; text-wrap: pretty; }
+.btn { display: inline-block; font: 800 20px/1 Film, sans-serif; color: var(--ink); background: var(--gold); border: var(--line); border-radius: 999px; padding: 15px 26px 16px; text-decoration: none; cursor: pointer; box-shadow: 0 5px 0 var(--ink); transition: transform .1s, box-shadow .1s; }
+.btn:hover { transform: translateY(2px); box-shadow: 0 3px 0 var(--ink); }
+.btn:active { transform: translateY(5px); box-shadow: 0 0 0 var(--ink); }
+.btn.plain { background: var(--white); }
 
-/* masthead */
-.mast { border-bottom: 1px solid var(--rule); }
-.mast .wrap { display: flex; justify-content: space-between; align-items: center; height: 52px; font: 500 13px/1 var(--mono); letter-spacing: .02em; }
-.mast nav a { margin-left: 22px; text-decoration: none; color: var(--ink-2); }
-.mast nav a:hover { color: var(--ink); }
-header.hero { padding: 64px 0 36px; }
-.eyebrow { font: 500 12px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 18px; }
-h1 { font-weight: 600; font-size: clamp(34px, 5vw, 58px); line-height: 1.02; letter-spacing: -.025em; margin: 0 0 20px; max-width: 16ch; }
-.lede { font-size: 19px; color: var(--ink-2); max-width: 62ch; margin: 0; }
-.status { margin-top: 28px; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); border: 1px solid var(--rule); background: var(--paper); }
-.status div { padding: 14px 16px; border-right: 1px solid var(--rule); }
-.status div:last-child { border-right: 0; }
-.status b { display: block; font: 600 11px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 8px; }
-.status span { font-size: 14.5px; }
-.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; vertical-align: 1px; }
-.ok { background: #3c8d3a; } .wip { background: #d9932b; } .no { background: #b9b4a5; }
+/* the room: wallpaper, the door with the film in it, a floor */
+.room { background: repeating-linear-gradient(90deg, var(--wall-2) 0 32px, var(--wall) 32px 78px); position: relative; }
+nav { display: flex; align-items: center; gap: 8px 28px; flex-wrap: wrap; padding: 20px 0; font-weight: 600; }
+nav .home { display: flex; align-items: center; gap: 12px; font-size: 24px; font-weight: 800; letter-spacing: -.01em; margin-right: auto; }
+nav .home img { height: 50px; width: auto; }
+nav a { color: var(--ink); text-decoration: none; padding: 6px 0; }
+nav a:not(.home):hover { text-decoration: underline; text-decoration-thickness: 3px; }
+.scene { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 76px; align-items: end; padding-top: 22px; }
+.room > .wrap { max-width: 1320px; }
+.pitch { align-self: center; padding-bottom: 44px; }
+.pitch p { font-size: 22px; line-height: 1.45; margin: 22px 0 28px; }
+.pitch .go { display: flex; flex-wrap: wrap; gap: 18px; }
+.frame { position: relative; z-index: 1; background: var(--blue); border: 5px solid var(--ink); border-bottom-width: 7px; border-radius: 16px 16px 0 0; padding: 16px 16px 18px; }
+.frame video { cursor: pointer; display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border: 5px solid var(--ink); border-radius: 6px; background: #5a6f9c; }
+/* the door's own little unit is the sound button */
+.unit { position: absolute; left: 26px; bottom: -52px; z-index: 2; display: flex; align-items: center; gap: 12px; font: 800 19px/1 Film, sans-serif; color: var(--ink); background: var(--white); border: 5px solid var(--ink); border-radius: 22px; padding: 17px 22px 18px 18px; cursor: pointer; transition: transform .12s; }
+.unit:hover { transform: translateY(3px); }
+.unit i { width: 15px; height: 15px; border-radius: 50%; border: 3px solid var(--ink); background: #57c776; box-shadow: 0 0 0 5px rgba(87, 199, 118, .35); margin-right: 4px; }
+.floor { position: relative; height: 196px; margin-top: -2px; border-top: 5px solid var(--ink); box-shadow: inset 0 14px 0 #fff, inset 0 19px 0 var(--ink);
+  background: repeating-linear-gradient(180deg, transparent 0 38px, var(--floor-2) 38px 42px), var(--floor); }
+.floor .wrap { position: relative; height: 100%; max-width: 1320px; }
+.floor .sit { position: absolute; left: 86px; bottom: 30px; width: 232px; z-index: 2; }
+.floor .rug { position: absolute; left: 14px; bottom: 14px; width: 380px; height: 48px; border-radius: 50%; border: 5px solid var(--ink); background: radial-gradient(closest-side, #e8705f 58%, #f59a85 60% 78%, #e8705f 80%); }
+.story { padding: 20px 0 0; font-size: 17px; }
+.story summary { cursor: pointer; font-weight: 600; width: fit-content; }
+.story p { margin-top: 10px; max-width: 76ch; }
 
-section { padding: 56px 0; border-top: 1px solid var(--rule); }
-h2 { font-size: 13px; font-family: var(--mono); font-weight: 600; letter-spacing: .14em; text-transform: uppercase; margin: 0 0 6px; color: var(--ink-3); }
-h3 { font-size: 28px; font-weight: 600; letter-spacing: -.015em; margin: 0 0 22px; line-height: 1.15; }
-p { max-width: 70ch; }
+section { padding: 84px 0; }
+section .lead { font-size: 22px; line-height: 1.45; margin-top: 18px; }
 
-/* board viewer */
-.viewer { background: var(--mask); color: var(--silk); border-radius: 6px; overflow: hidden; box-shadow: 0 1px 0 rgba(0,0,0,.05), 0 20px 40px -24px rgba(20,30,18,.55); }
-.vbar { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; padding: 12px 16px; border-bottom: 1px solid rgba(255,255,255,.08); font: 500 12.5px/1 var(--mono); }
-.vbar label { color: rgba(241,239,230,.6); }
-.vbar input, .vbar select { font: inherit; background: rgba(0,0,0,.25); color: var(--silk); border: 1px solid rgba(255,255,255,.15); border-radius: 3px; padding: 6px 8px; }
-.vbar input { width: 170px; }
-.vbar input:focus, .vbar select:focus { outline: 1px solid var(--gold); }
-.vbar .sp { flex: 1; }
-.vbar button { font: inherit; background: none; color: rgba(241,239,230,.75); border: 1px solid rgba(255,255,255,.18); border-radius: 3px; padding: 6px 10px; cursor: pointer; }
-.vbar button:hover { color: #fff; border-color: rgba(255,255,255,.4); }
-.stage { position: relative; padding: 22px 22px 16px; }
-svg.board { display: block; width: 100%; height: auto; }
-.board .outline { fill: var(--mask-2); stroke: #7a8a5f; stroke-width: .12; }
-.board .silk { fill: var(--silk); opacity: .85; }
-.board .fab { fill: var(--silk); opacity: .55; pointer-events: none; }
-.board .pad { fill: var(--gold); stroke: none; }
-.board .pad.th { fill: var(--gold); }
-.board .npth { fill: #0d140c; }
-.board .court { fill: transparent; stroke: transparent; stroke-width: .15; cursor: pointer; }
-.board g.fp:hover .court, .board g.fp.sel .court { fill: rgba(255,224,138,.12); stroke: var(--gold-hi); }
-.board g.fp.dim { opacity: .22; }
-.board g.fp.dnp .pad { fill: #8f8a76; }
-.board .pad.net-on { fill: var(--hl); }
-.board.netmode g.fp { opacity: .35; }
-.board.netmode g.fp.has-net { opacity: 1; }
-.board .cat { stroke: none; opacity: .0; pointer-events: none; }
-.board.colorize .cat { opacity: .38; }
-.legend { display: none; gap: 14px; flex-wrap: wrap; padding: 0 22px 16px; font: 500 12px/1 var(--mono); color: rgba(241,239,230,.75); }
-.legend.on { display: flex; }
-.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
-.ends { display: flex; justify-content: space-between; padding: 0 22px 14px; font: 500 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: rgba(241,239,230,.45); }
-.tip { position: fixed; pointer-events: none; z-index: 10; background: #10170f; color: var(--silk); border: 1px solid rgba(255,255,255,.14); border-radius: 4px; padding: 8px 10px; font: 12.5px/1.35 var(--mono); max-width: 320px; opacity: 0; transition: opacity .08s; }
-.tip b { color: var(--gold-hi); font-weight: 600; }
-.tip .n { color: rgba(241,239,230,.65); }
+/* walk the dog */
+.try { background: var(--cream); padding-top: 40px; }
+.try .lead { margin-bottom: 30px; }
+.stage { position: relative; border: 5px solid var(--ink); border-radius: 22px; overflow: hidden; background: var(--wall); touch-action: pan-y; }
+.stage svg { display: block; width: 100%; height: auto; }
+.stage img { position: absolute; bottom: 5.5%; width: 18.3%; left: 0; pointer-events: none; }
+.walk { display: grid; grid-template-columns: auto 1fr; gap: 10px 24px; align-items: center; margin-top: 22px; }
+.walk label { font-weight: 800; }
+.walk output { grid-column: 1 / -1; font-size: 22px; font-weight: 600; min-height: 1.5em; }
+input[type=range] { appearance: none; -webkit-appearance: none; width: 100%; height: 40px; background: none; margin: 0; cursor: grab; }
+input[type=range]::-webkit-slider-runnable-track { height: 16px; border: var(--line); border-radius: 99px; background: var(--white); }
+input[type=range]::-moz-range-track { height: 9px; border: var(--line); border-radius: 99px; background: var(--white); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 38px; height: 38px; margin-top: -15px; border-radius: 50%; border: var(--line); background: var(--gold); }
+input[type=range]::-moz-range-thumb { width: 30px; height: 30px; border-radius: 50%; border: var(--line); background: var(--gold); }
+#panel, #arm { transition: transform .8s cubic-bezier(.5, 0, .4, 1); }
+.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 34px; margin-top: 46px; padding: 0; list-style: none; }
+.facts b { display: block; font-size: 23px; line-height: 1.2; margin-bottom: 8px; }
 
-.detail { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 0; border-top: 1px solid rgba(255,255,255,.08); min-height: 168px; }
-.detail > div { padding: 18px 22px; }
-.detail > div + div { border-left: 1px solid rgba(255,255,255,.08); }
-.detail .ph { color: rgba(241,239,230,.5); font: 13px/1.5 var(--mono); }
-.dref { font: 600 22px/1 var(--mono); color: var(--gold-hi); }
-.dval { font: 500 15px/1.3 var(--sans); margin: 8px 0 4px; }
-.dmeta { font: 12px/1.6 var(--mono); color: rgba(241,239,230,.6); }
-.dmeta a { color: rgba(241,239,230,.85); }
-.dnotes { font-size: 14px; color: rgba(241,239,230,.85); margin: 12px 0 0; max-width: none; }
-.pins { font: 12px/1 var(--mono); display: flex; flex-wrap: wrap; gap: 6px; max-height: 190px; overflow: auto; }
-.pins button { font: inherit; background: rgba(0,0,0,.22); color: rgba(241,239,230,.85); border: 1px solid rgba(255,255,255,.1); border-radius: 3px; padding: 5px 7px; cursor: pointer; }
-.pins button:hover, .pins button.on { border-color: var(--hl); color: #fff; }
-.pins button em { font-style: normal; color: rgba(241,239,230,.45); margin-right: 5px; }
-.netinfo { font: 12.5px/1.5 var(--mono); color: rgba(241,239,230,.7); margin-top: 12px; }
-.netinfo b { color: var(--hl); }
+/* two ways */
+.ways { background: var(--sky); border-top: 5px solid var(--ink); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 34px; margin-top: 40px; }
+.way { display: flex; flex-direction: column; background: var(--white); border: 5px solid var(--ink); border-radius: 26px; padding: 26px 32px 34px; }
+.way img { display: block; width: 100%; max-width: 440px; margin: 0 auto 14px; }
+.way p { margin: 12px 0 0; }
+.way dl { margin: 22px 0 28px; display: grid; gap: 14px; }
+.way dt { font-weight: 800; }
+.way dd { margin: 0; color: var(--ink-2); }
+.way .btn { margin-top: auto; align-self: flex-start; }
+.ways .same { margin-top: 32px; font-size: 21px; }
 
-/* spec grid */
-.specs { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 0; border-top: 1px solid var(--ink); }
-.spec { padding: 18px 20px 20px 0; border-bottom: 1px solid var(--rule); }
-.spec + .spec { padding-left: 0; }
-.spec .k { font: 600 11px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 10px; }
-.spec .v { font-size: 20px; font-weight: 600; letter-spacing: -.01em; line-height: 1.2; }
-.spec .s { font-size: 14px; color: var(--ink-2); margin-top: 6px; }
+/* control */
+.home-net { background: var(--sky); padding-top: 20px; }
+.home-net .wrap { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); gap: 70px; align-items: center; }
+.phone { border: 12px solid var(--ink); border-radius: 42px; overflow: hidden; background: #0d1116; max-width: 340px; justify-self: center; }
+.phone img { display: block; width: 100%; }
+.apps { margin: 30px 0 0; display: grid; gap: 22px; }
+.apps dt { font-weight: 800; font-size: 23px; }
+.apps dd { margin: 2px 0 0; max-width: 54ch; }
 
-.two { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; }
-ul.facts { list-style: none; padding: 0; margin: 0; }
-ul.facts li { padding: 12px 0; border-bottom: 1px solid var(--rule); font-size: 15px; }
-ul.facts li b { font-weight: 600; }
+.hill { display: block; width: 100%; height: 80px; background: var(--sky); margin-bottom: -2px; }
+.steps { background: var(--grass); padding-top: 40px; }
+.steps ol { counter-reset: s; list-style: none; margin: 40px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 26px; }
+.steps li { counter-increment: s; }
+.steps li::before { content: counter(s); display: grid; place-items: center; width: 56px; height: 56px; border: var(--line); border-radius: 50%; background: var(--gold); font-weight: 800; font-size: 27px; margin-bottom: 16px; }
+.steps b { display: block; font-size: 23px; line-height: 1.2; margin-bottom: 6px; }
+.steps .go { margin-top: 40px; display: flex; gap: 18px; flex-wrap: wrap; }
 
-table { border-collapse: collapse; width: 100%; font-size: 14px; }
-th { text-align: left; font: 600 11px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); padding: 10px 12px 10px 0; border-bottom: 1px solid var(--ink); }
-td { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
-td.m { font-family: var(--mono); font-size: 13px; white-space: nowrap; }
-tr.net { cursor: pointer; }
-tr.net:hover td { background: var(--paper-2); }
-.scroll { overflow-x: auto; }
+.links { background: var(--cream); border-top: 5px solid var(--ink); }
+.links .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 60px; margin-top: 34px; }
+.links ul { list-style: none; margin: 0; padding: 0; }
+.links li { padding: 15px 0; border-top: 3px solid var(--ink); }
+.links li a { font-weight: 800; font-size: 22px; }
+.links li span { display: block; }
 
-.gallery { display: grid; grid-template-columns: 1.1fr 1.1fr 1fr 1fr; gap: 18px; align-items: start; }
-figure { margin: 0; }
-figure a { display: block; background: #fff; border: 1px solid var(--rule); border-radius: 4px; overflow: hidden; }
-figure img { display: block; width: 100%; height: auto; }
-figcaption { font-size: 13px; color: var(--ink-2); margin-top: 8px; }
-figure.wide { grid-column: 1 / -1; }
-figure.wide a { background: #000; }
+footer { background: repeating-linear-gradient(90deg, var(--wall-2) 0 32px, var(--wall) 32px 78px); border-top: 5px solid var(--ink); }
+footer .wrap { position: relative; display: flex; justify-content: space-between; align-items: end; gap: 40px; padding-top: 46px; }
+footer p { font-size: 17px; padding-bottom: 34px; max-width: 58ch; }
+footer .pals { display: flex; gap: 6px; flex: none; margin-bottom: -26px; position: relative; z-index: 1; }
+footer .pals img { width: 164px; }
+footer .pals img:first-child { transform: scaleX(-1); order: 1; }
+footer .skirt { height: 62px; border-top: 5px solid var(--ink); box-shadow: inset 0 12px 0 #fff, inset 0 17px 0 var(--ink); background: var(--floor); }
 
-.dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
-.dl a { display: block; padding: 16px 18px; border: 1px solid var(--rule); border-radius: 4px; text-decoration: none; background: #faf8f2; transition: border-color .12s, transform .12s; }
-.dl a:hover { border-color: var(--ink); transform: translateY(-1px); }
-.dl b { display: block; font-weight: 600; margin-bottom: 4px; }
-.dl span { font-size: 13.5px; color: var(--ink-2); }
-.dl i { font: normal 500 11px/1 var(--mono); color: var(--ink-3); float: right; margin-top: 4px; }
-
-footer { border-top: 1px solid var(--rule); padding: 30px 0 60px; font-size: 13.5px; color: var(--ink-2); }
-
-@media (max-width: 900px) {
-  .detail, .two { grid-template-columns: 1fr; }
-  .detail > div + div { border-left: 0; border-top: 1px solid rgba(255,255,255,.08); }
-  .gallery { grid-template-columns: 1fr 1fr; }
-  .mast nav a:not(:last-child) { display: none; }
+@media (max-width: 960px) {
+  .scene { grid-template-columns: 1fr; gap: 34px; padding-top: 14px; }
+  .unit { left: 14px; bottom: -42px; font-size: 17px; padding: 12px 18px 13px 14px; border-radius: 18px; }
+  .pitch { padding-bottom: 0; } .floor { height: 176px; } .floor .sit { left: auto; right: 44px; width: 170px; bottom: 24px; } .floor .rug { left: auto; right: -20px; width: 290px; }
+  .facts, .pair, .home-net .wrap, .links .cols { grid-template-columns: 1fr; }
+  .steps ol { grid-template-columns: 1fr 1fr; }
+  section { padding: 60px 0; }
 }
+@media (max-width: 560px) {
+  html { font-size: 18px; } .wrap { padding: 0 20px; }
+  nav { gap: 4px 20px; padding: 14px 0; } nav .home { width: 100%; }
+  .pitch p, section .lead { font-size: 20px; }
+  .frame { margin: 0 -8px; padding: 9px 9px 11px; } .frame video { border-width: 3px; }
+  .steps ol { grid-template-columns: 1fr; } .way { padding: 20px 20px 26px; }
+  .stage img { width: 23.6%; }
+  .walk { grid-template-columns: 1fr; }
+  footer .wrap { flex-direction: column; align-items: flex-start; gap: 0; } footer .pals img { width: 131px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } html { scroll-behavior: auto; } }
 </style>
 </head>
 <body>
-<div class="mast"><div class="wrap">
-  <span>wayzn-afterlife / control&nbsp;board&nbsp;v1</span>
-  <nav><a href="#board">Board</a><a href="#design">Design</a><a href="#pins">Pins</a><a href="#bom">BOM</a><a href="#files">Files</a><a href="https://github.com/aijayadams/wayzn-afterlife">GitHub ↗</a></nav>
-</div></div>
 
-<header class="hero"><div class="wrap">
-  <div class="eyebrow">Board swap · WYP-BC-100 replacement</div>
-  <h1>A new brain and motor driver for the Wayzn door.</h1>
-  <p class="lede">Wayzn's cloud shuts down in March 2027. This board drops into the door in place of Wayzn's own control board: same 33.94 × 152.6 mm outline, the same four posts, and every connector, the button and the status LED where Wayzn put them. One ESP32-C5 runs the door and drives the motor itself. There is no STM32, no Electric Imp and no cloud.</p>
-  <div class="status">
-    <div><b>Layout</b><span><i class="dot ok"></i>ERC, DRC with schematic parity: clean</span></div>
-    <div><b>First board</b><span><i class="dot ok"></i>Assembled at home, 14 Dec 2026</span></div>
-    <div><b>In the door</b><span><i class="dot ok"></i>Runs a real door day to day since 19 Dec 2026</span></div>
-    <div><b>Tests</b><span><i class="dot wip"></i>Everything works, Matter included; the 1.10 A hardware cap is untested. <a href="https://github.com/aijayadams/wayzn-afterlife/blob/main/docs/CONTROL-BOARD.md#test-results">Results</a></span></div>
-  </div>
-</div></header>
-
-<section id="board"><div class="wrap">
-  <h2>Interactive layout</h2>
-  <h3>Every part on the top side, from the KiCad board</h3>
-  <p style="margin:-6px 0 22px;color:var(--ink-2)">Hover a part for its value, click it for its notes and pins, click a pin to light up its whole net. The picture is drawn from the board file itself, so it is exactly what was fabricated.</p>
-  <div class="viewer">
-    <div class="vbar">
-      <label for="q">Find</label><input id="q" placeholder="U5, DRV8876, 10k…" autocomplete="off">
-      <label for="net">Net</label><select id="net"><option value="">—</option></select>
-      <label><input type="checkbox" id="col" style="width:auto;vertical-align:-2px"> colour by kind</label>
-      <span class="sp"></span>
-      <button id="clr">Clear</button>
-    </div>
-    <div class="stage"><svg class="board" id="svg" xmlns="http://www.w3.org/2000/svg"></svg></div>
-    <div class="ends"><span>← J6 / J7 end: 12 V and motor</span><span>Encoder and Grid-EYE end →</span></div>
-    <div class="legend" id="legend"></div>
-    <div class="detail">
-      <div id="dpart"><div class="ph">Select a part on the board.<br><br>Try U5 (the motor driver), U1 (the ESP32-C5) or J5 (the encoder).</div></div>
-      <div id="dpins"><div class="ph">Pins and nets appear here.</div></div>
+<header class="room">
+  <div class="wrap">
+    <nav aria-label="Main">
+      <a class="home" href="./"><img src="home/logo.svg" alt="" width="35" height="50">Wayzn Afterlife</a>
+      <a href="#ways">Two ways</a>
+      <a href="https://github.com/aijayadams/wayzn-afterlife/blob/main/docs/PAIRING.md">Setup guide</a>
+      <a href="door/">Door page</a>
+      <a href="tech/">Under the hood</a>
+      <a href="https://discord.gg/PcHCGrkvbK">Discord</a>
+      <a href="https://github.com/aijayadams/wayzn-afterlife">GitHub</a>
+    </nav>
+    <div class="scene">
+      <div class="pitch">
+        <h1>Keep your Wayzn dog door working.</h1>
+        <p>Wayzn's cloud shuts down in March 2027. This free, open project gives the door a brain of its own, so it keeps opening for your dog.</p>
+        <div class="go"><a class="btn" href="#ways">See the two ways</a></div>
+      </div>
+      <div class="frame">
+        <video id="film" poster="home/poster.jpg" muted playsinline loop preload="none" aria-label="A 52 second cartoon about the project. What happens in it is written below.">
+          <source src="home/intro-small.mp4" type="video/mp4" media="(max-width: 700px)">
+          <source src="home/intro.mp4" type="video/mp4">
+        </video>
+        <button class="unit" id="sound" type="button"><i></i><span>Play with sound</span></button>
+      </div>
     </div>
   </div>
-</div></section>
+  <div class="floor"><div class="wrap">
+    <div class="rug"></div>
+    <picture><source srcset="home/dog-white-still.webp" media="(prefers-reduced-motion: reduce)"><img class="sit" src="home/dog-white-sit.webp" alt="A white miniature schnauzer sits on a rug, wagging, and watches the film" width="372" height="320"></picture>
+  </div></div>
+</header>
 
-<section id="design"><div class="wrap">
-  <h2>At a glance</h2>
-  <h3>What's on it</h3>
-  <div class="specs">
-    <div class="spec"><div class="k">MCU and motor control</div><div class="v">ESP32-C5-WROOM-1U</div><div class="s">Wi-Fi 6 on 2.4 and 5 GHz, BLE. MCPWM drives the bridge, PCNT counts the encoder in hardware. U.FL antenna.</div></div>
-    <div class="spec"><div class="k">Thread</div><div class="v">ESP32-H2-MINI-1U</div><div class="s">Thread radio co-processor. The C5 resets it, puts it in download mode and reflashes it.</div></div>
-    <div class="spec"><div class="k">Motor driver</div><div class="v">TI DRV8876, capped at 1.10 A</div><div class="s">Hardware current regulation: firmware can't exceed it. Wayzn caps at 1.03 A; normal moves draw about 0.4 A.</div></div>
-    <div class="spec"><div class="k">Power</div><div class="v">12 V → 3.3 V, 2 A buck</div><div class="s">TPS54202, reverse-polarity diode (SS54) and a 15 V TVS. 12 V sensed on an ADC (÷ 11).</div></div>
-    <div class="spec"><div class="k">Board</div><div class="v">4 layers, 33.94 × 152.6 mm</div><div class="s">Wayzn's outline and post holes, laid out from flatbed scans of the original board. Nothing autorouted.</div></div>
-    <div class="spec"><div class="k">Connectors kept</div><div class="v">J7 · J6 · J5 · J2 · button · LED</div><div class="s">12 V, motor, encoder and Grid-EYE in Wayzn's positions and pin order. The door's cables plug straight in.</div></div>
+<section class="try" id="how">
+  <div class="wrap">
+    <details class="story"><summary>What happens in the film</summary>
+      <p>A dog trots up to a sliding dog door, and it opens. But the door has to ask a cloud first, and in March 2027 that cloud packs its suitcase and leaves. The dog presses its nose to the glass: who lets the dog out now? A new circuit board floats down and plugs into the door. There are two ways to do it: wire a small ESP32 to Wayzn's board, or replace the board. Now the door feels a warm dog and opens, and waits while a second dog sits in the doorway with a bone. It can be controlled from a web page, Home Assistant or, with the Board swap, Apple Home.</p></details>
+    <h2 style="margin-top:56px">It opens for a warm dog</h2>
+    <p class="lead">The door's own sensor sees heat as a picture of 8 by 8 dots. Walk the dog past and see what the door does.</p>
+    <div class="stage" id="stage">
+      <svg viewBox="0 130 1920 950" role="img" aria-label="A living room with a sliding glass door. The unit on the door shows what its heat sensor sees.">
+        <defs><pattern id="wp" width="78" height="10" patternUnits="userSpaceOnUse"><rect width="78" height="10" fill="#ffd7ae"/><rect width="32" height="10" fill="#ffcfa0"/></pattern>
+          <clipPath id="win"><rect x="380" y="210" width="1240" height="668"/></clipPath></defs>
+        <g stroke="#1e3a5f" stroke-width="7" stroke-linejoin="round" stroke-linecap="round">
+          <rect y="120" width="1920" height="780" fill="url(#wp)" stroke="none"/><rect y="890" width="1920" height="200" fill="#c9855a" stroke="none"/>
+          <path d="M-9 945H1930M-9 1010H1930" stroke="#b5734a" stroke-width="5"/><rect x="-10" y="872" width="1940" height="24" fill="#fff"/>
+          <ellipse cx="1180" cy="1010" rx="430" ry="52" fill="#e8705f"/><ellipse cx="1180" cy="1009" rx="330" ry="34" fill="none" stroke="#f59a85" stroke-width="12"/>
+          <path d="M170 872V530" stroke-width="24"/><path d="M170 872V530" stroke="#f4c542" stroke-width="12"/><ellipse cx="170" cy="872" rx="62" ry="15" fill="#f4c542"/><path d="M96 530H244L214 410H126Z" fill="#fff3d0"/>
+          <g clip-path="url(#win)"><rect x="380" y="210" width="1240" height="668" fill="#a5dcf3" stroke="none"/><circle cx="1480" cy="300" r="46" fill="#f4c542"/>
+            <path d="M560 330a34 34 0 0 1 8-66 48 48 0 0 1 90-12 38 38 0 0 1 36 78Z" fill="#fff"/><path d="M1110 300a24 24 0 0 1 6-46 34 34 0 0 1 64-8 27 27 0 0 1 24 54Z" fill="#fff"/>
+            <path d="M300 700C460 590 640 590 900 640S1400 590 1700 660V950H300Z" fill="#5fae58"/><path d="M1008 660V540" stroke-width="36"/><path d="M1008 660V540" stroke="#9a6a45" stroke-width="22"/><path d="M930 545a56 56 0 0 1 18-98 64 64 0 0 1 124 0 56 56 0 0 1 16 98Z" fill="#66b55d"/>
+            <path d="M300 790C500 730 900 780 1200 765S1600 740 1700 735V950H300Z" fill="#7cc46b"/></g>
+          <g id="fixed"><rect x="390" y="220" width="610" height="650" rx="8" fill="rgba(214,236,250,.14)" stroke-width="30"/><rect x="390" y="220" width="610" height="650" rx="8" fill="none" stroke="#e8eef6" stroke-width="18"/></g>
+          <g id="panel"><rect x="1010" y="220" width="600" height="650" rx="8" fill="rgba(214,236,250,.24)" stroke-width="30"/><rect x="1010" y="220" width="600" height="650" rx="8" fill="none" stroke="#e8eef6" stroke-width="18"/><path d="M1290 240h34l-214 610h-34ZM1390 240h34l-214 610h-34Z" fill="rgba(255,255,255,.35)" stroke="none"/><path d="M1586 510v100" stroke-width="16"/>
+            <rect x="642" y="592" width="382" height="34" rx="12" fill="#c9d3de"/><rect x="998" y="578" width="40" height="62" rx="10" fill="#fff"/></g>
+          <rect x="368" y="198" width="1264" height="692" rx="14" fill="none" stroke-width="40"/><rect x="368" y="198" width="1264" height="692" rx="14" fill="none" stroke="#2c5282" stroke-width="24"/>
+          <rect x="280" y="540" width="386" height="128" rx="30" fill="#fff"/><rect x="632" y="552" width="30" height="104" rx="14" fill="#e8eef6"/><circle cx="647" cy="604" r="5"/><circle id="led" cx="440" cy="537" r="11" fill="#57c776"/>
+          <g id="awake" stroke="none" fill="#26303d"><ellipse cx="520" cy="598" rx="12" ry="15"/><ellipse cx="580" cy="598" rx="12" ry="15"/></g><path id="happy" d="M507 606l13-14 13 14M567 606l13-14 13 14" fill="none" visibility="hidden"/><path d="M535 626q15 14 30 0" fill="none" stroke-width="6"/>
+          <path d="M735 520L664 596 800 540Z" fill="#fff"/><rect x="694" y="190" width="352" height="352" rx="30" fill="#fff"/><path d="M742 530l-52 50 94-46Z" fill="#fff" stroke="none"/></g>
+        <g id="heat"></g>
+      </svg>
+      <picture><source srcset="home/dog-white-still.webp" media="(prefers-reduced-motion: reduce)"><img id="dog" src="home/dog-white-walk.webp" alt="" width="404" height="324"></picture>
+    </div>
+    <div class="walk"><label for="x">Walk the dog</label><input id="x" type="range" min="0" max="100" value="6" step="1"><output id="says" for="x">All clear. The door is closed.</output></div>
+    <ul class="facts">
+      <li><b>It waits for the last tail</b>While there's a dog in the doorway, the door stays open. It closes once the way has been clear for a moment.</li>
+      <li><b>It backs off</b>If the panel meets something while closing, it stops and opens again.</li>
+      <li><b>It needs no internet</b>Opening for your dog works without Wayzn, without a cloud, and even when your Wi-Fi is down.</li>
+    </ul>
   </div>
+</section>
 
-  <div class="two" style="margin-top:48px">
+<section class="ways" id="ways">
+  <div class="wrap">
+    <h2>Two ways to do it</h2>
+    <p class="lead">Both keep the door, its motor and its sensor. What changes is the circuit board that does the thinking. Pick one.</p>
+    <div class="pair">
+      <div class="way">
+        <img src="home/way-add-on.webp" alt="A small black board with a face, wired to Wayzn's blue control board" width="720" height="400">
+        <h3>ESP32 Add-on</h3>
+        <p>Wire a small, cheap computer board to the Wayzn board you already have. It takes over from the part that talked to the cloud.</p>
+        <dl>
+          <div><dt>Pick it if</dt><dd>Your Wayzn board works, and you can solder a few wires to small pads.</dd></div>
+          <div><dt>You need</dt><dd>An ESP32 dev board (a few dollars), seven wires and a jumper.</dd></div>
+          <div><dt>Works with</dt><dd>Home Assistant and the web page.</dd></div>
+        </dl>
+        <a class="btn" href="https://github.com/aijayadams/wayzn-afterlife#getting-started-with-the-esp32-add-on">Build the Add-on</a>
+      </div>
+      <div class="way">
+        <img src="home/way-board-swap.webp" alt="Our green control board with a smiling face and a halo" width="720" height="400">
+        <h3>Board swap</h3>
+        <p>Take Wayzn's board out and put ours in. It's the same size, and the door's own cables plug straight in.</p>
+        <dl>
+          <div><dt>Pick it if</dt><dd>Your Wayzn board is dead, or you want the door in Apple Home or another Matter app.</dd></div>
+          <div><dt>You need</dt><dd>The circuit board. The files are all here: have it assembled, or build it yourself.</dd></div>
+          <div><dt>Works with</dt><dd>Home Assistant, the web page, and Matter apps over Thread.</dd></div>
+        </dl>
+        <a class="btn" href="https://github.com/aijayadams/wayzn-afterlife#getting-started-with-the-board-swap">Build the Board swap</a>
+      </div>
+    </div>
+    <p class="same">Curious what's on our board? <a href="board/">Look at every part of it</a>.</p>
+  </div>
+</section>
+
+<section class="home-net">
+  <div class="wrap">
     <div>
-      <h3 style="font-size:22px">Motor drive and safety</h3>
-      <ul class="facts">
-        <li><b>Current cap 1.10 A in hardware.</b> VREF = 3V3 and R<sub>IPROPI</sub> = 3.0 k set the DRV8876's chopping limit. If the firmware hangs, this is what bounds the force.</li>
-        <li><b>Motor off by default.</b> nSLEEP, EN and PH each have a 10 k pull-down and none is on a C5 strapping pin, so reset, boot, flashing or a brownout can't move the door.</li>
-        <li><b>Current sense.</b> IPROPI → 1 k / 10 nF → the C5's ADC at 3.0 V/A.</li>
-        <li><b>Faults.</b> nFAULT (overcurrent, thermal, undervoltage) goes to a C5 input that is also an MCPWM fault input.</li>
+      <h2>It all stays in your house</h2>
+      <p class="lead">There's no account and no subscription. The door talks to your own network, encrypted, with a key that only you have.</p>
+      <dl class="apps">
+        <div><dt>A web page</dt><dd>Open, close and change settings from any phone or computer on your Wi-Fi. <a href="door/">Open the door page</a></dd></div>
+        <div><dt>Home Assistant</dt><dd>The door, its sensors and its settings, for your own automations. <a href="https://github.com/aijayadams/wayzn">Get the integration</a></dd></div>
+        <div><dt>Apple Home and other Matter apps</dt><dd>Board swap only. It needs a Thread border router, such as an Apple TV or HomePod. Tested with Apple Home and Home Assistant.</dd></div>
+      </dl>
+    </div>
+    <div class="phone"><img src="home/door-page.png" alt="The door page on a phone: the door is closed, with Open, Stop and Close buttons, and Auto open switched on" width="510" height="720" loading="lazy"></div>
+  </div>
+</section>
+
+<svg class="hill" viewBox="0 0 1440 80" preserveAspectRatio="none" aria-hidden="true"><path d="M-10 62C220 -4 480 10 760 40S1250 66 1450 18V90H-10Z" fill="#7cc46b" stroke="#1e3a5f" stroke-width="5" vector-effect="non-scaling-stroke"/></svg>
+<section class="steps">
+  <div class="wrap">
+    <h2>From workbench to dog door</h2>
+    <ol>
+      <li><b>Load the firmware</b>Once, over a cable, on the bench. Later updates go over Wi-Fi.</li>
+      <li><b>Fit it in the door</b>Wire the Add-on in, or swap the boards.</li>
+      <li><b>Join your Wi-Fi</b>Your phone gives the door your Wi-Fi, then you claim it as yours.</li>
+      <li><b>Let it learn your door</b>It measures how far your panel slides. Then it's ready for dogs.</li>
+    </ol>
+    <div class="go"><a class="btn" href="https://github.com/aijayadams/wayzn-afterlife/blob/main/docs/PAIRING.md">Read the setup guide</a><a class="btn plain" href="https://discord.gg/PcHCGrkvbK">Ask on Discord</a></div>
+  </div>
+</section>
+
+<section class="links">
+  <div class="wrap">
+    <h2>Already built one?</h2>
+    <div class="cols">
+      <ul>
+        <li><a href="door/">Door page</a><span>Control it, change its settings, update its firmware.</span></li>
+        <li><a href="https://github.com/aijayadams/wayzn-afterlife/blob/main/docs/DEBUGGING.md">Something's wrong</a><span>What the light means, and how to check each part.</span></li>
+        <li><a href="https://github.com/aijayadams/wayzn-afterlife/releases/latest">Latest firmware</a><span>What changed, and the files.</span></li>
+      </ul>
+      <ul>
+        <li><a href="tech/">Under the hood</a><span>How it knows a dog, the wiring, and the control board with its schematic and building guide.</span></li>
+        <li><a href="https://github.com/aijayadams/wayzn-afterlife">Source code</a><span>Firmware, board design and how Wayzn's hardware works.</span></li>
+        <li><a href="https://github.com/aijayadams/wayzn-afterlife/issues">Report a bug</a><span>Or suggest something.</span></li>
       </ul>
     </div>
-    <div>
-      <h3 style="font-size:22px">Smaller things</h3>
-      <ul class="facts">
-        <li><b>Status LED.</b> A WS2812B-2020 under the shell's light pipe, on its own 3.6 V LDO from 12 V. It needs a 300 ns "0" pulse: Arduino's 400 ns makes dim colours flash bright.</li>
-        <li><b>Accelerometer.</b> LIS2DH12 on the same I²C bus as the Grid-EYE.</li>
-        <li><b>Door button.</b> The same C&amp;K right-angle switch on Wayzn's exact pads, so the shell's cap fits its plunger.</li>
-        <li><b>Programming.</b> A 6-pin header with RESET and BOOT buttons. 3V3 reaches the header only through the bench jumper JP1. After the first flash, everything updates over Wi-Fi.</li>
-      </ul>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <p>An independent project, not made by or connected with Wayzn. The software is <a href="https://github.com/aijayadams/wayzn-afterlife/blob/main/LICENSE">MIT</a> licensed and the hardware <a href="https://github.com/aijayadams/wayzn-afterlife/blob/main/hardware/LICENSE">CERN-OHL-P</a>: use it, change it, build it.</p>
+    <div class="pals">
+      <picture><source srcset="home/dog-white-still.webp" media="(prefers-reduced-motion: reduce)"><img src="home/dog-white-sit.webp" alt="" width="372" height="320" loading="lazy" style="transform:scaleX(-1)"></picture>
+      <picture style="order:-1"><source srcset="home/dog-black-still.webp" media="(prefers-reduced-motion: reduce)"><img src="home/dog-black-bone.webp" alt="A black miniature schnauzer with a bone, and the white one" width="372" height="320" loading="lazy"></picture>
     </div>
   </div>
-</div></section>
-
-<section id="pins"><div class="wrap">
-  <h2>ESP32-C5 pin map</h2>
-  <h3>Where each signal goes</h3>
-  <p style="margin:-6px 0 20px;color:var(--ink-2)">Click a row to show the net on the board.</p>
-  <div class="scroll"><table id="pintable">
-    <thead><tr><th>Module pin</th><th>GPIO</th><th>Net</th><th>Notes</th></tr></thead>
-    <tbody></tbody>
-  </table></div>
-</div></section>
-
-<section><div class="wrap">
-  <h2>Pictures</h2>
-  <h3>In the door, renders, routing and the fit check</h3>
-  <div class="gallery">
-    <figure class="wide"><a href="img/in-door.jpg"><img src="img/in-door.jpg" alt="The control board in the door unit, cover off, with the motor, thermal sensor, encoder and antennas connected" loading="lazy"></a><figcaption>Board 1 in a real door, cover off. It drives the motor, reads the encoder, the thermal sensor and the button, and talks to Home Assistant over Wi-Fi.</figcaption></figure>
-    <figure class="wide"><a href="img/render-both.png"><img src="img/render-both.png" alt="3D render of the control board, top and bottom sides, laid horizontally" loading="lazy"></a><figcaption>KiCad 3D render, top and bottom. The 12 V and motor connectors are at the left end, the encoder and Grid-EYE at the right.</figcaption></figure>
-    <figure><a href="img/render-top.png"><img src="img/render-top.png" alt="Top render, vertical" loading="lazy"></a><figcaption>Top side.</figcaption></figure>
-    <figure><a href="img/render-bottom.png"><img src="img/render-bottom.png" alt="Bottom render, vertical" loading="lazy"></a><figcaption>Bottom side, with the programming header labels.</figcaption></figure>
-    <figure><a href="img/overlay-scan.jpg"><img src="img/overlay-scan.jpg" alt="This board's parts drawn over a scan of the Wayzn board" loading="lazy"></a><figcaption>This board's parts over a scan of Wayzn's: the connectors and holes line up.</figcaption></figure>
-    <figure><a href="img/plan.png"><img src="img/plan.png" alt="Pads, nets and routes on a 1 mm grid" loading="lazy"></a><figcaption>Pads, nets and routes on a 1 mm grid.</figcaption></figure>
-  </div>
-</div></section>
-
-<section id="bom"><div class="wrap">
-  <h2>Bill of materials</h2>
-  <h3 id="bomtitle">Parts on the board</h3>
-  <p style="margin:-6px 0 20px;color:var(--ink-2)">Every part has an LCSC number. The modules come from Mouser or DigiKey; the full order list for five boards, with spares and off-board items, is in <a href="files/order-bom.csv">order-bom.csv</a>.</p>
-  <div class="scroll"><table id="bomtable">
-    <thead><tr><th>Refs</th><th>Qty</th><th>Value</th><th>Manufacturer / MPN</th><th>LCSC</th><th>Footprint</th></tr></thead>
-    <tbody></tbody>
-  </table></div>
-</div></section>
-
-<section id="files"><div class="wrap">
-  <h2>Files</h2>
-  <h3>Build one</h3>
-  <div class="dl">
-    <a href="files/schematic-and-assembly.pdf"><i>PDF · 2.9 MB</i><b>Schematic and assembly guide</b><span>The schematic, then a hand-assembly guide: a placement checklist and one board view per line.</span></a>
-    <a href="files/fit-check-1to1.pdf"><i>PDF</i><b>1:1 fit check</b><span>Print at 100 % and lay it on a Wayzn board: the holes, J6/J7, the button and J2/J5 should line up.</span></a>
-    <a href="files/control-gerbers.zip"><i>ZIP</i><b>Gerbers and drill files</b><span>4-layer PCB and top stencil, for JLCPCB. Settings are in ORDER.md.</span></a>
-    <a href="files/order-bom.csv"><i>CSV</i><b>Order list (5 boards)</b><span>Everything to buy, with spares, off-board parts and sourcing notes.</span></a>
-    <a href="files/control-bom.csv"><i>CSV</i><b>BOM and placement</b><span>JLC-format BOM; the placement file is <span class="mono">control-cpl.csv</span>.</span></a>
-    <a href="https://github.com/aijayadams/wayzn-afterlife/tree/main/hardware/control-board"><i>GitHub ↗</i><b>KiCad sources</b><span>The board is generated from <span class="mono">design.py</span> and <span class="mono">layout.py</span>; <span class="mono">build.sh</span> rebuilds it. Needs KiCad 10.</span></a>
-    <a href="https://github.com/aijayadams/wayzn-afterlife/blob/main/hardware/control-board/fab/ORDER.md"><i>GitHub ↗</i><b>Ordering and assembly</b><span>PCB settings, the stencil, and the home reflow plan.</span></a>
-    <a href="https://github.com/aijayadams/wayzn-afterlife/blob/main/docs/CONTROL-BOARD.md"><i>GitHub ↗</i><b>The control board</b><span>What it replaces, how it drives the motor, what stops a move, and how to build one.</span></a>
-    <a href="https://github.com/aijayadams/wayzn-afterlife/blob/main/docs/CONTROL-BOARD.md#test-results"><i>GitHub ↗</i><b>Test results</b><span>Each block of the board, and the known limits.</span></a>
-  </div>
-</div></section>
-
-<footer><div class="wrap">
-  Part of <a href="https://github.com/aijayadams/wayzn-afterlife">wayzn-afterlife</a>: keeping Wayzn dog doors working after the cloud goes away. Not affiliated with Wayzn. If you just want your door working after the shutdown, start with the <a href="https://github.com/aijayadams/wayzn-afterlife#getting-started-with-the-esp32-add-on">ESP32 Add-on</a>, which keeps the door's own board.
-</div></footer>
-
-<div class="tip" id="tip"></div>
+  <div class="skirt"></div>
+</footer>
 
 <script>
-const PINMAP = [
-  ["3", "EN", "C5_EN", "10 k / 1 µF, RESET button, J1"],
-  ["4", "2", "H2_BOOT", "Open-drain to the H2's boot pin"],
-  ["5", "3", "H2_EN", "Open-drain: resets the H2"],
-  ["7", "1", "VM_ADC", "ADC1_CH0: the 12 V rail ÷ 11"],
-  ["8", "6", "IPROPI_ADC", "ADC1_CH5: motor current, 3.0 V/A"],
-  ["9", "7", "DRV_NFAULT", "Input with a 10 k pull-up; also an MCPWM fault input. A strap pin with no internal pull: the pull-up defines it"],
-  ["10", "8", "DRV_NSLEEP", "Driver enable; 10 k pull-down, so asleep at reset"],
-  ["11", "9", "DRV_PH", "Direction; 10 k pull-down"],
-  ["12", "10", "DRV_EN", "PWM from MCPWM; 10 k pull-down"],
-  ["13", "13", "H2_TXD", "H2 UART (C5 receives)"],
-  ["14", "14", "H2_RXD", "H2 UART (C5 sends)"],
-  ["15", "28", "C5_BOOT", "Strap, BOOT button, J1"],
-  ["16", "5", "ENC_B", "PCNT quadrature; 10 k pull-up, 100 Ω / 1 nF"],
-  ["17", "4", "ENC_A", "PCNT quadrature; 10 k pull-up, 100 Ω / 1 nF"],
-  ["18", "27", "I2C_SDA", "Strap: must be high at reset for UART download; the 4.7 k pull-up does it"],
-  ["21", "23", "ACC_INT1", "Accelerometer interrupt"],
-  ["23", "24", "I2C_SCL", "Grid-EYE and LIS2DH12 share the bus; 4.7 k pull-ups"],
-  ["24", "12", "C5_RXD0", "J1"],
-  ["25", "11", "C5_TXD0", "J1"],
-  ["26", "25", "LED_STATUS", "WS2812 data from the RMT peripheral"],
-  ["27", "26", "BTN", "Door button; 10 k pull-up + 100 nF"],
-];
-const KINDS = [
-  ["Modules", "#5aa9e6", r => /^U[12]$/.test(r)],
-  ["ICs", "#c77dff", r => /^U\d/.test(r)],
-  ["Connectors", "#ffb347", r => /^J\d/.test(r)],
-  ["Buttons and LED", "#ff6f91", r => /^SW|^D3$/.test(r)],
-  ["Power parts", "#f9f871", r => /^(D[12]|L)\d*/.test(r)],
-  ["Resistors", "#7bdcb5", r => /^R\d/.test(r)],
-  ["Capacitors", "#9ad0ff", r => /^C\d/.test(r)],
-  ["Mechanical, test points", "#bdbdbd", r => true],
-];
-const kindOf = ref => KINDS.find(k => k[2](ref));
-const NS = "http://www.w3.org/2000/svg";
-const $ = s => document.querySelector(s);
-const el = (tag, attrs = {}, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
-const d = polys => polys.map(ring => "M" + ring.map(p => p[0] + " " + p[1]).join("L") + "Z").join("");
-const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const $ = s => document.querySelector(s), calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-let B, sel = null, net = "";
-fetch("data/board.json").then(r => r.json()).then(init);
+// The film plays silently while it's on the screen. The button starts it again with sound, then pauses and plays it.
+const film = $("#film"), sound = $("#sound"), label = t => sound.lastElementChild.textContent = t;
+let aloud = false;
+if (!calm) new IntersectionObserver(([e]) => { if (aloud) return; e.isIntersecting ? film.play().catch(() => {}) : film.pause(); }, { threshold: .35 }).observe(film);
+sound.onclick = film.onclick = () => {
+  if (!aloud) { aloud = true; film.muted = film.loop = false; film.currentTime = 0; label("Pause"); film.play().catch(() => {}); }
+  else if (film.paused) film.play().catch(() => {}); else film.pause();
+};
+film.onplay = () => aloud && label("Pause"); film.onpause = () => aloud && label(film.ended ? "Play again" : "Play"); film.onended = () => label("Play again");
 
-function init(data) {
-  B = data;
-  const [x0, y0, w, h] = B.bbox, pad = 1.2;
-  const svg = $("#svg");
-  svg.setAttribute("viewBox", `${-pad} ${-pad} ${h + 2 * pad} ${w + 2 * pad}`);
-  // The board file runs vertically (J6/J7 end at the top); lay it on its side, J6/J7 end on the left.
-  const g = el("g", { transform: `translate(${-y0} ${x0 + w}) rotate(-90)` }, svg);
-  el("path", { d: d(B.edge), class: "outline", "fill-rule": "evenodd" }, g);
-  el("path", { d: d(B.silk), class: "silk" }, g);
-  const order = [...B.fps].sort((a, b) => area(b) - area(a));
-  for (const f of order) {
-    const fg = el("g", { class: "fp" + (f.dnp ? " dnp" : ""), "data-ref": f.ref }, g);
-    f.el = fg;
-    if (f.court.length) el("path", { d: d(f.court), class: "cat", fill: kindOf(f.ref)[1] }, fg);
-    for (const s of f.fab) el("path", { d: d(s), class: "fab" }, fg);
-    for (const p of f.pads) {
-      p.el = el("path", { d: d(p.poly), class: p.npth ? "npth" : "pad" + (p.th ? " th" : "") }, fg);
-      p.el.addEventListener("mousemove", e => { e.stopPropagation(); tipPad(e, f, p); });
-    }
-    if (f.court.length) {
-      const c = el("path", { d: d(f.court), class: "court" }, fg);
-      fg.insertBefore(c, fg.firstChild);
-    }
-    fg.addEventListener("mousemove", e => tipPart(e, f));
-    fg.addEventListener("mouseleave", () => $("#tip").style.opacity = 0);
-    fg.addEventListener("click", e => { select(f); if (e.target.classList.contains("pad") && f.pads.find(p => p.el === e.target)?.net) showNet(f.pads.find(p => p.el === e.target).net); });
-  }
-  // nets
-  const nets = [...new Set(B.fps.flatMap(f => f.pads.map(p => p.net)).filter(Boolean))].sort();
-  for (const n of nets) { const o = document.createElement("option"); o.value = o.textContent = n; $("#net").appendChild(o); }
-  $("#net").addEventListener("change", e => showNet(e.target.value));
-  $("#q").addEventListener("input", e => find(e.target.value));
-  $("#q").addEventListener("keydown", e => { if (e.key === "Enter") { const m = B.fps.filter(f => match(f, e.target.value)); if (m.length) select(m[0]); } });
-  $("#clr").addEventListener("click", clearAll);
-  $("#col").addEventListener("change", e => { svg.classList.toggle("colorize", e.target.checked); $("#legend").classList.toggle("on", e.target.checked); });
-  $("#legend").innerHTML = KINDS.map(k => `<span><i style="background:${k[1]}"></i>${k[0]}</span>`).join("");
-  buildPins(); buildBom();
+// Walk the dog: the heat picture follows the dog, and the door follows the heat picture.
+const stage = $("#stage"), slide = $("#x"), dog = $("#dog"), heat = $("#heat"), NS = "http://www.w3.org/2000/svg";
+const cells = Array.from({ length: 64 }, (_, i) => { const r = document.createElementNS(NS, "rect"); for (const [k, v] of Object.entries({ x: 714 + i % 8 * 39.4, y: 210 + (i >> 3) * 39.4, width: 36, height: 36, rx: 6 })) r.setAttribute(k, v); heat.append(r); return r; });
+const ramp = [[43, 58, 120], [138, 63, 143], [255, 122, 61], [255, 226, 122]];
+const colour = h => { h = Math.min(.999, Math.max(0, h)) * 3; const a = ramp[h | 0], b = ramp[(h | 0) + 1], f = h % 1; return `rgb(${a.map((v, k) => Math.round(v + (b[k] - v) * f))})`; };
+let x = 6, want = 6, walking = null, left = false, open = false, clearAt = 0, last = 0;
+const SEES = 38, WALK = calm ? 400 : 42;
+function pose(moving) { if (calm) return; const src = moving ? "home/dog-white-walk.webp" : "home/dog-white-sit.webp"; if (walking !== moving) { walking = moving; dog.src = src; } }
+function set(o) { if (o === open) return; open = o; $("#panel").style.transform = o ? "translateX(-345px)" : ""; $("#happy").setAttribute("visibility", o ? "visible" : "hidden"); $("#awake").setAttribute("visibility", o ? "hidden" : "visible"); }
+function say(s) { if ($("#says").textContent !== s) $("#says").textContent = s; }
+function draw() {
+  dog.style.left = `${x * .99 - 10}%`; dog.style.transform = left ? "scaleX(-1)" : "";
+  const hx = (x - SEES) / (100 - SEES) * 9 - .5;
+  cells.forEach((r, i) => { const u = i % 8 - hx, v = (i >> 3) - 4.3; r.setAttribute("fill", colour(1.05 * Math.exp(-(u * u / 2.6 + v * v / 2.4) * .55))); });
 }
-function area(f) { const xs = f.court.flat().map(p => p[0]), ys = f.court.flat().map(p => p[1]); return xs.length ? (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys)) : 0; }
-function place(e, html) { const t = $("#tip"); t.innerHTML = html; t.style.opacity = 1; const r = t.getBoundingClientRect(); let x = e.clientX + 14, y = e.clientY + 14; if (x + r.width > innerWidth - 8) x = e.clientX - r.width - 14; if (y + r.height > innerHeight - 8) y = e.clientY - r.height - 14; t.style.left = x + "px"; t.style.top = y + "px"; }
-function tipPart(e, f) { place(e, `<b>${esc(f.ref)}</b> ${esc(f.value)}${f.dnp ? " <span class=n>(not fitted)</span>" : ""}<br><span class=n>${esc(f.mpn || f.fp)}</span>`); }
-function tipPad(e, f, p) { place(e, `<b>${esc(f.ref)}.${esc(p.n)}</b> ${esc(p.net || (p.npth ? "hole" : "no connection"))}<br><span class=n>${esc(f.value)}</span>`); }
-function match(f, q) { q = q.trim().toLowerCase(); if (!q) return true; return [f.ref, f.value, f.mpn, f.mfr].some(s => (s || "").toLowerCase().includes(q)); }
-function find(q) { for (const f of B.fps) f.el.classList.toggle("dim", !!q.trim() && !match(f, q)); }
-function clearAll() { sel?.el.classList.remove("sel"); sel = null; $("#q").value = ""; find(""); showNet(""); $("#dpart").innerHTML = '<div class="ph">Select a part on the board.</div>'; $("#dpins").innerHTML = '<div class="ph">Pins and nets appear here.</div>'; }
-function select(f) {
-  sel?.el.classList.remove("sel"); sel = f; f.el.classList.add("sel");
-  const lcsc = f.lcsc ? `<a href="https://www.lcsc.com/product-detail/${encodeURIComponent(f.lcsc)}.html" target="_blank" rel="noopener">${esc(f.lcsc)}</a>` : "—";
-  $("#dpart").innerHTML = `<div class="dref">${esc(f.ref)}</div><div class="dval">${esc(f.value)}${f.dnp ? " · not fitted" : ""}</div>
-    <div class="dmeta">${f.mfr || f.mpn ? esc([f.mfr, f.mpn].filter(Boolean).join(" ")) + "<br>" : ""}LCSC ${lcsc} · ${esc(f.fp)}</div>
-    ${f.notes ? `<p class="dnotes">${esc(f.notes)}</p>` : ""}`;
-  renderPins();
+function tick(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  const gap = want - x, step = WALK * dt; if (Math.abs(gap) > .3) { left = gap < 0; x += Math.abs(gap) < step ? gap : Math.sign(gap) * step; pose(true); } else pose(false);
+  const warm = x > SEES + 4 && x < 97;
+  if (warm) { set(true); clearAt = 0; say(Math.abs(gap) > .3 ? "Something warm! Opening." : "The dog is in the way, so the door stays open."); }
+  else if (open) { clearAt ||= now; if (now - clearAt > 1600) { set(false); say("All clear. The door is closed."); } else say("The dog has gone. Waiting a moment, then closing."); }
+  $("#led").setAttribute("fill", open && !warm ? "#ffb648" : "#57c776");
+  draw(); raf = requestAnimationFrame(tick);
 }
-function renderPins() {
-  if (!sel) return;
-  const pads = sel.pads.filter(p => !p.npth && p.n !== "");
-  const seen = new Set(), uniq = pads.filter(p => { const k = p.n; if (seen.has(k)) return false; seen.add(k); return true; });
-  $("#dpins").innerHTML = uniq.length ? `<div class="pins">${uniq.map(p => `<button data-net="${esc(p.net)}" class="${p.net && p.net === net ? "on" : ""}" ${p.net ? "" : "disabled"}><em>${esc(p.n)}</em>${esc(p.net || "nc")}</button>`).join("")}</div>${netInfo()}` : '<div class="ph">No electrical pins.</div>';
-  $("#dpins").querySelectorAll("button[data-net]").forEach(b => b.addEventListener("click", () => showNet(b.dataset.net === net ? "" : b.dataset.net)));
-}
-function netInfo() {
-  if (!net) return '<div class="netinfo">Click a pin to trace its net.</div>';
-  const on = B.fps.flatMap(f => f.pads.filter(p => p.net === net).map(p => f.ref + "." + p.n));
-  const refs = [...new Set(on.map(s => s.split(".")[0]))];
-  return `<div class="netinfo"><b>${esc(net)}</b>: ${on.length} pads on ${refs.length} parts${refs.length <= 14 ? " (" + refs.map(esc).join(", ") + ")" : ""}</div>`;
-}
-function showNet(n) {
-  net = n || ""; $("#net").value = net;
-  $("#svg").classList.toggle("netmode", !!net);
-  for (const f of B.fps) { let any = false; for (const p of f.pads) { const on = !!net && p.net === net; p.el.classList.toggle("net-on", on); any ||= on; } f.el.classList.toggle("has-net", any); }
-  document.querySelectorAll("#pintable tr.net").forEach(tr => tr.style.background = tr.dataset.net === net ? "var(--paper-2)" : "");
-  if (sel) renderPins();
-  else if (net) $("#dpins").innerHTML = netInfo();
-}
-function buildPins() {
-  const tb = $("#pintable tbody");
-  tb.innerHTML = PINMAP.map(r => `<tr class="net" data-net="${r[2]}"><td class="m">${r[0]}</td><td class="m">GPIO${r[1] === "EN" ? " —" : r[1]}</td><td class="m">${r[2]}</td><td>${esc(r[3])}</td></tr>`).join("");
-  tb.querySelectorAll("tr").forEach(tr => tr.addEventListener("click", () => { const u1 = B.fps.find(f => f.ref === "U1"); select(u1); showNet(tr.dataset.net); document.getElementById("board").scrollIntoView({ behavior: "smooth" }); }));
-}
-function buildBom() {
-  const groups = new Map();
-  const nat = (a, b) => a.localeCompare(b, undefined, { numeric: true });
-  for (const f of B.fps) {
-    if (/^(H|TP|JP)\d/.test(f.ref) || f.dnp) continue;
-    const key = [f.value, f.mpn, f.lcsc, f.fp].join("|");
-    if (!groups.has(key)) groups.set(key, { ...f, refs: [] });
-    groups.get(key).refs.push(f.ref);
-  }
-  const rows = [...groups.values()].map(g => (g.refs.sort(nat), g)).sort((a, b) => nat(order(a.refs[0]), order(b.refs[0])));
-  const n = rows.reduce((s, g) => s + g.refs.length, 0);
-  $("#bomtitle").textContent = `${n} parts on the board, ${rows.length} lines`;
-  $("#bomtable tbody").innerHTML = rows.map(g => `<tr><td class="m">${g.refs.join(", ")}</td><td class="m">${g.refs.length}</td><td>${esc(g.value)}</td><td>${esc([g.mfr, g.mpn].filter(Boolean).join(" ") || "—")}</td><td class="m">${g.lcsc ? `<a href="https://www.lcsc.com/product-detail/${encodeURIComponent(g.lcsc)}.html" target="_blank" rel="noopener">${esc(g.lcsc)}</a>` : "—"}</td><td class="m" style="color:var(--ink-3)">${esc(g.fp)}</td></tr>`).join("");
-}
-function order(ref) { const p = ref.replace(/\d.*/, ""); return ({ U: "0", J: "1", SW: "2", D: "3", L: "4", R: "5", C: "6" }[p] || "7") + ref; }
+let raf = 0;
+new IntersectionObserver(([e]) => { cancelAnimationFrame(raf); if (e.isIntersecting) { last = performance.now(); raf = requestAnimationFrame(tick); } }).observe(stage);
+slide.oninput = () => want = +slide.value;
+stage.onpointermove = e => { if (e.pointerType !== "mouse") return; const r = stage.getBoundingClientRect(); want = Math.round(Math.min(100, Math.max(0, (e.clientX - r.left) / r.width * 100))); slide.value = want; };
+stage.onpointerdown = e => { const r = stage.getBoundingClientRect(); want = Math.round((e.clientX - r.left) / r.width * 100); slide.value = want; };
+draw();
 </script>
 </body>
 </html>
