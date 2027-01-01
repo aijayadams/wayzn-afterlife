@@ -4,11 +4,12 @@ Two ways: **have it assembled**, or [assemble it yourself](#assemble-it-yourself
 
 ## Have it assembled
 
-For [PCBWay](https://www.pcbway.com/quotesmt.aspx), or any assembler that buys the parts by manufacturer number. Every part is in
-these files, also the connectors and the button, so nothing is left to solder. **Nobody has had a board made this way yet**; the
+**[Our project on PCBWay](https://www.pcbway.com/project/shareproject/Wayzn_Afterlife_open_replacement_control_board_for_the_Wayzn_dog_door_dfa16dc1.html)**
+has the files loaded already: open it and order from there. Any other assembler that buys the parts by manufacturer number can use the
+three files below. Every part is in them, also the connectors and the button, so nothing is left to solder. **Nobody has had a board made this way yet**; the
 working ones were assembled by hand. Order a few, and check one on the bench before the rest.
 
-| Upload | File |
+| For another assembler | File |
 |---|---|
 | Gerber | `control-gerbers.zip` |
 | BOM | `pcbway-bom.csv` |
