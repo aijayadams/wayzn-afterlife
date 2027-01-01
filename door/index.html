@@ -222,6 +222,7 @@
       </div>
       <div class="banner bad" id="fault" hidden><span id="faultMsg"></span><button id="btnClearFault">Clear fault</button></div>
       <div class="banner warn" id="pending" hidden><span>Waiting for the doorway to clear, then it will close.</span></div>
+      <div class="banner warn" id="still" hidden><span id="stillMsg"></span></div>
       <div class="banner warn" id="hold" hidden><span>Held open from here or Home Assistant. It stays open until you close it.</span></div>
       <div class="moves">
         <button class="primary" id="btnOpen">Open</button>
@@ -270,6 +271,14 @@
         <div class="row">
           <span class="what">Expected travel<span class="hint">Your door's full travel in inches; a calibration that measures something else is rejected (0 = don't check)</span></span>
           <input type="number" data-set="expected_travel_inches" min="0" max="52.1" step="0.01">
+        </div>
+        <div class="row" data-if="move_after_power_cut" hidden>
+          <span class="what">Find its place after a power cut<span class="hint">On: when the power is back, the door opens all the way by itself. It then closes only if auto open and auto close are both on, or when told to. Off: it stays still until you press Open, Close or its button, or a dog wants out with auto open on. It then opens all the way first; after Close, it closes again</span></span>
+          <label class="switch"><input type="checkbox" data-set="move_after_power_cut" aria-label="Find its place after a power cut"><span></span></label>
+        </div>
+        <div class="row" data-if="need_arm_sensor" hidden>
+          <span class="what">Only move with the arm sensor working<span class="hint">If that sensor fails, only the button on the door moves it: not you from here, and not for a dog outside</span></span>
+          <label class="switch"><input type="checkbox" data-set="need_arm_sensor" aria-label="Only move with the arm sensor working"><span></span></label>
         </div>
         <div class="row" id="saveRow" hidden>
           <span class="what small" id="saveMsg">Changes not saved yet.</span>
@@ -491,7 +500,7 @@ const sim = {
        cal: 0, t0: Date.now(),
        settings: { auto_open: true, auto_close: true, obstruction_detection: true, hold_s: 15, open_inches: 8.0,
                    presence_threshold: 1.0, occupied_threshold: 0.6, expected_travel_inches: 17.72,
-                   muted_cells: 0, cell_view: 0 } },
+                   muted_cells: 0, cell_view: 0, move_after_power_cut: true, need_arm_sensor: false } },
   tick() {
     const s = this.s, full = 17.72, step = 0.18;
     if (s.cal) { s.cal--; s.pos = s.cal > 45 ? Math.min(full, s.pos + 0.4) : Math.max(0, s.pos - 0.4);
@@ -666,6 +675,8 @@ function render(s) {
   if (s.fault) $("faultMsg").textContent = "Fault: " + s.fault + ". The door holds itself open until this is cleared.";
   $("pending").hidden = !s.close_pending;
   $("hold").hidden = !s.hold || !!s.fault;
+  $("still").hidden = !s.staying_put;
+  $("stillMsg").textContent = s.staying_put ? "Staying put: " + s.staying_put + "." : "";
 
   $("swAuto").checked = !!s.auto;
   pill($("pPresence"), s.presence ? "ok" : "off", s.presence ? "Yes" : "No");
@@ -673,6 +684,7 @@ function render(s) {
   pill($("pSensor"), s.grideye_ok ? "ok" : "bad", s.grideye_ok ? "Working" : "Not reading");
 
   // settings: show the door's values, except where the user is typing or has unsaved edits
+  for (const el of document.querySelectorAll("[data-if]")) el.hidden = !s.settings || !(el.dataset.if in s.settings);
   for (const el of document.querySelectorAll("[data-set]")) {
     const k = el.dataset.set, v = s.settings ? s.settings[k] : undefined;
     if (k in dirty || el === document.activeElement || v === undefined) continue;
