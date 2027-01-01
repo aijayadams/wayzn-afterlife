@@ -1,0 +1,20 @@
+{
+ "version": "2027.01.01",
+ "files": {
+  "esp32-addon": {
+   "name": "wayzn-esp32-addon-2027.01.01-update.bin",
+   "size": 1303808,
+   "md5": "92c8b65feb6a410c4c233643cbd2a0d3"
+  },
+  "board-swap-c5": {
+   "name": "wayzn-board-swap-c5-2027.01.01-update.bin",
+   "size": 1594800,
+   "md5": "28a6bb72e7a6a59ad0c3680de3cf1df8"
+  },
+  "board-swap-c5-rust": {
+   "name": "wayzn-board-swap-c5-2027.01.01-update.bin",
+   "size": 1594800,
+   "md5": "28a6bb72e7a6a59ad0c3680de3cf1df8"
+  }
+ }
+}
