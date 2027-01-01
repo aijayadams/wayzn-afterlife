@@ -121,6 +121,9 @@ impl Board for Real {
     fn arm_up(&mut self) -> Option<bool> {
         shared(|s| s.seen).and_then(|seen| seen.arm_up)
     }
+    fn arm_sure(&mut self) -> bool {
+        shared(|s| s.seen).is_some_and(|seen| seen.arm_sure)
+    }
     fn arm_off(&mut self) -> Option<bool> {
         shared(|s| s.seen).and_then(|seen| seen.arm_off)
     }

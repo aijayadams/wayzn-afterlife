@@ -165,6 +165,8 @@ pub fn save_settings(s: &Settings) -> bool {
         put::<&[u8], Vec<u8>>(DOOR, "occ", &s.occupied.to_le_bytes()),
         put::<u32, u32>(DOOR, "muted", s.muted.into()),
         put::<u32, u32>(DOOR, "cellview", s.view.into()),
+        put::<bool, bool>(DOOR, "cutmove", s.move_after_power_cut),
+        put::<bool, bool>(DOOR, "needarm", s.need_arm_sensor),
     ]
     .iter()
     .all(|ok| *ok)

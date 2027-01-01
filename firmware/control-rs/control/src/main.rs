@@ -151,6 +151,8 @@ fn stored() -> (Install, Settings, Option<[f32; 3]>) {
         presence: float("on2", d.presence).clamp(0.5, 10.0),
         occupied: float("occ", d.occupied).clamp(0.4, d.occupied),
         muted: storage::get::<u32>("door", "muted").filter(|m| *m < ALL_CELLS).unwrap_or(0) as u16,
+        move_after_power_cut: flag("cutmove", d.move_after_power_cut),
+        need_arm_sensor: flag("needarm", d.need_arm_sensor),
         view: storage::get::<u32>("door", "cellview").filter(|v| *v < VIEWS.into()).map_or(view, |v| v as u8),
     };
     let arm = bytes("arm_ref").filter(|b| b.len() == 12).map(|b| {

@@ -42,7 +42,8 @@ Commands are acknowledged in 0.1-0.2 s, before the door has moved. Poll `/api/st
  "presence":false,"occupied":false,"auto":true,"hold":false,"grideye_ok":true,
  "status_age_ms":6847,"uptime_s":14,
  "settings":{"auto_open":true,"auto_close":true,"obstruction_detection":true,"hold_s":15,
-  "open_percent":45.2,"open_inches":8.0,"open_counts":-6136,"presence_threshold":1.00,"occupied_threshold":0.60,"muted_cells":0,"cell_view":0},
+  "open_percent":45.2,"open_inches":8.0,"open_counts":-6136,"presence_threshold":1.00,"occupied_threshold":0.60,"muted_cells":0,"cell_view":0,
+  "move_after_power_cut":true,"need_arm_sensor":false},
  "cell_heat":[0.05,0.11,0.00,0.08,0.02,0.10,0.07,0.00,1.32,0.84,0.09,0.03,0.12,0.06,0.00,0.04],
  "cell_dogs":[0,0,0,0,0,0,0,0,7,9,0,0,1,2,0,0]}
 ```
@@ -97,6 +98,8 @@ In `/api/status` under `settings`; written with `POST /api/settings`:
 | `occupied_threshold` | 0.4..0.6 | the safety level: the smoothed rise of a single pixel (reference-pixel °C) that means the doorway is not clear; cleared at 3/4 of it after 3 s quiet. Default **and maximum** 0.6: it can only be made more sensitive. Other values are rejected ([why](DETECTION.md#the-two-levels)) |
 | `muted_cells` | whole number, 0..65534 | cells of the thermal sensor's view that count for nothing: heat there neither opens the door nor holds back or reverses a close ([what to know first](DETECTION.md#muted-cells)). Bit c = cell c, 4 to a row, numbered row by row like the pixels. 0 = none. All 16 (65535) is rejected |
 | `cell_view` | 0, 1 or 2 | what the 16 cells cover. 0: the whole view, 2 x 2 pixels a cell. 1 or 2: only the sensor's pixel columns 0-3 or 4-7, 1 wide and 2 high, and the other half counts for nothing, for a sensor half of whose view the door fills. A new door starts with 1: columns 4-7 see the door itself. A change turns every cell back on unless `muted_cells` comes with it, and starts `cell_dogs` anew |
+| `move_after_power_cut` | bool | Board swap only. On (the default): after a power cut the door opens all the way by itself, to find its position, and closes again only if `auto_open` and `auto_close` are both on, or when asked. Off: it stays where it is, with `position` `unknown`, until somebody asks for a move or presses the button, or a dog wants out while `auto_open` is on. That first move still opens it all the way, also when it was asked to close |
+| `need_arm_sensor` | bool | Board swap only. Off (the default): if the tilt sensor stops answering, the door goes on as if the arm were where it was last seen. On: once the sensor has said nothing believable for 3 s, the door's button is the only thing that starts a move. `open`, `close` and `calibrate` get `409`, **also with a dog outside**, and a close that was waiting is off. A move under way is finished, and a close that meets something still opens again |
 | `noise_c` | 0.2..2 | accepted for old clients and ignored |
 | `expected_travel` | 0, or 2000..40000 | the door's full travel in encoder counts: a calibration measuring more than 2 % off is rejected and retried, and the travel used to zero as closed when the STM restarts at the closed end mid-calibration (0 = none: no check, and that zero isn't inferred) |
 | `expected_travel_inches` | 0, or 2.6..52.1 | the same, in inches (767 counts per inch) |
@@ -205,7 +208,7 @@ The Board swap drives the motor itself, so some things differ:
 | | On the control board |
 |---|---|
 | `p` | 0 = closed, negative towards open (fully open is about -13,400) |
-| `position` | `known` or `unknown`, never `inferred`. After a power cut it touches the open end and knows again |
+| `position` | `known` or `unknown`, never `inferred`. After a power cut it touches the open end and knows again, by itself or when asked (`move_after_power_cut`) |
 | `POST /api/close` with the position unknown | Finds the open end first, then closes |
 | `POST /api/calibrate` | Finds the open end and the closed door again and learns the normal current: about 3 minutes, two full closes and opens, then closes. Refused as on the ESP32 Add-on |
 | `open_percent`, `open_inches`, `open_counts` | As far as it goes is fully open (100 %) |
@@ -244,6 +247,7 @@ Fields only the Board swap sends. If one is missing, the door is an ESP32 Add-on
 | `setting_up` | Which half goes on now, `"arm"` or `"door"`, else `null`. `detail` is `calibrating` meanwhile, and `POST /api/stop` ends it |
 | `arm` | `"up"` = swung up, off the panel; `"down"`; `null` = the tilt sensor doesn't answer. Works on a new door too |
 | `setup_failed` | Why the last try gave no result, in words for the owner, else `null`. Forgotten at a restart |
+| `staying_put` | Why the door doesn't move by itself now, in words for the owner, if `move_after_power_cut` or `need_arm_sensor` is what keeps it; else `null` |
 | `engaged` | `false` from when the arm is swung up until it is down and the button is pressed: `state` is then `unknown` and `detail` is `stowing`, `stowed` or `press-button`. The status is fresh all the same, so settings and sensors stay valid |
 
 ## From a web page

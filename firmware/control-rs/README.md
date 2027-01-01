@@ -34,7 +34,16 @@ A door with the firmware in C++ (releases up to 2026.12.28) takes this one as an
 - **Faults hold the door open** until cleared by the button or Home Assistant: it couldn't open in 3 tries, 3 reversals in
   2 minutes, 3 closes stopped by something solid in 10 minutes, or 10 openings for a dog in 15 minutes.
 - **After a power cut** it touches the open end to find its position, and doesn't close until the sensor has warmed up for
-  90 s. After an update it keeps its position, hold and faults.
+  90 s. It closes again by itself only with auto-open and auto-close both on; otherwise it stays open until
+  somebody, or Home Assistant, closes it. After an update it keeps its position, hold and faults.
+
+Two settings are for doors that are mostly worked from afar. A new door does neither, and the button works with both:
+
+- **Stay put after a power cut** (`move_after_power_cut` off): the door doesn't move until somebody asks. It doesn't know
+  where it is then, so it opens all the way first, also when asked to close.
+- **Only move with the arm sensor working** (`need_arm_sensor`): if the accelerometer stops answering, nothing but the button
+  starts a move. Without this setting the door goes on with what the sensor last said. It can't notice a sensor that goes on
+  saying something believable but wrong.
 
 ## The button
 
@@ -62,6 +71,7 @@ The light shows through the case. The first row that applies wins.
 | Blinking red, about once a second | A fault: the door stays open and won't close until it is cleared | Look at the doorway, then press the button |
 | Steady white, dim | The arm is swung up and stowed. The door ignores Home Assistant and dogs; move the panel by hand | Swing the arm back onto the panel when you want the door to work again |
 | Blinking white | The arm is back down and the board waits for you | Press the button once the arm is on the panel and your hands are clear |
+| Blinking white, with the arm never moved | One of the [two settings](#what-it-does) keeps the door still: after a power cut, or without the arm's sensor | Press the button: it opens. After a power cut Home Assistant can move it too |
 | Blinking amber | It wants to close and is waiting for a clear doorway | Step away, or press the button to keep it open |
 | Steady amber | The door is moving | |
 | Steady purple | New firmware is being installed | Leave it powered |

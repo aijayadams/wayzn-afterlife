@@ -122,7 +122,7 @@ pub async fn sensors(
         }
 
         if let Some(reference) = shared(|s| s.new_arm.take()) {
-            tilt = ArmTilt { reference, g: tilt.g, ..ArmTilt::default() };
+            tilt = ArmTilt { reference, g: tilt.g, heard: tilt.heard, ..ArmTilt::default() };
         }
         set_up = set_up || bus.set_up_accelerometer().await.is_some();
         let acceleration = if set_up { bus.acceleration().await } else { None };
@@ -142,6 +142,7 @@ pub async fn sensors(
             cells: doorway.cells(now),
             at_ms: now,
             arm_up: (set_up && tilt.reference.is_some()).then_some(tilt.up),
+            arm_sure: tilt.sure(now),
             arm_off: (set_up && tilt.g.is_some()).then_some(tilt.up),
         };
         shared(|s| {

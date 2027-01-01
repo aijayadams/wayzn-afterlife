@@ -47,6 +47,8 @@ pub struct Status {
     pub arm_off: Option<bool>,
     /// Why the last try ended without a result.
     pub setup_failed: Option<&'static str>,
+    /// Why it doesn't move by itself now, in words for the owner, if a setting is what keeps it.
+    pub staying_put: Option<&'static str>,
     pub settings: Settings,
     pub at_ms: u32,
     // The rest is for Matter only.
@@ -144,11 +146,12 @@ impl Status {
         let text = |v: Option<&str>| v.map_or("null".into(), |v| format!("\"{v}\""));
         let _ = write!(
             o,
-            "\"set_up\":{},\"arm_measured\":{},\"setting_up\":{},\"setup_failed\":{},\"arm\":{},",
+            "\"set_up\":{},\"arm_measured\":{},\"setting_up\":{},\"setup_failed\":{},\"staying_put\":{},\"arm\":{},",
             self.set_up,
             self.arm_measured,
             text(self.setting_up),
             text(self.setup_failed),
+            text(self.staying_put),
             text(self.arm_off.map(|up| if up { "up" } else { "down" })),
         );
         let mut list = |name: &str, items: &mut dyn Iterator<Item = String>| {
@@ -165,7 +168,8 @@ impl Status {
             "\"settings\":{{\"auto_open\":{},\"auto_close\":{},\"obstruction_detection\":{},\"hold_s\":{},\
              \"open_percent\":{open_percent:.1},\"open_inches\":{:.1},\"open_counts\":{open},\"expected_travel\":{},\
              \"expected_travel_inches\":{:.2},\"stall_allowance\":{},\"stall_allowance_inches\":{:.3},\
-             \"presence_threshold\":{:.2},\"occupied_threshold\":{:.2},\"muted_cells\":{},\"cell_view\":{}}}}}",
+             \"presence_threshold\":{:.2},\"occupied_threshold\":{:.2},\"muted_cells\":{},\"cell_view\":{},\
+             \"move_after_power_cut\":{},\"need_arm_sensor\":{}}}}}",
             s.auto_open,
             s.auto_close,
             s.obstruction,
@@ -179,6 +183,8 @@ impl Status {
             s.occupied,
             s.muted,
             s.view,
+            s.move_after_power_cut,
+            s.need_arm_sensor,
         );
         o
     }

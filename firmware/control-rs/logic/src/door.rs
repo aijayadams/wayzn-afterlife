@@ -13,6 +13,8 @@
 //!   (or an open): hands are at the arm, and Home Assistant may ask for a close by itself.
 //! - 3 of those in 2 minutes (or 3 solid ones in 10), or 10 openings for a dog in 15: a fault. The door opens, stays
 //!   open and won't close until the fault is cleared (Home Assistant, or a press of the button).
+//! - Two settings for doors that are worked from afar: after a power cut it stays put until asked (`find_at_start` off),
+//!   and while nobody can tell where the arm is it starts nothing by itself (`hands_off`); the button still works.
 //! - A stop leaves the door where it is until asked again, or a dog newly arrives.
 
 use crate::since;
@@ -131,15 +133,21 @@ pub struct DoorLogic {
     pub auto_open: bool,
     pub auto_close: bool,
     pub hold_s: u32,
+    /// Finds the open end by itself after a power-up.
+    pub find_at_start: bool,
     // state, kept over a restart by the firmware
     pub hold: bool,
     /// The arm went up: the panel isn't moved until it is down and the button is pressed.
     pub stowed: bool,
     pub arm_up: bool,
     pub fault: Option<Fault>,
+    /// Nobody can tell where the arm is, and the owner wants nothing to move by itself then.
+    pub hands_off: bool,
     /// Why, for the log.
     pub note: &'static str,
 
+    /// From then on it finds the open end by itself.
+    start: Option<u32>,
     /// The next move, and not before when.
     want: Option<(Act, u32)>,
     close: Option<WaitingClose>,
@@ -161,11 +169,14 @@ impl Default for DoorLogic {
             auto_open: false,
             auto_close: true,
             hold_s: 15,
+            find_at_start: true,
             hold: false,
             stowed: false,
             arm_up: false,
             fault: None,
+            hands_off: false,
             note: "",
+            start: None,
             want: None,
             close: None,
             clear_since: 0,
@@ -184,7 +195,8 @@ impl Default for DoorLogic {
 
 impl DoorLogic {
     pub fn begin(&mut self, now: u32, known: bool) {
-        self.want = (!known).then_some((Act::Home, now.wrapping_add(BOOT_MS)));
+        self.want = None;
+        self.start = (!known && self.find_at_start).then(|| now.wrapping_add(BOOT_MS));
         self.tries = 0;
         self.clear_since = now;
         self.open_since = now;
@@ -283,6 +295,7 @@ impl DoorLogic {
         self.stopped = false;
         self.hold = true;
         self.tries = 0;
+        self.start = None;
         self.want = up.then_some((Act::Stow, now));
         self.note = if up {
             "arm swung up: retracting it and keeping it there"
@@ -291,8 +304,24 @@ impl DoorLogic {
         };
     }
 
+    /// The accelerometer went quiet, or answers again. What already moves, or has to open again, goes on.
+    pub fn set_hands_off(&mut self, on: bool) {
+        if on != self.hands_off {
+            self.hands_off = on;
+            if on {
+                self.close = None;
+            }
+            self.note = if on {
+                "the arm's sensor doesn't answer: only the button moves the door"
+            } else {
+                "the arm's sensor answers again"
+            };
+        }
+    }
+
     /// Setting up needs the arm on the panel: whatever it did before doesn't count any more.
     pub fn arm_fitted(&mut self) {
+        self.start = None;
         (self.arm_up, self.stowed, self.want) = (false, false, None);
     }
 
@@ -329,8 +358,15 @@ impl DoorLogic {
         if arrived {
             self.stopped = false;
         }
-        if self.auto_open && door.present && !door.open && !self.stopped {
+        if self.auto_open && door.present && !door.open && !self.stopped && !self.hands_off {
             self.dog_wants_out(now, door.known, arrived);
+        }
+        if let Some(at) = self.start {
+            if door.known || !self.find_at_start || self.waiting() {
+                self.start = None; // not needed, or something else finds it
+            } else if since(now, at) <= i32::MAX as u32 && !self.hands_off {
+                self.go_open(now, false);
+            }
         }
         if let Some((act, at)) = self.want {
             if since(now, at) > i32::MAX as u32 {
@@ -353,7 +389,7 @@ impl DoorLogic {
             return None;
         }
         let hold_ms = self.hold_s.wrapping_mul(1000);
-        let auto = self.auto_open && self.auto_close && !self.hold && self.fault.is_none();
+        let auto = self.auto_open && self.auto_close && !self.hold && self.fault.is_none() && !self.hands_off;
         if auto && door.known && door.open && clear_for >= hold_ms && since(now, self.open_since) >= hold_ms {
             self.closing_auto = true;
             self.note = "doorway clear, closing";
@@ -398,6 +434,7 @@ impl DoorLogic {
         match (act, how) {
             (_, Ended::User) => {
                 self.want = None;
+                self.start = None;
                 self.close = None;
                 self.stopped = true;
                 self.note = "stopped";
@@ -457,6 +494,7 @@ impl DoorLogic {
     }
 
     fn go_open(&mut self, now: u32, known: bool) {
+        self.start = None;
         self.want = Some((if known { Act::Open } else { Act::Home }, now));
         self.tries = 0;
     }
@@ -536,11 +574,14 @@ mod proofs {
             auto_open: kani::any(),
             auto_close: kani::any(),
             hold_s: kani::any(),
+            find_at_start: kani::any(),
             hold: kani::any(),
             stowed: kani::any(),
             arm_up: kani::any(),
             fault: kani::any::<bool>().then(any_fault),
+            hands_off: kani::any(),
             note: "",
+            start: kani::any(),
             want: kani::any::<bool>().then(|| (any_act(), kani::any())),
             close: kani::any::<bool>().then(|| WaitingClose { asked: kani::any(), need: kani::any() }),
             clear_since: kani::any(),
@@ -563,7 +604,7 @@ mod proofs {
     /// Anything that can happen while nothing moves, or during a move.
     fn event(d: &mut DoorLogic) {
         let (now, known) = (kani::any(), kani::any());
-        match kani::any::<u8>() % 7 {
+        match kani::any::<u8>() % 8 {
             0 => d.begin(now, known),
             1 => d.open(now, known, kani::any()),
             2 => _ = d.close(now, known),
@@ -574,6 +615,7 @@ mod proofs {
             }
             4 => d.press(now, known, kani::any()),
             5 => d.arm(now, kani::any()),
+            6 => d.set_hands_off(kani::any()),
             _ => d.clear_fault(),
         }
     }
@@ -636,11 +678,36 @@ mod proofs {
     #[kani::unwind(12)]
     fn never_locks_a_dog_out() {
         let mut d = any_logic();
-        kani::assume(d.auto_open && !d.stowed && !d.was_present);
+        kani::assume(d.auto_open && !d.stowed && !d.was_present && !d.hands_off);
         kani::assume(!matches!(d.want, Some((Act::Calibrate | Act::Stow, _))));
         let mut door = any_door();
         (door.present, door.open) = (true, false);
         assert!(matches!(d.next(&door), Some(Act::Open | Act::Home)));
+    }
+
+    /// Without the arm's sensor, nothing starts that nobody asked for: no dog, no auto-close, no search after a power
+    /// cut. The button still opens (`an_open_always_opens`).
+    #[kani::proof]
+    #[kani::unwind(12)]
+    fn hands_off_starts_nothing() {
+        let mut d = any_logic();
+        kani::assume(d.want.is_none());
+        d.set_hands_off(false);
+        d.set_hands_off(true);
+        assert_eq!(d.next(&any_door()), None);
+    }
+
+    /// Told to stay put after a power cut, it does, until there is a dog to let out.
+    #[kani::proof]
+    #[kani::unwind(12)]
+    fn stays_put_after_a_power_cut() {
+        let mut d = DoorLogic { find_at_start: false, auto_open: kani::any(), ..DoorLogic::default() };
+        let mut door = any_door();
+        d.begin(kani::any(), false);
+        door.known = false;
+        kani::assume(!(d.auto_open && door.present && !door.open));
+        assert_eq!(d.next(&door), None);
+        assert!(d.start.is_none() && !d.waiting());
     }
 
     /// With the arm off the panel, only the arm moves.

@@ -8,6 +8,8 @@ const UP_DEG: f32 = 35.0;
 const DOWN_DEG: f32 = 20.0; // between the two: no change
 const UP_MS: u32 = 1000;
 const DOWN_MS: u32 = 2000;
+/// Without a believable reading for this long, nobody knows where the arm is.
+const OLD_MS: u32 = 3000;
 
 /// The angle between the board now and how it hangs in normal use. Only the angle counts, so it doesn't matter which
 /// way the arm swings.
@@ -21,9 +23,17 @@ pub struct ArmTilt {
     pub up: bool,
     /// Internal: since when it might be changing.
     pub since: u32,
+    /// The last believable reading.
+    pub heard: Option<u32>,
 }
 
 impl ArmTilt {
+    /// Whether `up` can be relied on now. Call it often: the clock wraps.
+    pub fn sure(&mut self, now: u32) -> bool {
+        self.heard = self.heard.filter(|at| since(now, *at) < OLD_MS);
+        self.reference.is_some() && self.heard.is_some()
+    }
+
     /// One reading (mg), about every 100 ms.
     pub fn update(&mut self, a: [f32; 3], now: u32) {
         let g = match self.g {
@@ -37,6 +47,7 @@ impl ArmTilt {
             self.since = now;
             return;
         }
+        self.heard = Some(now);
         let r = self.reference.unwrap_or([if g[0] < 0.0 { -1000.0 } else { 1000.0 }, 0.0, 0.0]);
         let c = (g[0] * r[0] + g[1] * r[1] + g[2] * r[2]) / (n * norm(r));
         self.angle = acosf(c.clamp(-1.0, 1.0)) * 57.29578;
@@ -109,6 +120,24 @@ mod tests {
         assert_eq!(arm.hold(turned(80.0, 1500.0), 30), None, "that isn't gravity");
         assert_eq!(arm.hold(turned(80.0, 500.0), 30), None);
         assert_eq!(arm.hold([0.0; 3], 30), None);
+    }
+
+    #[test]
+    fn a_sensor_gone_quiet_or_mad_is_not_believed() {
+        let mut arm = Arm::new();
+        assert!(!arm.0.sure(arm.1), "nothing heard yet");
+        arm.hold(turned(0.0, 1000.0), 1);
+        assert!(arm.0.sure(arm.1.wrapping_add(2900)));
+        assert!(!arm.0.sure(arm.1.wrapping_add(3000)));
+        assert!(!arm.0.sure(arm.1), "and not again until it says something");
+        arm.hold(turned(0.0, 1000.0), 1);
+        assert!(arm.0.sure(arm.1));
+        arm.hold([0.0; 3], 5);
+        assert!(!arm.0.sure(arm.1), "that isn't gravity");
+        arm.hold(turned(0.0, 1000.0), 3);
+        assert!(arm.0.sure(arm.1));
+        arm.0.reference = None;
+        assert!(!arm.0.sure(arm.1), "it was never told how the arm hangs");
     }
 
     #[test]

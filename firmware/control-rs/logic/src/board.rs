@@ -163,6 +163,8 @@ pub trait Board {
     fn view(&mut self) -> View;
     /// `None` = the arm's place can't be told (not set, or the sensor doesn't answer): it counts as down.
     fn arm_up(&mut self) -> Option<bool>;
+    /// `arm_up` has been reliable within the last seconds.
+    fn arm_sure(&mut self) -> bool;
     /// The same, for setting the door up: also on a board that hasn't stored how its arm hangs.
     fn arm_off(&mut self) -> Option<bool>;
     fn panel(&mut self, now: PanelNow);

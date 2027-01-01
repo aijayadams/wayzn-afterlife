@@ -233,6 +233,11 @@ impl<B: Board> Control<B> {
         matches!((self.pos(), closed), (Some(x), Some(closed)) if x >= closed - END_NEAR)
     }
 
+    /// The owner wants to be sure of the arm, and nobody is.
+    fn arm_unsure(&mut self) -> bool {
+        self.settings.need_arm_sensor && !self.board.arm_sure()
+    }
+
     fn doorway_ok(&mut self) -> bool {
         let v = self.board.view();
         if self.settings.obstruction { v.clear } else { v.reading() }
@@ -244,6 +249,7 @@ impl<B: Board> Control<B> {
         self.door.auto_open = self.settings.auto_open;
         self.door.auto_close = self.settings.auto_close;
         self.door.hold_s = self.settings.hold_s;
+        self.door.find_at_start = self.settings.move_after_power_cut;
         self.board.levels(self.settings.presence, self.settings.occupied, self.settings.muted, self.settings.view);
     }
 
@@ -769,6 +775,7 @@ impl<B: Board> Control<B> {
     ) -> Result<&'static str, Cow<'static, str>> {
         const OFF: Cow<str> = Cow::Borrowed("the door logic is off or not set up");
         const FAULT: Cow<str> = Cow::Borrowed("a fault is latched: clear it first");
+        const UNSURE: Cow<str> = Cow::Borrowed("the arm's sensor doesn't answer: only the door's button moves it");
         let now = self.board.now_ms();
         let arm = if self.door.arm_up {
             "the arm is swung up, off the panel"
@@ -782,6 +789,9 @@ impl<B: Board> Control<B> {
                 }
                 if self.door.arm_up {
                     return Err(arm.into());
+                }
+                if dir.is_none() && self.arm_unsure() {
+                    return Err(UNSURE);
                 }
                 let known = self.known() || (dir.is_some() && !self.calibrating);
                 self.door.open(now, known, true);
@@ -797,6 +807,8 @@ impl<B: Board> Control<B> {
                     return Err(arm.into());
                 } else if self.door.fault.is_some() {
                     return Err(FAULT);
+                } else if self.arm_unsure() {
+                    return Err(UNSURE);
                 } else if !view.reading() {
                     return Err("Grid-EYE not reading".into());
                 } else if view.state == State::WarmingUp {
@@ -838,6 +850,8 @@ impl<B: Board> Control<B> {
                     return Err(arm.into());
                 } else if self.door.fault.is_some() {
                     return Err(FAULT);
+                } else if self.arm_unsure() {
+                    return Err(UNSURE);
                 } else if dir.is_some() {
                     return Err("door is moving".into());
                 } else if !view.clear {
@@ -990,6 +1004,7 @@ impl<B: Board> Control<B> {
             setting_up: self.working.or(self.job).map(Job::name),
             arm_off: self.board.arm_off(),
             setup_failed: self.not_done,
+            staying_put: self.staying_put(dir),
             settings: self.settings.clone(),
             at_ms: now,
             place: if is_closed {
@@ -1004,6 +1019,19 @@ impl<B: Board> Control<B> {
             arm_up: self.door.arm_up,
             usable: self.usable(),
             sensor_ready: view.reading() && view.state != State::WarmingUp,
+        }
+    }
+
+    /// What a setting keeps it from doing by itself, in words for the door's owner.
+    fn staying_put(&mut self, dir: Option<Dir>) -> Option<&'static str> {
+        if dir.is_some() || !self.usable() || self.door.stowed {
+            None
+        } else if self.arm_unsure() {
+            Some("the arm's sensor doesn't answer: only the door's button moves it")
+        } else if !self.known() && !self.settings.move_after_power_cut && !self.door.waiting() {
+            Some("it doesn't know where the door is. Open or Close finds out, by opening all the way first")
+        } else {
+            None
         }
     }
 
@@ -1114,6 +1142,8 @@ impl<B: Board> Control<B> {
         }
         let up = self.board.arm_up().unwrap_or(self.door.arm_up);
         self.door.arm(now, up);
+        let unsure = self.arm_unsure();
+        self.door.set_hands_off(unsure);
         let state = DoorIn {
             now,
             known: self.known(),
@@ -1133,6 +1163,8 @@ impl<B: Board> Control<B> {
             Light::PressButton
         } else if self.door.waiting_to_close() {
             Light::Waiting
+        } else if self.staying_put(None).is_some() {
+            Light::PressButton
         } else if ignored && state.present {
             Light::DogNotLetOut
         } else if ignored {

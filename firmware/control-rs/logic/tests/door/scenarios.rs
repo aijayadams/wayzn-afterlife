@@ -613,6 +613,117 @@ fn settings_take_effect_at_once() {
     assert!(d.is_closed() && !d.board.saved.last().unwrap().auto_open);
 }
 
+/// For a door that is worked from afar: after a power cut it stays as it is until somebody asks.
+#[test]
+fn stays_put_after_a_power_cut() {
+    let cut = |auto_open| {
+        let mut d = door(CLOSED, false);
+        let settings = Settings { auto_open, move_after_power_cut: false, ..d.settings.clone() };
+        d = Control::new(d.board, installed(), settings, None);
+        for_s(&mut d, 600);
+        assert_eq!((d.board.x, d.known(), d.board.light), (CLOSED, false, Light::PressButton));
+        let s = d.board.status.as_ref().unwrap();
+        assert_eq!((s.state, s.detail), ("unknown", "position-unknown"), "it doesn't say closed: nobody knows");
+        assert!(s.staying_put.unwrap().contains("opening all the way first"));
+        d
+    };
+    // A close finds the open end first. Asked to open, it stays open.
+    let mut d = cut(false);
+    assert!(ask(&mut d, Command::Close).ok);
+    until(&mut d, 120, "closed", |d| d.is_closed());
+    for_s(&mut d, 1);
+    assert_eq!((d.board.status.as_ref().unwrap().staying_put, d.board.light), (None, Light::AutoOff));
+    let mut d = cut(false);
+    assert!(ask(&mut d, Command::Open).ok);
+    until(&mut d, 60, "open", |d| d.is_open());
+    for_s(&mut d, 300);
+    assert!(d.is_open());
+    // The button, and a dog if the door is to open for dogs.
+    let mut d = cut(false);
+    d.board.pressed = true;
+    for_s(&mut d, 1);
+    d.board.pressed = false;
+    until(&mut d, 60, "open", |d| d.is_open());
+    let mut d = cut(true);
+    d.board.dog = true;
+    until(&mut d, 60, "open", |d| d.is_open());
+    // Changing one's mind doesn't make it move there and then.
+    let mut d = cut(false);
+    assert!(ask(&mut d, Command::Settings(r#"{"move_after_power_cut": true}"#.into())).ok);
+    for_s(&mut d, 60);
+    assert_eq!(d.board.x, CLOSED);
+}
+
+/// As it comes: without auto-open, the open end is where it stays after a power cut.
+#[test]
+fn after_a_power_cut_without_auto_open() {
+    let mut d = door(CLOSED, false);
+    assert!(ask(&mut d, Command::Auto(false)).ok);
+    until(&mut d, 60, "open", |d| d.is_open());
+    for_s(&mut d, 600);
+    assert!(d.is_open() && d.door.fault.is_none());
+}
+
+#[test]
+fn without_the_arms_sensor() {
+    let need = || Command::Settings(r#"{"need_arm_sensor": true}"#.into());
+    // As it comes, the door goes on with what it last saw.
+    let mut d = door(CLOSED, true);
+    d.board.no_tilt = true;
+    d.board.dog = true;
+    until(&mut d, 15, "open", |d| d.is_open());
+
+    let mut d = door(CLOSED, true);
+    assert!(ask(&mut d, need()).ok);
+    for_s(&mut d, 5);
+    assert_eq!((d.board.light, d.board.status.as_ref().unwrap().staying_put), (Light::None, None));
+    d.board.no_tilt = true;
+    d.board.dog = true;
+    for_s(&mut d, 60);
+    for c in [Command::Open, Command::Close, Command::Calibrate] {
+        let r = ask(&mut d, c);
+        assert!(!r.ok && r.reason.contains("sensor"), "{r:?}");
+    }
+    assert_eq!((d.board.x, d.board.light), (CLOSED, Light::PressButton));
+    assert!(d.board.status.as_ref().unwrap().staying_put.is_some());
+    assert_eq!(log_has(&d, "only the button moves the door"), 1, "said once");
+    // Somebody at the door can use it.
+    d.board.pressed = true;
+    for_s(&mut d, 1);
+    d.board.pressed = false;
+    until(&mut d, 30, "open", |d| d.is_open());
+    d.board.dog = false;
+    for_s(&mut d, 120);
+    assert!(d.is_open(), "no auto-close");
+    // It answers again: as before.
+    d.board.no_tilt = false;
+    until(&mut d, 60, "closed", |d| d.is_closed());
+
+    // It fails while a close waits, and in the middle of one that meets something: that still opens again.
+    let mut d = door(40.0, true);
+    assert!(ask(&mut d, need()).ok);
+    d.board.heat = true;
+    for_s(&mut d, 1);
+    assert!(ask(&mut d, Command::Close).ok);
+    d.board.no_tilt = true;
+    for_s(&mut d, 2);
+    d.board.heat = false;
+    for_s(&mut d, 60);
+    assert!(d.is_open(), "the waiting close is off");
+    (d.board.no_tilt, d.board.no_tilt_from, d.board.block) = (false, 4000.0, Some(8000.0));
+    until(&mut d, 60, "open again", |d| log_has(d, "something in the way: opening") > 0 && d.is_open());
+    assert_eq!(log_has(&d, "doorway clear, closing"), 1);
+
+    // A power cut with the sensor dead: it waits for it, or for the button.
+    let mut d = door(6000.0, false);
+    d.board.no_tilt = true;
+    assert!(ask(&mut d, need()).ok);
+    for_s(&mut d, 120);
+    assert_eq!((d.board.x, d.known()), (6000.0, false));
+    d.board.no_tilt = false;
+    until(&mut d, 60, "open", |d| d.is_open());
+}
+
 #[test]
 fn opens_as_far_as_it_is_told() {
     let mut d = door(CLOSED, true);

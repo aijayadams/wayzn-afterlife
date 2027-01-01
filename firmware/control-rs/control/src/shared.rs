@@ -31,6 +31,8 @@ pub struct Seen {
     pub at_ms: u32,
     /// `None` = the arm's normal place isn't set, or the sensor doesn't answer.
     pub arm_up: Option<bool>,
+    /// It has said something believable within the last seconds.
+    pub arm_sure: bool,
     /// The same, also without that place. `None` = the sensor doesn't answer.
     pub arm_off: Option<bool>,
 }
@@ -63,7 +65,7 @@ static SHARED: Mutex<RefCell<Shared>> = Mutex::new(RefCell::new(Shared {
     seen: None,
     panel: None,
     frame: None,
-    arm: ArmTilt { reference: None, g: None, angle: 0.0, up: false, since: 0 },
+    arm: ArmTilt { reference: None, g: None, angle: 0.0, up: false, since: 0, heard: None },
     accelerometer_ok: false,
     new_arm: None,
     relearn: false,

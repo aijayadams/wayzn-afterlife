@@ -64,6 +64,8 @@ pub struct Sim {
     pub held: Vec<u32>,
     pub arm_kept: u32,
     pub no_tilt: bool,
+    /// It fails with the panel this far closed.
+    pub no_tilt_from: f32,
     /// So much less travel than most: the arm's, and with it the closed door.
     pub shorter: f32,
     pub relearned: u32,
@@ -131,6 +133,7 @@ impl Sim {
             held: Vec::new(),
             arm_kept: 0,
             no_tilt: false,
+            no_tilt_from: f32::MAX,
             shorter: 0.0,
             relearned: 0,
             saved: Vec::new(),
@@ -282,7 +285,10 @@ impl Board for Sim {
         }
     }
     fn arm_up(&mut self) -> Option<bool> {
-        Some(self.arm_up)
+        (!self.no_tilt).then_some(self.arm_up)
+    }
+    fn arm_sure(&mut self) -> bool {
+        !self.no_tilt && self.x < self.no_tilt_from
     }
     fn arm_off(&mut self) -> Option<bool> {
         (!self.no_tilt).then_some(self.arm_up)

@@ -34,6 +34,10 @@ pub struct Settings {
     pub muted: u16,
     /// What the cells cover ([`crate::detector::cell_of`]).
     pub view: u8,
+    /// Finds its position by itself after a power cut. Off: it stays where it is until somebody, or a dog, asks.
+    pub move_after_power_cut: bool,
+    /// Without the accelerometer's word on where the arm is, only the button moves the door.
+    pub need_arm_sensor: bool,
 }
 
 /// Every cell muted: not allowed, the door would be blind.
@@ -53,6 +57,8 @@ impl Default for Settings {
             occupied: OCC_PEAK_MAX,
             muted: 0,
             view: 1, // the other half sees the door itself
+            move_after_power_cut: true,
+            need_arm_sensor: false,
         }
     }
 }
@@ -121,6 +127,8 @@ impl Settings {
                 "auto_open" => new.auto_open = flag(k, v)?,
                 "auto_close" => new.auto_close = flag(k, v)?,
                 "obstruction_detection" => new.obstruction = flag(k, v)?,
+                "move_after_power_cut" => new.move_after_power_cut = flag(k, v)?,
+                "need_arm_sensor" => new.need_arm_sensor = flag(k, v)?,
                 "hold_s" => new.hold_s = roundf(num(3.0, 600.0)?) as u32,
                 // More than the door has is all the way.
                 "open_percent" => open = distance(k, v, 15.0)?.min(100.0) * -full / 100.0,
@@ -274,6 +282,9 @@ mod tests {
             assert_eq!(set(all).unwrap().open_counts, 0, "{all}");
         }
         assert_eq!(set("{}"), Ok(Settings::default()));
+        let s = set("{\"move_after_power_cut\":false,\"need_arm_sensor\":true}").unwrap();
+        assert_eq!((s.move_after_power_cut, s.need_arm_sensor), (false, true));
+        assert!(set("{\"need_arm_sensor\":1}").is_err());
     }
 
     #[test]
