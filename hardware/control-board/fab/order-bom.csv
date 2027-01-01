@@ -29,7 +29,7 @@ R9,1,7,1k,R_0402_1005Metric,UNI-ROYAL,0402WGF1001TCE,C11702,LCSC,round up to LCS
 "SW1, SW2",2,10,RESET,SW_Push_1P1T_XKB_TS-1187A,XKB Connection,TS-1187A-B-A-B,C318884,LCSC,round up to LCSC's minimum order quantity
 U3,1,7,LIS2DH12TR,LGA-12_2x2mm_P0.5mm,STMicroelectronics,LIS2DH12TR,C110926,LCSC,2x2 mm LGA: stencil + paste. Patchy stock: DigiKey/Mouser if short. Optional part
 U4,1,5,TPS54202DDCR,SOT-23-6,Texas Instruments,TPS54202DDCR,C191884,LCSC,round up to LCSC's minimum order quantity
-U5,1,5,DRV8876PWPR,HTSSOP-16-1EP_4.4x5mm_P0.65mm_EP3.4x5mm_Mask2.46x2.31mm_ThermalVias,Texas Instruments,DRV8876PWPR,C575551,LCSC,"HTSSOP-16 with thermal pad: paste the pad (stencil), hotplate"
+U5,1,5,DRV8876PWPR,HTSSOP-16-1EP_4.4x5mm_P0.65mm_EP3.4x5mm_Mask2.46x2.31mm,Texas Instruments,DRV8876PWPR,C575551,LCSC,"HTSSOP-16 with thermal pad: paste the pad (stencil), hotplate"
 U6,1,5,HT7536-1,SOT-89-3,Holtek,HT7536-1 (SOT-89),C78876,LCSC,round up to LCSC's minimum order quantity
 "J6, J7",2,10,12V IN,JST_VH_B2PS-VH_1x02_P3.96mm_Horizontal,JST,B2PS-VH(LF)(SN),C158007,IRON,"through-hole JST VH side entry: iron after reflow, never on the hotplate"
 (off-board),1,5,"PCB, 4 layers, 33.94 x 152.6 mm, bare: see ORDER.md",,JLCPCB,control-gerbers.zip,,EXTRA: JLCPCB,minimum order 5

@@ -28,7 +28,7 @@ schematic plus a hand-assembly guide (placement checklist, one board view per li
 | J5 / J2 | JST PH 4-pin SMD top entry | Encoder / Grid-EYE: Wayzn pin order, orientation (pin 1 toward the middle) and housing positions |
 | SW3 | C&K PTS645VL58 right-angle | The door button, on Wayzn's exact pads (same footprint), so the shell's cap fits its plunger |
 | D3 + U6 | WS2812B-2020-V6 RGB LED + HT7536-1 3.6 V LDO | Addressable status LED under the shell's light pipe, one data line from the C5 (RMT). Its own 3.6 V supply from VM keeps it inside its 3.3–5.3 V rating; its data threshold (0.55 × VDD = 2.04 V worst case) leaves 1.2 V margin from 3.3 V logic. Limit brightness in firmware: the LDO dissipates ~0.3 W at full white |
-| H1–H4 | NPTH 4.3 mm | The shell posts (Wayzn's holes are ~4.0; 0.3 mm slack for the scan's scale error) |
+| H1–H4 | NPTH 4.6 mm | The shell posts (Wayzn's holes are ~4.0; 4.3 mm is a tight fit) |
 | R27, R28 | 100 k, 0 Ω (not fitted) | LED data pull-down (no random colour during reset); R28 is a fallback that runs the LED from 3V3 instead of U6 |
 | J1, SW1, SW2, JP1 | 1x6 header, RESET, BOOT, bench-3V3 jumper | Programming |
 
@@ -85,6 +85,6 @@ or `layout.py` and rebuild. Needs KiCad 10.
 ## Files
 
 `design.py` (parts, nets, rules), `layout.py`, `build.sh`, `gen_sch.py`, `gen_pcb.py`, `route.py` (fanout,
-stitching), `mk_sym.py` (LIS2DH12, DRV8876 symbols), `fab.py` (JLC Gerbers/BOM/CPL), `order.py`
+stitching), `mk_sym.py` (LIS2DH12, DRV8876 symbols), `fab.py` (JLC Gerbers/BOM/CPL), `pcbway.py` (BOM and placement for a fully assembled board), `order.py`
 (`fab/order-bom.csv`), `assembly.py` (`out/schematic-and-assembly.pdf`; needs Chrome and pdfunite), `padmap.py`,
 `planplot.py`, `overlay.py` (needs `out/boxes.json`, see its docstring).

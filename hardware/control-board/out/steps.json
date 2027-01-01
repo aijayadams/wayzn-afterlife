@@ -1,0 +1,315 @@
+[
+{
+"value": "LIS2DH12TR",
+"refs": [
+"U3"
+],
+"how": "Hotplate",
+"note": "Pin 1 dot on the marked pad. 0.5 mm-pitch LGA: place by eye under magnification."
+},
+{
+"value": "DRV8876PWPR",
+"refs": [
+"U5"
+],
+"how": "Hotplate",
+"note": "Pin 1 dimple on the marked pad; thermal pad gets paste."
+},
+{
+"value": "TPS54202DDCR",
+"refs": [
+"U4"
+],
+"how": "Hotplate",
+"note": "Pin 1 (dot / bevel) on the marked pad."
+},
+{
+"value": "HT7536-1",
+"refs": [
+"U6"
+],
+"how": "Hotplate",
+"note": "SOT-89: big tab is pin 2 (VM); pin 1 marked."
+},
+{
+"value": "100n / 100n/16V",
+"refs": [
+"C6",
+"C10",
+"C11",
+"C17",
+"C20",
+"C22",
+"C23",
+"C25"
+],
+"how": "Hotplate",
+"note": ""
+},
+{
+"value": "56p",
+"refs": [
+"C7"
+],
+"how": "Hotplate",
+"note": ""
+},
+{
+"value": "10n",
+"refs": [
+"C13"
+],
+"how": "Hotplate",
+"note": ""
+},
+{
+"value": "1n",
+"refs": [
+"C14",
+"C15"
+],
+"how": "Hotplate",
+"note": ""
+},
+{
+"value": "1u",
+"refs": [
+"C18",
+"C21"
+],
+"how": "Hotplate",
+"note": ""
+},
+{
+"value": "100k",
+"refs": [
+"R1",
+"R3",
+"R27"
+],
+"how": "Hotplate",
+"note": ""
+},
+{
+"value": "22.1k",
+"refs": [
+"R2"
+],
+"how": "Hotplate",
+"note": ""
+},
+{
+"value": "10k",
+"refs": [
+"R4",
+"R10",
+"R11",
+"R12",
+"R13",
+"R14",
+"R15",
+"R20",
+"R21",
+"R22",
+"R23",
+"R24",
+"R25"
+],
+"how": "Hotplate",
+"note": ""
+},
+{
+"value": "3.0k",
+"refs": [
+"R7"
+],
+"how": "Hotplate",
+"note": ""
+},
+{
+"value": "0",
+"refs": [
+"R8"
+],
+"how": "Hotplate",
+"note": ""
+},
+{
+"value": "1k",
+"refs": [
+"R9"
+],
+"how": "Hotplate",
+"note": ""
+},
+{
+"value": "100",
+"refs": [
+"R16",
+"R17"
+],
+"how": "Hotplate",
+"note": ""
+},
+{
+"value": "4.7k",
+"refs": [
+"R18",
+"R19"
+],
+"how": "Hotplate",
+"note": ""
+},
+{
+"value": "100n/50V",
+"refs": [
+"C3",
+"C5",
+"C26"
+],
+"how": "Hotplate",
+"note": ""
+},
+{
+"value": "22n/50V",
+"refs": [
+"C12"
+],
+"how": "Hotplate",
+"note": ""
+},
+{
+"value": "10u",
+"refs": [
+"C19",
+"C24",
+"C27"
+],
+"how": "Hotplate",
+"note": ""
+},
+{
+"value": "22u",
+"refs": [
+"C8",
+"C9",
+"C16"
+],
+"how": "Hotplate",
+"note": ""
+},
+{
+"value": "10u/50V",
+"refs": [
+"C4"
+],
+"how": "Hotplate",
+"note": ""
+},
+{
+"value": "SS54",
+"refs": [
+"D1"
+],
+"how": "Hotplate",
+"note": "Pad 1 (marked) = cathode: the band goes on the marked pad."
+},
+{
+"value": "SMBJ15A",
+"refs": [
+"D2"
+],
+"how": "Hotplate",
+"note": "Pad 1 (marked) = cathode: the band goes on the marked pad."
+},
+{
+"value": "WS2812B-2020-V6",
+"refs": [
+"D3"
+],
+"how": "Hotplate",
+"note": "Pin 1 (marked, DOUT, unused) = the part's notched/marked corner."
+},
+{
+"value": "10uH",
+"refs": [
+"L1"
+],
+"how": "Hotplate",
+"note": ""
+},
+{
+"value": "100u/35V",
+"refs": [
+"C1"
+],
+"how": "Hotplate",
+"note": "Pad 1 (marked) = + (VM). The can's stripe is \u2212: stripe AWAY from the marked pad."
+},
+{
+"value": "RESET / BOOT",
+"refs": [
+"SW1",
+"SW2"
+],
+"how": "Hotplate",
+"note": ""
+},
+{
+"value": "IR SENSOR / ENCODER",
+"refs": [
+"J2",
+"J5"
+],
+"how": "Hotplate",
+"note": "SMD JST PH: mounting tabs and pin 1 as drawn."
+},
+{
+"value": "ESP32-H2-MINI-1U-H4S",
+"refs": [
+"U2"
+],
+"how": "Hotplate",
+"note": "Rotated 180\u00b0 from U1: pin 1 (\u25cf) as drawn; check before reflow."
+},
+{
+"value": "ESP32-C5-WROOM-1U-N8R8",
+"refs": [
+"U1"
+],
+"how": "Hotplate",
+"note": "Pin 1 (\u25cf) and module outline as drawn; castellations on the pads, flush with the outline."
+},
+{
+"value": "MOTOR",
+"refs": [
+"J6"
+],
+"how": "Iron, after reflow",
+"note": ""
+},
+{
+"value": "12V IN",
+"refs": [
+"J7"
+],
+"how": "Iron, after reflow",
+"note": ""
+},
+{
+"value": "DOOR BUTTON",
+"refs": [
+"SW3"
+],
+"how": "Iron, after reflow",
+"note": ""
+},
+{
+"value": "PROG",
+"refs": [
+"J1"
+],
+"how": "Iron, after reflow",
+"note": ""
+}
+]

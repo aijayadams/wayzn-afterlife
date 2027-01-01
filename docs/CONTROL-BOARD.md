@@ -110,7 +110,6 @@ One board has been built, by hand. It has run a door in daily use since December
 - The 1.10 A hardware cap hasn't been tested: the firmware stops well below it.
 - The closed door is springy. At the default pressure it closes fully, but the latch can need a slight push.
 - It moves more slowly than Wayzn's firmware did.
-- A factory reset and set-up from new hasn't been run on this board (it has on the ESP32 Add-on).
 
 ## Mechanics
 

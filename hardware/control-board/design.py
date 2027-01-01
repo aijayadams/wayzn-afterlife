@@ -132,8 +132,8 @@ PARTS = {
            "white from 12 V (SOT-89: 0.5 W): limit brightness in firmware. Any HT75xx-1 SOT-89 3.6-4.4 V fits",
            {"1": G, "2": VM, "3": "LED_VDD"}),
     # --- mechanics and test points
-    **{f"H{i + 1}": ("Mechanical:MountingHole", "MountingHole:MountingHole_4.3mm_M4", "POST", "",
-                     "shell post: NPTH 4.3 mm (Wayzn's is ~4.0; 0.3 mm slack for the scan's scale error)", {})
+    **{f"H{i + 1}": ("Mechanical:MountingHole", "Control:Post_4.6mm", "POST", "",
+                     "shell post: NPTH 4.6 mm (Wayzn's is ~4.0; 4.3 mm is a tight fit)", {})
        for i in range(4)},
     "TP1": ("Connector:TestPoint", "TestPoint:TestPoint_Pad_D1.5mm", "VM", "", "12 V rail", {"1": VM}),
     "TP2": ("Connector:TestPoint", "TestPoint:TestPoint_Pad_D1.5mm", "3V3", "", "3.3 V rail", {"1": V}),

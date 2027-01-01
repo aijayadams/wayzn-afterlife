@@ -146,6 +146,10 @@ for i, ln in enumerate(lines, 1):
     ln["lcsc"] = PARTS[ln["refs"][0]]["lcsc"] if ln["refs"][0] in PARTS else ""
 
 
+json.dump([{"value": ln["value"], "refs": ln["refs"], "how": ln["step"], "note": next((POL[r] for r in ln["refs"] if r in POL), "")}
+           for ln in lines], open(os.path.join(HERE, "out/steps.json"), "w"), indent=0)  # for the website's guide
+
+
 # ------------------------------------------------------------------ drawing
 def path(poly, ox, oy, s):
     out = []

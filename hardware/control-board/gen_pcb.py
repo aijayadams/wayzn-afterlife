@@ -14,7 +14,7 @@ sys.path.insert(0, HERE)
 import design  # noqa: E402
 
 KICAD_FP = "/Applications/KiCad/KiCad.app/Contents/SharedSupport/footprints"
-LOCAL_FP = {"Espressif": os.path.join(HERE, "lib/Espressif.pretty")}
+LOCAL_FP = {"Espressif": os.path.join(HERE, "lib/Espressif.pretty"), "Control": os.path.join(HERE, "lib/Control.pretty")}
 mm = pcbnew.FromMM
 PAGE_OFFSET = (40.0, 30.0)  # design frame origin on the A4 page (mm)
 
@@ -206,7 +206,7 @@ def court(fp, layer):
 # overhang the board end; the button plunger sticks out past the long edge.
 ALLOWED_PAIRS = {("J6", "J7"), ("J7", "J6")}
 OVERHANG = {"J6", "J7", "SW3"}
-POST_KEEP = 2.15 + 0.4  # 4.3 mm hole radius + margin
+POST_KEEP = 2.3 + 0.4  # 4.6 mm hole radius + margin
 
 
 def check_overlaps(board):

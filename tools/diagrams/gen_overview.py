@@ -373,7 +373,7 @@ def lying(t):
 
 heat_panel(630, "A dog lying perfectly still", lying,
            {"labels": [(150, 0.95, "reached the body level:", "#b91c1c"),
-                       (150, 0.84, "never let go, however still", "#b91c1c")]})
+                       (150, 0.84, "kept for 3 to 4 minutes", "#b91c1c")]})
 h.text(600, 440, "Set from a day of door recordings labelled against a camera on the doorway: the stillest dog "
        "held ~65 s, so 90 s loses none of them. The recordings are now the detector's test suite.", 13, "#64748b")
 h.save("left-behind-heat.svg")
